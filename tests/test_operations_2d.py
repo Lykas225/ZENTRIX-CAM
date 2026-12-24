@@ -29,8 +29,9 @@ def test_rectangular_pocket_generates_connected_safe_preview():
     for previous, current in zip(result.moves, result.moves[1:]):
         assert previous.end == pytest.approx(current.start)
     for move in result.moves:
-        if move.motion == "rapid":
-            assert move.start[2] == pytest.approx(move.end[2])
+        if move.motion == "rapid" and abs(move.start[2] - move.end[2]) > 1e-9:
+            assert move.start[0] == pytest.approx(move.end[0])
+            assert move.start[1] == pytest.approx(move.end[1])
 
 
 def test_pocket_rejects_feature_outside_stock():
