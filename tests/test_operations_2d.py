@@ -206,7 +206,7 @@ def test_external_contour_offsets_tool_centre_outward_and_is_closed():
         contour_mode="external", total_depth_mm=1.0,
         depth_per_pass_mm=0.5, chord_tolerance_mm=0.05,
     )
-    first = result.moves[1].start
+    first = result.moves[1].end
     last = result.moves[-2].end
     assert first[0] == pytest.approx(last[0])
     assert first[1] == pytest.approx(last[1])
