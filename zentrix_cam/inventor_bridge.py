@@ -3,7 +3,6 @@ from pathlib import Path
 
 _STEP_TRANSLATOR_ID = "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
 _FILE_BROWSE_IO = 13059
-_STEP_AP214 = 3
 
 
 def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Path:
@@ -11,7 +10,7 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
     Export an Inventor .ipt part to STEP through the local Inventor COM API.
 
     Autodesk Inventor must be installed and activated on this Windows computer.
-    The original IPT file is opened read-only/invisibly and is never modified.
+    The original IPT file is opened invisibly and is never modified.
     """
     import os
 
@@ -68,12 +67,6 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
         options = inventor.TransientObjects.CreateNameValueMap()
         if not translator.HasSaveCopyAsOptions(document, context, options):
             raise RuntimeError("Inventor не предоставил параметры экспорта STEP.")
-
-        # AP214 preserves common product/face color information where available.
-        try:
-            options.Value("ApplicationProtocolType") = _STEP_AP214
-        except Exception:
-            pass
 
         data = inventor.TransientObjects.CreateDataMedium()
         data.FileName = str(target)
