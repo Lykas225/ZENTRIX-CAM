@@ -1,0 +1,123 @@
+from types import SimpleNamespace
+
+import pytest
+
+from zentrix_cam.cam_library import TOOL_LIBRARY
+from zentrix_cam.cam_setup import create_stock
+from zentrix_cam.collision_validation import FixtureBox, check_fixture_collisions
+from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
+
+
+def make_stock():
+    return create_stock(
+        SimpleNamespace(n_points=8, bounds=(-20, 20, -15, 15, 0, 20)),
+        kind="block",
+        allowance=2.0,
+    )
+
+
+def make_path(start=(-10, 0, 25), end=(10, 0, 25)):
+    return ToolpathResult(
+        name="fixture-check",
+        moves=(ToolpathMove(start, end, "rapid", 0),),
+        pass_levels_mm=(10,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+
+
+def test_clearance_report_accepts_fixture_outside_swept_tool_and_holder():
+    fixture = FixtureBox("clamp-a", "Левый зажим", (-15, -12, 4, 8, 0, 12))
+    report = check_fixture_collisions(
+        make_path(), TOOL_LIBRARY["em6"], make_stock(), [fixture],
+        holder_diameter_mm=30, holder_length_mm=40,
+    )
+    assert report.is_clear
+    assert report.checked_moves == 1
+    assert not report.issues
+    assert report.warnings
+
+
+def test_detects_cutter_collision_with_fixture_during_xy_sweep():
+    fixture = FixtureBox("clamp-a", "Зажим", (-1, 1, -2, 2, 0, 10))
+    report = check_fixture_collisions(
+        make_path(), TOOL_LIBRARY["em6"], make_stock(), [fixture],
+        holder_diameter_mm=30, holder_length_mm=40,
+    )
+    assert not report.is_clear
+    assert any(issue.component == "cutter" for issue in report.issues)
+    assert all(issue.move_index == 1 for issue in report.issues)
+
+
+def test_detects_holder_collision_even_when_cutter_tip_is_above_fixture():
+    fixture = FixtureBox("clamp-a", "Высокий зажим", (-1, 1, -2, 2, 28, 34))
+    report = check_fixture_collisions(
+        make_path(start=(0, 0, 5), end=(0, 0, 5)),
+        TOOL_LIBRARY["em6"], make_stock(), [fixture],
+        holder_diameter_mm=30, holder_length_mm=40,
+    )
+    assert any(issue.component == "holder" for issue in report.issues)
+
+
+def test_holder_clearance_passes_when_fixture_is_below_holder_envelope():
+    fixture = FixtureBox("clamp-a", "Низкий зажим", (-1, 1, -2, 2, 0, 10))
+    report = check_fixture_collisions(
+        make_path(start=(0, 0, 25), end=(0, 0, 25)),
+        TOOL_LIBRARY["em6"], make_stock(), [fixture],
+        holder_diameter_mm=30, holder_length_mm=40,
+    )
+    assert report.is_clear
+
+
+def test_clearance_parameter_expands_collision_envelope():
+    fixture = FixtureBox("clamp-a", "Зажим", (-1, 1, 4, 6, 0, 10))
+    path = make_path(start=(0, 0, 25), end=(0, 0, 25))
+    clear = check_fixture_collisions(
+        path, TOOL_LIBRARY["em6"], make_stock(), [fixture],
+        holder_diameter_mm=12, holder_length_mm=20,
+    )
+    close = check_fixture_collisions(
+        path, TOOL_LIBRARY["em6"], make_stock(), [fixture],
+        holder_diameter_mm=12, holder_length_mm=20, clearance_mm=3,
+    )
+    assert clear.is_clear
+    assert not close.is_clear
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        (0, 0, 0, 1, 0, 1),
+        (0, 1, 0, 1, 2, 1),
+        (0, 1, 0, float("inf"), 0, 1),
+    ],
+)
+def test_rejects_invalid_fixture_geometry(bounds):
+    fixture = FixtureBox("bad", "Некорректный зажим", bounds)
+    with pytest.raises(ValueError):
+        check_fixture_collisions(
+            make_path(), TOOL_LIBRARY["em6"], make_stock(), [fixture],
+            holder_diameter_mm=20, holder_length_mm=20,
+        )
+
+
+def test_rejects_duplicate_fixture_ids():
+    fixtures = [
+        FixtureBox("same", "Первый", (0, 1, 0, 1, 0, 1)),
+        FixtureBox("same", "Второй", (2, 3, 2, 3, 2, 3)),
+    ]
+    with pytest.raises(ValueError, match="Повторяется ID"):
+        check_fixture_collisions(
+            make_path(), TOOL_LIBRARY["em6"], make_stock(), fixtures,
+            holder_diameter_mm=20, holder_length_mm=20,
+        )
+
+
+def test_rejects_invalid_holder_dimensions():
+    with pytest.raises(ValueError, match="положительными"):
+        check_fixture_collisions(
+            make_path(), TOOL_LIBRARY["em6"], make_stock(), [],
+            holder_diameter_mm=0, holder_length_mm=20,
+        )
