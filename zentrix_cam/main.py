@@ -45,6 +45,7 @@ from zentrix_cam.toolpath_engine import (
     path_polydata,
 )
 from zentrix_cam.operations_2d import (
+    generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
     generate_rectangular_pocket_toolpath,
 )
@@ -294,6 +295,7 @@ class MainWindow(QMainWindow):
         self.operation_strategy.addItem("Торцевание", "facing")
         self.operation_strategy.addItem("Прямоугольный карман", "pocket")
         self.operation_strategy.addItem("Прямолинейный паз", "slot")
+        self.operation_strategy.addItem("Сверление: прямоугольный массив", "drilling")
         operation_form.addRow("Стратегия:", self.operation_strategy)
 
         self.stepover = self.make_spin(10.0, 80.0, 40.0, 5.0, 1, " %")
@@ -318,6 +320,10 @@ class MainWindow(QMainWindow):
         self.slot_start_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
         self.slot_end_x = self.make_spin(-100000, 100000, 10, 1, 3, " мм")
         self.slot_end_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
+        self.drill_columns = self.make_spin(1, 50, 2, 1, 0)
+        self.drill_rows = self.make_spin(1, 50, 2, 1, 0)
+        self.drill_spacing_x = self.make_spin(0, 100000, 20, 1, 3, " мм")
+        self.drill_spacing_y = self.make_spin(0, 100000, 20, 1, 3, " мм")
         operation_form.addRow("Центр кармана X:", self.feature_center_x)
         operation_form.addRow("Центр кармана Y:", self.feature_center_y)
         operation_form.addRow("Ширина кармана:", self.pocket_width)
@@ -326,6 +332,10 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Начало паза Y:", self.slot_start_y)
         operation_form.addRow("Конец паза X:", self.slot_end_x)
         operation_form.addRow("Конец паза Y:", self.slot_end_y)
+        operation_form.addRow("Число отверстий по X:", self.drill_columns)
+        operation_form.addRow("Число отверстий по Y:", self.drill_rows)
+        operation_form.addRow("Шаг отверстий X:", self.drill_spacing_x)
+        operation_form.addRow("Шаг отверстий Y:", self.drill_spacing_y)
 
         self.cutting_estimate = QLabel()
         self.cutting_estimate.setObjectName("muted")
@@ -670,13 +680,27 @@ class MainWindow(QMainWindow):
                     height_mm=self.pocket_height.value(),
                     stepover_percent=self.stepover.value(), **common,
                 )
-            else:
+            elif strategy == "slot":
                 self.toolpath_result = generate_linear_slot_toolpath(
                     self.stock_result, self.current_tool(),
                     start_x_mm=self.slot_start_x.value(),
                     start_y_mm=self.slot_start_y.value(),
                     end_x_mm=self.slot_end_x.value(),
                     end_y_mm=self.slot_end_y.value(), **common,
+                )
+            else:
+                self.toolpath_result = generate_drilling_pattern_toolpath(
+                    self.stock_result, self.current_tool(),
+                    start_x_mm=self.slot_start_x.value(),
+                    start_y_mm=self.slot_start_y.value(),
+                    columns=int(self.drill_columns.value()),
+                    rows=int(self.drill_rows.value()),
+                    spacing_x_mm=self.drill_spacing_x.value(),
+                    spacing_y_mm=self.drill_spacing_y.value(),
+                    total_depth_mm=self.total_depth.value(),
+                    feed_rate_mm_min=self.feed_rate.value(),
+                    rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
+                    safe_clearance_mm=self.safe_clearance.value(),
                 )
             self.refresh_scene(reset_camera=False)
 
@@ -867,6 +891,7 @@ class MainWindow(QMainWindow):
                     "facing": "face_raster",
                     "pocket": "rectangular_pocket",
                     "slot": "linear_slot",
+                    "drilling": "drilling_pattern",
                 }[self.operation_strategy.currentData()],
                 "operation_type": self.operation_strategy.currentData(),
                 "name": self.toolpath_result.name,
@@ -885,6 +910,10 @@ class MainWindow(QMainWindow):
                 "slot_start_y_mm": self.slot_start_y.value(),
                 "slot_end_x_mm": self.slot_end_x.value(),
                 "slot_end_y_mm": self.slot_end_y.value(),
+                "drill_columns": int(self.drill_columns.value()),
+                "drill_rows": int(self.drill_rows.value()),
+                "drill_spacing_x_mm": self.drill_spacing_x.value(),
+                "drill_spacing_y_mm": self.drill_spacing_y.value(),
             })
 
         return {
@@ -1039,7 +1068,7 @@ class MainWindow(QMainWindow):
 
             operations = data.get("operations", [])
             if operations and operations[0].get("strategy") in (
-                "face_raster", "rectangular_pocket", "linear_slot"
+                "face_raster", "rectangular_pocket", "linear_slot", "drilling_pattern"
             ):
                 operation = operations[0]
                 operation_type = operation.get("operation_type", "facing")
@@ -1054,6 +1083,10 @@ class MainWindow(QMainWindow):
                 self.slot_start_y.setValue(float(operation.get("slot_start_y_mm", 0)))
                 self.slot_end_x.setValue(float(operation.get("slot_end_x_mm", 10)))
                 self.slot_end_y.setValue(float(operation.get("slot_end_y_mm", 0)))
+                self.drill_columns.setValue(int(operation.get("drill_columns", 2)))
+                self.drill_rows.setValue(int(operation.get("drill_rows", 2)))
+                self.drill_spacing_x.setValue(float(operation.get("drill_spacing_x_mm", 20)))
+                self.drill_spacing_y.setValue(float(operation.get("drill_spacing_y_mm", 20)))
                 self.stepover.setValue(float(operation.get("stepover_percent", 40.0)))
                 self.total_depth.setValue(float(operation.get("total_depth_mm", 0.5)))
                 self.depth_per_pass.setValue(float(operation.get("depth_per_pass_mm", 0.5)))
