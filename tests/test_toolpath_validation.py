@@ -9,6 +9,7 @@ from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.operations_2d import (
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
+    generate_rectangular_contour_toolpath,
     generate_rectangular_pocket_toolpath,
 )
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult, generate_facing_toolpath
@@ -155,3 +156,25 @@ def test_validator_rejects_spindle_above_tool_or_machine_limit():
     )
     with pytest.raises(ValueError, match="Обороты шпинделя превышают предел"):
         validate(path, stock, tool, spindle_rpm=tool.max_rpm + 1)
+
+
+
+def test_validator_accepts_external_and_internal_rounded_rectangle_contours():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    paths = [
+        generate_rectangular_contour_toolpath(
+            stock, tool, width_mm=20, height_mm=12,
+            corner_radius_mm=2, contour_mode="external",
+            total_depth_mm=0.5, depth_per_pass_mm=0.5,
+            safe_clearance_mm=5,
+        ),
+        generate_rectangular_contour_toolpath(
+            stock, tool, width_mm=20, height_mm=16,
+            corner_radius_mm=4, contour_mode="internal",
+            total_depth_mm=0.5, depth_per_pass_mm=0.5,
+            safe_clearance_mm=5,
+        ),
+    ]
+    for path in paths:
+        validate(path, stock, tool)

@@ -752,6 +752,14 @@ class MainWindow(QMainWindow):
                     rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
                     safe_clearance_mm=self.safe_clearance.value(),
                 )
+            validate_toolpath_result(
+                self.toolpath_result,
+                self.stock_result,
+                self.current_tool(),
+                self.current_machine(),
+                safe_clearance_mm=self.safe_clearance.value(),
+                spindle_rpm=int(self.spindle_rpm.value()),
+            )
             if strategy == "drilling":
                 self.stock_simulation_result = None
             else:

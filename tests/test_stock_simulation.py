@@ -10,6 +10,7 @@ from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
     generate_linear_slot_toolpath,
+    generate_rectangular_contour_toolpath,
     generate_rectangular_pocket_toolpath,
 )
 from zentrix_cam.toolpath_engine import generate_facing_toolpath, ToolpathMove, ToolpathResult
@@ -176,3 +177,30 @@ def test_circular_pocket_builds_remaining_stock_heightfield():
     assert result.removed_volume_mm3 > 0
     assert result.removed_node_count > 0
     assert float(result.height_map_mm.min()) < stock.bounds[5]
+
+
+
+def test_external_and_internal_contours_produce_stock_removal_preview():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    external = generate_rectangular_contour_toolpath(
+        stock, tool, width_mm=8, height_mm=4,
+        corner_radius_mm=1, contour_mode="external",
+        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        safe_clearance_mm=5,
+    )
+    external_result = simulate_2p5d_stock_removal(
+        stock, tool, external, resolution_mm=0.5,
+    )
+    assert external_result.removed_volume_mm3 > 0
+
+    internal = generate_rectangular_contour_toolpath(
+        stock, tool, width_mm=14, height_mm=12,
+        corner_radius_mm=4, contour_mode="internal",
+        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        safe_clearance_mm=5,
+    )
+    internal_result = simulate_2p5d_stock_removal(
+        stock, tool, internal, resolution_mm=0.5,
+    )
+    assert internal_result.removed_volume_mm3 > 0
