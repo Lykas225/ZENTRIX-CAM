@@ -726,6 +726,9 @@ class MainWindow(QMainWindow):
         self.selected_operation_id = None
         self.toolpath_result = None
         self.stock_simulation_result = None
+        self.collision_report = None
+        self.collision_summary.setText("Траектория пересчитывается; предыдущая проверка сброшена.")
+        self.collision_summary.setStyleSheet("")
         self.refresh_scene(reset_camera=False)
         self.refresh_operation_list()
         self.refresh_project_tree()
@@ -1043,6 +1046,9 @@ class MainWindow(QMainWindow):
             self.wcs_origin = None
             self.toolpath_result = None
             self.stock_simulation_result = None
+            self.fixture_boxes = []
+            self.collision_report = None
+            self.refresh_fixture_list()
             self.operations_list.clear()
             self.operation_count = 0
             self.operation_records = []
