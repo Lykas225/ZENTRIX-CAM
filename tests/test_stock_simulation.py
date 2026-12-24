@@ -8,6 +8,7 @@ import pytest
 from zentrix_cam.cam_library import TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.operations_2d import (
+    generate_circular_pocket_toolpath,
     generate_linear_slot_toolpath,
     generate_rectangular_pocket_toolpath,
 )
@@ -158,3 +159,20 @@ def test_slot_default_path_fits_small_default_stock():
         for x, y, _z in (move.start, move.end):
             assert xmin + radius <= x <= xmax - radius
             assert ymin + radius <= y <= ymax - radius
+
+
+
+def test_circular_pocket_builds_remaining_stock_heightfield():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_circular_pocket_toolpath(
+        stock, tool, diameter_mm=12,
+        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        chord_tolerance_mm=0.05,
+    )
+    result = simulate_2p5d_stock_removal(
+        stock, tool, path, resolution_mm=0.5,
+    )
+    assert result.removed_volume_mm3 > 0
+    assert result.removed_node_count > 0
+    assert float(result.height_map_mm.min()) < stock.bounds[5]

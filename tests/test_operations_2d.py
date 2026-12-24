@@ -193,6 +193,6 @@ def test_circular_pocket_rejects_invalid_stepover_and_chord_tolerance():
 def test_circular_pocket_rejects_excessive_linearization():
     with pytest.raises(ValueError, match="требуется"):
         generate_circular_pocket_toolpath(
-            stock(), TOOL_LIBRARY["em6"], diameter_mm=300,
+            stock(), TOOL_LIBRARY["em6"], diameter_mm=30,
             chord_tolerance_mm=0.001, max_segments_per_circle=24,
         )
