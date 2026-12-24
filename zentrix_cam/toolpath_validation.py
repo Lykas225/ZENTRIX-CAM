@@ -61,8 +61,32 @@ def validate_toolpath_result(
     radius = float(tool.diameter_mm) / 2.0
     xlo, xhi = xmin + radius, xmax - radius
     ylo, yhi = ymin + radius, ymax - radius
-    if xlo > xhi or ylo > yhi:
-        raise ValueError("Инструмент не помещается внутри габаритов заготовки.")
+    if stock.kind == "block":
+        if xlo > xhi or ylo > yhi:
+            raise ValueError("Инструмент не помещается внутри габаритов заготовки.")
+        def point_fits_stock(x: float, y: float) -> bool:
+            return (
+                xlo - _TOL <= x <= xhi + _TOL
+                and ylo - _TOL <= y <= yhi + _TOL
+            )
+    elif stock.kind == "cylinder":
+        try:
+            stock_radius = float(stock.dimensions[0]) / 2.0
+            center_x, center_y = float(stock.center[0]), float(stock.center[1])
+        except (IndexError, TypeError, ValueError):
+            raise ValueError("Не удалось определить геометрию цилиндрической заготовки.") from None
+        if (
+            not math.isfinite(stock_radius)
+            or stock_radius <= radius
+            or not math.isfinite(center_x)
+            or not math.isfinite(center_y)
+        ):
+            raise ValueError("Инструмент не помещается внутри цилиндрической заготовки.")
+        usable_radius = stock_radius - radius
+        def point_fits_stock(x: float, y: float) -> bool:
+            return math.hypot(x - center_x, y - center_y) <= usable_radius + _TOL
+    else:
+        raise ValueError(f"Неподдерживаемый тип заготовки: {stock.kind!r}.")
     safe_z = zmax + clearance
     feed_limit = min(float(tool.max_feed_mm_min), float(machine.max_feed_mm_min))
 
@@ -86,10 +110,10 @@ def validate_toolpath_result(
         changed_xy = abs(dx) > _TOL or abs(dy) > _TOL
         changed_z = abs(dz) > _TOL
         for point in (start, end):
-            if not (xlo - _TOL <= point[0] <= xhi + _TOL and
-                    ylo - _TOL <= point[1] <= yhi + _TOL):
+            if not point_fits_stock(point[0], point[1]):
                 raise ValueError(
-                    f"Движение {index}: центр инструмента выходит за безопасные границы заготовки."
+                    f"Движение {index}: центр инструмента выходит за безопасную "
+                    "границу заготовки с учётом её формы и радиуса инструмента."
                 )
 
         if move.motion == "rapid":
