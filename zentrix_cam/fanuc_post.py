@@ -145,7 +145,7 @@ def write_fanuc_program(filename: str | Path, program: str) -> Path:
     """Atomically write a generated NC preview file."""
     target = Path(filename).expanduser().resolve()
     if target.suffix.lower() not in {".nc", ".tap", ".txt"}:
-        raise ValueError("Для FANUC-программы используйте .nc, .tap или .txt.")
+        raise ValueError("Недопустимое расширение файла. Используйте .nc, .tap или .txt для FANUC-программы.")
     if not program.startswith("%\nO") or not program.rstrip().endswith("%"):
         raise ValueError("Текст не прошёл базовую проверку структуры NC-программы.")
     target.parent.mkdir(parents=True, exist_ok=True)
