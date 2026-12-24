@@ -44,6 +44,10 @@ from zentrix_cam.toolpath_engine import (
     generate_facing_toolpath,
     path_polydata,
 )
+from zentrix_cam.operations_2d import (
+    generate_linear_slot_toolpath,
+    generate_rectangular_pocket_toolpath,
+)
 
 
 UNIT_TO_MM = {"mm": 1.0, "inch": 25.4}
@@ -283,8 +287,14 @@ class MainWindow(QMainWindow):
         nc_form.addRow(nc_note)
         layout.addWidget(nc_group)
 
-        operation_group = QGroupBox("ОПЕРАЦИЯ: ТОРЦЕВАНИЕ")
+        operation_group = QGroupBox("ОПЕРАЦИЯ 2.5D")
         operation_form = QFormLayout(operation_group)
+
+        self.operation_strategy = QComboBox()
+        self.operation_strategy.addItem("Торцевание", "facing")
+        self.operation_strategy.addItem("Прямоугольный карман", "pocket")
+        self.operation_strategy.addItem("Прямолинейный паз", "slot")
+        operation_form.addRow("Стратегия:", self.operation_strategy)
 
         self.stepover = self.make_spin(10.0, 80.0, 40.0, 5.0, 1, " %")
         self.total_depth = self.make_spin(0.01, 100000.0, 0.5, 0.25, 3, " мм")
@@ -299,6 +309,23 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Безопасный зазор:", self.safe_clearance)
         operation_form.addRow("Обороты шпинделя:", self.spindle_rpm)
         operation_form.addRow("Рабочая подача:", self.feed_rate)
+
+        self.feature_center_x = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
+        self.feature_center_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
+        self.pocket_width = self.make_spin(0.1, 100000, 30, 1, 3, " мм")
+        self.pocket_height = self.make_spin(0.1, 100000, 20, 1, 3, " мм")
+        self.slot_start_x = self.make_spin(-100000, 100000, -10, 1, 3, " мм")
+        self.slot_start_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
+        self.slot_end_x = self.make_spin(-100000, 100000, 10, 1, 3, " мм")
+        self.slot_end_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
+        operation_form.addRow("Центр кармана X:", self.feature_center_x)
+        operation_form.addRow("Центр кармана Y:", self.feature_center_y)
+        operation_form.addRow("Ширина кармана:", self.pocket_width)
+        operation_form.addRow("Высота кармана:", self.pocket_height)
+        operation_form.addRow("Начало паза X:", self.slot_start_x)
+        operation_form.addRow("Начало паза Y:", self.slot_start_y)
+        operation_form.addRow("Конец паза X:", self.slot_end_x)
+        operation_form.addRow("Конец паза Y:", self.slot_end_y)
 
         self.cutting_estimate = QLabel()
         self.cutting_estimate.setObjectName("muted")
@@ -620,17 +647,37 @@ class MainWindow(QMainWindow):
             return
 
         try:
-            self.toolpath_result = generate_facing_toolpath(
-                self.stock_result,
-                self.current_tool(),
-                stepover_percent=self.stepover.value(),
-                total_depth_mm=self.total_depth.value(),
-                depth_per_pass_mm=self.depth_per_pass.value(),
-                feed_rate_mm_min=self.feed_rate.value(),
-                rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
-                safe_clearance_mm=self.safe_clearance.value(),
-                spindle_rpm=int(self.spindle_rpm.value()),
-            )
+            strategy = self.operation_strategy.currentData()
+            common = {
+                "total_depth_mm": self.total_depth.value(),
+                "depth_per_pass_mm": self.depth_per_pass.value(),
+                "feed_rate_mm_min": self.feed_rate.value(),
+                "rapid_rate_mm_min": self.current_machine().rapid_rate_mm_min,
+                "safe_clearance_mm": self.safe_clearance.value(),
+            }
+            if strategy == "facing":
+                self.toolpath_result = generate_facing_toolpath(
+                    self.stock_result, self.current_tool(),
+                    stepover_percent=self.stepover.value(),
+                    spindle_rpm=int(self.spindle_rpm.value()), **common,
+                )
+            elif strategy == "pocket":
+                self.toolpath_result = generate_rectangular_pocket_toolpath(
+                    self.stock_result, self.current_tool(),
+                    center_x_mm=self.feature_center_x.value(),
+                    center_y_mm=self.feature_center_y.value(),
+                    width_mm=self.pocket_width.value(),
+                    height_mm=self.pocket_height.value(),
+                    stepover_percent=self.stepover.value(), **common,
+                )
+            else:
+                self.toolpath_result = generate_linear_slot_toolpath(
+                    self.stock_result, self.current_tool(),
+                    start_x_mm=self.slot_start_x.value(),
+                    start_y_mm=self.slot_start_y.value(),
+                    end_x_mm=self.slot_end_x.value(),
+                    end_y_mm=self.slot_end_y.value(), **common,
+                )
             self.refresh_scene(reset_camera=False)
 
             result = self.toolpath_result
@@ -654,8 +701,8 @@ class MainWindow(QMainWindow):
                 "проверка оснастки, станка и технологических режимов."
             )
             self.file_label.setText(
-                "Траектория рассчитана для предварительного просмотра. "
-                "G-code не сформирован."
+                "2.5D траектория рассчитана для предварительного просмотра. "
+                "Проверьте геометрию, зажимы и режимы; G-code не сформирован."
             )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка расчёта траектории", str(exc))
@@ -816,7 +863,12 @@ class MainWindow(QMainWindow):
         operations = []
         if self.toolpath_result is not None:
             operations.append({
-                "strategy": "face_raster",
+                "strategy": {
+                    "facing": "face_raster",
+                    "pocket": "rectangular_pocket",
+                    "slot": "linear_slot",
+                }[self.operation_strategy.currentData()],
+                "operation_type": self.operation_strategy.currentData(),
                 "name": self.toolpath_result.name,
                 "tool_id": self.tool_combo.currentData(),
                 "stepover_percent": self.stepover.value(),
@@ -825,6 +877,14 @@ class MainWindow(QMainWindow):
                 "feed_rate_mm_min": self.feed_rate.value(),
                 "spindle_rpm": int(self.spindle_rpm.value()),
                 "safe_clearance_mm": self.safe_clearance.value(),
+                "center_x_mm": self.feature_center_x.value(),
+                "center_y_mm": self.feature_center_y.value(),
+                "width_mm": self.pocket_width.value(),
+                "height_mm": self.pocket_height.value(),
+                "slot_start_x_mm": self.slot_start_x.value(),
+                "slot_start_y_mm": self.slot_start_y.value(),
+                "slot_end_x_mm": self.slot_end_x.value(),
+                "slot_end_y_mm": self.slot_end_y.value(),
             })
 
         return {
@@ -978,8 +1038,22 @@ class MainWindow(QMainWindow):
                 self.calculate_stock()
 
             operations = data.get("operations", [])
-            if operations and operations[0].get("strategy") == "face_raster":
+            if operations and operations[0].get("strategy") in (
+                "face_raster", "rectangular_pocket", "linear_slot"
+            ):
                 operation = operations[0]
+                operation_type = operation.get("operation_type", "facing")
+                strategy_index = self.operation_strategy.findData(operation_type)
+                if strategy_index >= 0:
+                    self.operation_strategy.setCurrentIndex(strategy_index)
+                self.feature_center_x.setValue(float(operation.get("center_x_mm", 0)))
+                self.feature_center_y.setValue(float(operation.get("center_y_mm", 0)))
+                self.pocket_width.setValue(float(operation.get("width_mm", 30)))
+                self.pocket_height.setValue(float(operation.get("height_mm", 20)))
+                self.slot_start_x.setValue(float(operation.get("slot_start_x_mm", -10)))
+                self.slot_start_y.setValue(float(operation.get("slot_start_y_mm", 0)))
+                self.slot_end_x.setValue(float(operation.get("slot_end_x_mm", 10)))
+                self.slot_end_y.setValue(float(operation.get("slot_end_y_mm", 0)))
                 self.stepover.setValue(float(operation.get("stepover_percent", 40.0)))
                 self.total_depth.setValue(float(operation.get("total_depth_mm", 0.5)))
                 self.depth_per_pass.setValue(float(operation.get("depth_per_pass_mm", 0.5)))
