@@ -4,7 +4,7 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 
 ## Current functionality
 
-- PySide6 desktop interface with a 3D model viewport.
+- PySide6 desktop interface with a Fusion-inspired project browser, 3D model viewport, operation history and parameter panel.
 - Import of STL, STEP/STP and IGES/IGS geometry.
 - Experimental Inventor IPT conversion through Autodesk Inventor automation installed on the same PC. Native IAM assembly import is not implemented yet.
 - Rectangular and cylindrical stock envelopes, basic WCS/G54 origin placement.

@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QVBoxLayout,
+    QTreeWidget,
+    QTreeWidgetItem,
     QWidget,
 )
 from pyvistaqt import QtInteractor
@@ -145,6 +147,25 @@ class MainWindow(QMainWindow):
         work_area = QHBoxLayout()
         work_area.setSpacing(12)
 
+        project_browser = QFrame()
+        project_browser.setObjectName("projectBrowser")
+        project_browser.setMinimumWidth(210)
+        project_browser.setMaximumWidth(255)
+        browser_layout = QVBoxLayout(project_browser)
+        browser_layout.setContentsMargins(10, 10, 10, 10)
+        browser_layout.setSpacing(8)
+        browser_title = QLabel("БРАУЗЕР ПРОЕКТА")
+        browser_title.setObjectName("browserTitle")
+        browser_layout.addWidget(browser_title)
+        self.project_tree = QTreeWidget()
+        self.project_tree.setHeaderHidden(True)
+        self.project_tree.setIndentation(15)
+        self.project_tree.setAnimated(True)
+        self.project_tree.setUniformRowHeights(True)
+        self.project_tree.setMinimumHeight(300)
+        browser_layout.addWidget(self.project_tree, 1)
+        work_area.addWidget(project_browser, 0)
+
         self.viewport_frame = QFrame()
         self.viewport_frame.setObjectName("viewport")
         viewport_layout = QVBoxLayout(self.viewport_frame)
@@ -155,8 +176,8 @@ class MainWindow(QMainWindow):
         work_area.addWidget(self.viewport_frame, 1)
         setup_scroll = QScrollArea()
         setup_scroll.setWidgetResizable(True)
-        setup_scroll.setMinimumWidth(350)
-        setup_scroll.setMaximumWidth(410)
+        setup_scroll.setMinimumWidth(330)
+        setup_scroll.setMaximumWidth(390)
         setup_scroll.setWidget(self.build_setup_panel())
         work_area.addWidget(setup_scroll, 0)
         root.addLayout(work_area, 1)
@@ -223,6 +244,20 @@ class MainWindow(QMainWindow):
                 color: #ffffff; padding: 10px 16px;
             }
             QPushButton#primaryButton:hover { background: #168de0; }
+            QFrame#projectBrowser {
+                background: #111e2c; border: 1px solid #2a4057; border-radius: 9px;
+            }
+            QLabel#browserTitle {
+                color: #83b9e8; font-size: 9pt; font-weight: 700;
+                letter-spacing: 1px; padding: 2px 3px 7px 3px;
+            }
+            QTreeWidget {
+                background: transparent; color: #c9d8e8; border: none;
+                outline: none; padding: 2px;
+            }
+            QTreeWidget::item { padding: 5px 3px; border-radius: 4px; }
+            QTreeWidget::item:hover { background: #1b3045; }
+            QTreeWidget::item:selected { background: #174b75; color: #ffffff; }
             QFrame#viewport {
                 background: #101d2b; border: 1px solid #2a4057;
                 border-radius: 10px;
@@ -272,6 +307,44 @@ class MainWindow(QMainWindow):
             QLabel#note { color: #91a4b8; font-size: 9pt; }
             QLabel#muted { color: #93a9bf; font-size: 9pt; }
         """)
+        self.refresh_project_tree()
+
+    def refresh_project_tree(self):
+        """Refresh the project browser from current CAM state."""
+        if not hasattr(self, "project_tree"):
+            return
+        self.project_tree.clear()
+        root = QTreeWidgetItem(["ZENTRIX CAM"])
+        self.project_tree.addTopLevelItem(root)
+        document = QTreeWidgetItem(["Документ"])
+        root.addChild(document)
+        model_name = Path(self.part_path).name if self.part_path else "не загружена"
+        model_item = QTreeWidgetItem([f"CAD-модель · {model_name}"])
+        model_item.setToolTip(0, self.part_path or "Откройте STEP, IGES, STL или IPT-файл")
+        document.addChild(model_item)
+        stock_state = "рассчитана" if self.stock_result is not None else "не рассчитана"
+        document.addChild(QTreeWidgetItem([f"Заготовка · {stock_state}"]))
+        wcs_state = "G54 задан" if self.wcs_origin is not None else "не задан"
+        document.addChild(QTreeWidgetItem([f"Рабочий ноль · {wcs_state}"]))
+
+        machine = QTreeWidgetItem(["Станок и инструмент"])
+        root.addChild(machine)
+        machine.addChild(QTreeWidgetItem([f"Тип · {self.machine_type.currentText()}"]))
+        machine.addChild(QTreeWidgetItem([f"Инструмент · {self.current_tool().name}"]))
+        machine.addChild(QTreeWidgetItem([f"Материал · {self.current_material().name}"]))
+
+        operations = QTreeWidgetItem([f"Операции · {self.operations_list.count()}"])
+        root.addChild(operations)
+        for index in range(self.operations_list.count()):
+            operations.addChild(QTreeWidgetItem([self.operations_list.item(index).text()]))
+        if self.toolpath_result is not None:
+            path_item = QTreeWidgetItem(["Траектория · рассчитана"])
+            path_item.setToolTip(0, self.toolpath_result.name)
+            operations.addChild(path_item)
+        else:
+            operations.addChild(QTreeWidgetItem(["Траектория · нет результата"]))
+        self.project_tree.expandAll()
+
     def build_setup_panel(self):
         panel = QWidget()
         panel.setMinimumWidth(330)
@@ -466,10 +539,10 @@ class MainWindow(QMainWindow):
         self.path_button.clicked.connect(self.calculate_toolpath)
         layout.addWidget(self.path_button)
 
-        operations_group = QGroupBox("ДЕРЕВО ОПЕРАЦИЙ")
+        operations_group = QGroupBox("ИСТОРИЯ ОПЕРАЦИЙ")
         operations_layout = QVBoxLayout(operations_group)
         self.operations_list = QListWidget()
-        self.operations_list.setMinimumHeight(62)
+        self.operations_list.setMinimumHeight(84)
         self.operations_list.addItem("Модель и установка")
         operations_layout.addWidget(self.operations_list)
         layout.addWidget(operations_group)
@@ -488,6 +561,9 @@ class MainWindow(QMainWindow):
             lambda _index: self.update_post_profiles()
         )
         self.material.currentIndexChanged.connect(self.update_cutting_estimate)
+        self.machine_type.currentIndexChanged.connect(self.refresh_project_tree)
+        self.material.currentIndexChanged.connect(self.refresh_project_tree)
+        self.tool_combo.currentIndexChanged.connect(self.refresh_project_tree)
         self.tool_combo.currentIndexChanged.connect(self.update_tool_description)
         self.tool_combo.currentIndexChanged.connect(self.update_cutting_estimate)
         self.operation_strategy.currentIndexChanged.connect(self.update_strategy_tool)
@@ -704,12 +780,14 @@ class MainWindow(QMainWindow):
             self.toolpath_result = None
             self.stock_simulation_result = None
             self.operations_list.clear()
+            self.operation_count = 0
             self.operations_list.addItem("01 — CAD-модель импортирована")
             self.stock_summary.setText(
                 "Модель загружена. Рассчитайте заготовку."
             )
             self.source_units.setEnabled(False)
             self.refresh_scene(reset_camera=True)
+            self.refresh_project_tree()
 
             xmin, xmax, ymin, ymax, zmin, zmax = bounds
             self.file_label.setText(
@@ -761,6 +839,7 @@ class MainWindow(QMainWindow):
             self.operations_list.clear()
             self.operations_list.addItem("01 — CAD-модель")
             self.operations_list.addItem("02 — Заготовка и G54")
+            self.refresh_project_tree()
             self.file_label.setText(
                 "Заготовка рассчитана. Можно создавать операцию 2.5D."
             )
@@ -879,6 +958,7 @@ class MainWindow(QMainWindow):
             self.operations_list.addItem(
                 f"{self.operations_list.count() + 1:02d} — {result.name}"
             )
+            self.refresh_project_tree()
             cutting_length = sum(
                 math.dist(move.start, move.end)
                 for move in result.moves
@@ -1200,6 +1280,7 @@ class MainWindow(QMainWindow):
             self.toolpath_result = None
             self.stock_simulation_result = None
             self.operations_list.clear()
+            self.operation_count = 0
             self.stock_summary.setText("Загрузка сохранённого CAM-проекта...")
             self.plotter.clear()
             saved_post = data.get("postprocessor")
@@ -1308,6 +1389,7 @@ class MainWindow(QMainWindow):
                 if self.stock_result is not None:
                     self.calculate_toolpath()
 
+            self.refresh_project_tree()
             self.file_label.setText(f"CAM-проект открыт: {Path(filename).name}")
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка открытия проекта", str(exc))
