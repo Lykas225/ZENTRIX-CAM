@@ -127,6 +127,28 @@ def test_cam_project_round_trip(tmp_path):
     assert loaded["operations"] == data["operations"]
 
 
+def test_cam_project_round_trips_fixture_boxes(tmp_path):
+    destination = tmp_path / "fixtures.zcam"
+    fixtures = [
+        {
+            "fixture_id": "fixture-01",
+            "name": "Левые тиски",
+            "bounds": [-30.0, -20.0, -15.0, 15.0, -2.0, 18.0],
+        }
+    ]
+    data = {
+        "part": {"path": "part.step", "source_units": "mm"},
+        "machine": {"type": "mill", "controller": "FANUC"},
+        "stock": {"kind": "block", "allowance_mm": 2.0},
+        "tool": {"tool_id": "em10"},
+        "operations": [],
+        "fixtures": fixtures,
+    }
+    save_cam_project(destination, data)
+    loaded = load_cam_project(destination)
+    assert loaded["fixtures"] == fixtures
+
+
 def test_cam_project_rejects_invalid_version(tmp_path):
     destination = tmp_path / "invalid.zcam"
     destination.write_text(
