@@ -1,5 +1,9 @@
 name: Build ZENTRIX CAM Portable
 
+concurrency:
+  group: zentrix-cam-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
@@ -25,7 +29,7 @@ jobs:
 
       - name: Build portable application
         run: |
-          pyinstaller --noconfirm --clean --windowed --name ZENTRIX_CAM --collect-all pyvista --collect-all pyvistaqt --collect-all vtk --collect-all OCP zentrix_cam/main.py
+          pyinstaller --noconfirm --clean --windowed --name ZENTRIX_CAM --collect-all pyvista --collect-all pyvistaqt --collect-all vtk --collect-all OCP --collect-all win32com --hidden-import pythoncom --hidden-import pywintypes zentrix_cam/main.py
 
       - name: Package portable folder
         shell: pwsh
