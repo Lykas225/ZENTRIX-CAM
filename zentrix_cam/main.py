@@ -345,6 +345,10 @@ class MainWindow(QMainWindow):
         self.post_profile_combo.blockSignals(True)
         self.post_profile_combo.clear()
         if profiles:
+            self.post_profile_combo.addItem(
+                "— Выберите профиль станка / ЧПУ —",
+                None,
+            )
             for profile in profiles:
                 self.post_profile_combo.addItem(
                     profile.display_name,
@@ -368,12 +372,14 @@ class MainWindow(QMainWindow):
     def update_post_profile_details(self, *_args):
         profile = find_post_profile(self.post_profile_combo.currentData())
         if profile is None:
+            self.controller_label.setText("Не выбран")
             self.post_profile_details.setText(
-                "Для выбранного типа станка профиль пока отсутствует. "
-                "Не выбирайте пост от другого типа оборудования."
+                "Профиль не выбран. Укажите точную модель станка и семейство ЧПУ. "
+                "Выбор только по названию контроллера не подтверждает совместимость."
             )
             return
 
+        self.controller_label.setText(profile.controller)
         post_version = (
             str(profile.post_version)
             if profile.post_version is not None
@@ -683,6 +689,9 @@ class MainWindow(QMainWindow):
             self.plotter.reset_camera()
 
     def create_project_snapshot(self):
+        selected_post_profile = find_post_profile(
+            self.post_profile_combo.currentData()
+        )
         operations = []
         if self.toolpath_result is not None:
             operations.append({
@@ -705,8 +714,16 @@ class MainWindow(QMainWindow):
             },
             "machine": {
                 "type": self.machine_type.currentData(),
-                "controller": "FANUC",
-                "post_profile_id": self.post_profile_combo.currentData(),
+                "controller": (
+                    selected_post_profile.controller
+                    if selected_post_profile is not None
+                    else ""
+                ),
+                "post_profile_id": (
+                    selected_post_profile.profile_id
+                    if selected_post_profile is not None
+                    else None
+                ),
             },
             "stock": {
                 "kind": self.stock_type.currentData(),
