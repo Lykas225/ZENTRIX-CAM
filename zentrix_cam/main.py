@@ -836,12 +836,12 @@ class MainWindow(QMainWindow):
                     for issue in report.issues[:8]
                 ]
                 extra = (
-                    f"\\n… и ещё {len(report.issues) - 8}"
+                    f"\n… и ещё {len(report.issues) - 8}"
                     if len(report.issues) > 8 else ""
                 )
                 self.collision_summary.setText(
-                    f"НАЙДЕНО ВОЗМОЖНЫХ СТОЛКНОВЕНИЙ: {len(report.issues)}\\n"
-                    + "\\n".join(issue_lines) + extra
+                    f"НАЙДЕНО ВОЗМОЖНЫХ СТОЛКНОВЕНИЙ: {len(report.issues)}\n"
+                    + "\n".join(issue_lines) + extra
                 )
                 self.collision_summary.setStyleSheet("color: #ff8c78; font-weight: 700;")
             else:
@@ -850,7 +850,7 @@ class MainWindow(QMainWindow):
                     f"Проверено движений: {report.checked_moves}."
                 )
                 self.collision_summary.setStyleSheet("color: #72d6a0; font-weight: 700;")
-            self.collision_summary.setToolTip("\\n".join(report.warnings))
+            self.collision_summary.setToolTip("\n".join(report.warnings))
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка проверки столкновений", str(exc))
 
