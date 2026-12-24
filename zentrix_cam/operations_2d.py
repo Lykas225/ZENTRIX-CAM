@@ -121,8 +121,12 @@ def generate_rectangular_pocket_toolpath(
     radius = tool.diameter_mm / 2.0
     x0, x1 = center_x_mm - width_mm / 2 + radius, center_x_mm + width_mm / 2 - radius
     y0, y1 = center_y_mm - height_mm / 2 + radius, center_y_mm + height_mm / 2 - radius
-    if x0 < xmin - 1e-9 or x1 > xmax + 1e-9 or y0 < ymin - 1e-9 or y1 > ymax + 1e-9:
-        raise ValueError("Карман с учётом радиуса фрезы выходит за границы заготовки.")
+    # Check the swept cutter envelope, not only the tool-centre path.
+    if (
+        x0 - radius < xmin - 1e-9 or x1 + radius > xmax + 1e-9 or
+        y0 - radius < ymin - 1e-9 or y1 + radius > ymax + 1e-9
+    ):
+        raise ValueError("Карман с учётом полного радиуса фрезы выходит за границы заготовки.")
     step = tool.diameter_mm * stepover_percent / 100.0
     lanes = max(1, int(math.ceil((y1 - y0) / step)))
     actual_step = (y1 - y0) / lanes if lanes else 0.0
@@ -145,9 +149,22 @@ def generate_rectangular_pocket_toolpath(
             add((xa, y, z), "cut", feed_rate_mm_min * 0.25)
             add((xb, y, z), "cut", feed_rate_mm_min)
             add((xb, y, safe_z), "rapid")
-    return _finish("Прямоугольный карман — растровая 2.5D стратегия",
-                   moves, levels, len(ys), actual_step,
-                   feed_rate_mm_min, rapid_rate_mm_min)
+    return _finish(
+        "Прямоугольный карман — растровая 2.5D стратегия",
+        moves,
+        levels,
+        len(ys),
+        actual_step,
+        feed_rate_mm_min,
+        rapid_rate_mm_min,
+        warnings=(
+            "Размеры кармана заданы вручную; распознавание границ и глубины по CAD-модели не выполняется.",
+            "Растровые проходы не очищают внутренние углы полностью: для меньшего радиуса нужен отдельный инструмент и чистовая стратегия.",
+            "Заход выполняется вертикальным врезанием; спиральный или рамповый заход пока отсутствует.",
+            "Не проверяются пересечения с деталью, зажимами, державкой и кинематикой станка.",
+            "Траектория является предварительным preview и не допущена к производственному использованию.",
+        ),
+    )
 
 
 def generate_linear_slot_toolpath(

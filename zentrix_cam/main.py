@@ -44,6 +44,7 @@ from zentrix_cam.toolpath_engine import (
     generate_facing_toolpath,
     path_polydata,
 )
+from zentrix_cam.toolpath_validation import validate_toolpath_result
 from zentrix_cam.operations_2d import (
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
@@ -280,9 +281,10 @@ class MainWindow(QMainWindow):
         self.export_nc_button.clicked.connect(self.export_fanuc_nc)
         nc_form.addRow(self.export_nc_button)
         nc_note = QLabel(
-            "Общий 3-осевой FANUC preview для торцевания, карманов, пазов и сверления. "
-            "Сверление выводится линейными движениями без цикла G81; "
-            "пост не проверен для конкретного станка."
+            "Предварительный 3-осевой FANUC экспорт линейных движений G0/G1 для "
+            "торцевания, кармана, паза и простого массива отверстий. "
+            "Без G81, компенсации радиуса и проверки конкретного станка; "
+            "это не программа, разрешённая к запуску."
         )
         nc_note.setObjectName("muted")
         nc_note.setWordWrap(True)
@@ -669,6 +671,7 @@ class MainWindow(QMainWindow):
             )
             return
 
+        self.toolpath_result = None
         try:
             strategy = self.operation_strategy.currentData()
             common = {
@@ -715,6 +718,13 @@ class MainWindow(QMainWindow):
                     rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
                     safe_clearance_mm=self.safe_clearance.value(),
                 )
+            validate_toolpath_result(
+                self.toolpath_result,
+                self.stock_result,
+                self.current_tool(),
+                self.current_machine(),
+                safe_clearance_mm=self.safe_clearance.value(),
+            )
             self.refresh_scene(reset_camera=False)
 
             result = self.toolpath_result

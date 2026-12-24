@@ -1,0 +1,145 @@
+from dataclasses import replace
+from types import SimpleNamespace
+import math
+
+import pytest
+
+from zentrix_cam.cam_library import MACHINE_LIBRARY, TOOL_LIBRARY
+from zentrix_cam.cam_setup import create_stock
+from zentrix_cam.operations_2d import (
+    generate_drilling_pattern_toolpath,
+    generate_linear_slot_toolpath,
+    generate_rectangular_pocket_toolpath,
+)
+from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult, generate_facing_toolpath
+from zentrix_cam.toolpath_validation import validate_toolpath_result
+
+
+def make_stock():
+    model = SimpleNamespace(n_points=8, bounds=(-20, 20, -15, 15, 0, 20))
+    return create_stock(model, kind="block", allowance=2.0)
+
+
+def validate(path, stock, tool, clearance=5.0):
+    validate_toolpath_result(
+        path, stock, tool, MACHINE_LIBRARY["mill"],
+        safe_clearance_mm=clearance,
+    )
+
+
+def test_validator_accepts_all_existing_3_axis_preview_strategies():
+    stock = make_stock()
+    paths = [
+        (generate_facing_toolpath(
+            stock, TOOL_LIBRARY["em10"], total_depth_mm=0.5,
+            depth_per_pass_mm=0.5, feed_rate_mm_min=500,
+            safe_clearance_mm=5,
+        ), TOOL_LIBRARY["em10"]),
+        (generate_rectangular_pocket_toolpath(
+            stock, TOOL_LIBRARY["em6"], width_mm=24, height_mm=18,
+            total_depth_mm=1, depth_per_pass_mm=0.5,
+            safe_clearance_mm=5,
+        ), TOOL_LIBRARY["em6"]),
+        (generate_linear_slot_toolpath(
+            stock, TOOL_LIBRARY["em6"], total_depth_mm=1,
+            depth_per_pass_mm=0.5, safe_clearance_mm=5,
+        ), TOOL_LIBRARY["em6"]),
+        (generate_drilling_pattern_toolpath(
+            stock, TOOL_LIBRARY["drill8"], total_depth_mm=1,
+            start_x_mm=-5, start_y_mm=-5, columns=2, rows=2,
+            spacing_x_mm=10, spacing_y_mm=10, safe_clearance_mm=5,
+        ), TOOL_LIBRARY["drill8"]),
+    ]
+    for path, tool in paths:
+        validate(path, stock, tool)
+
+
+def test_validator_rejects_xy_rapid_below_safe_clearance():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    x0 = stock.bounds[0] + tool.diameter_mm / 2
+    y0 = stock.bounds[2] + tool.diameter_mm / 2
+    top = stock.bounds[5]
+    path = ToolpathResult(
+        name="synthetic",
+        moves=(
+            ToolpathMove((x0, y0, top), (x0, y0, top), "rapid"),
+            ToolpathMove((x0, y0, top), (x0 + 1, y0, top), "rapid"),
+            ToolpathMove((x0 + 1, y0, top), (x0 + 1, y0, top - 0.5), "cut", 100),
+        ),
+        pass_levels_mm=(top - 0.5,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="безопасной высоте"):
+        validate(path, stock, tool)
+
+
+def test_validator_rejects_diagonal_cut_move():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    top = stock.bounds[5]
+    path = ToolpathResult(
+        name="synthetic",
+        moves=(ToolpathMove((0, 0, top + 5), (1, 0, top - 0.5), "cut", 100),),
+        pass_levels_mm=(top - 0.5,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="одновременно меняет Z и X/Y"):
+        validate(path, stock, tool)
+
+
+def test_validator_rejects_downward_rapid_move():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    top = stock.bounds[5]
+    path = ToolpathResult(
+        name="synthetic",
+        moves=(
+            ToolpathMove((0, 0, top + 5), (0, 0, top), "rapid"),
+            ToolpathMove((0, 0, top), (0, 0, top - 0.5), "cut", 100),
+        ),
+        pass_levels_mm=(top - 0.5,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="направлено вниз"):
+        validate(path, stock, tool)
+
+
+def test_validator_rejects_feed_above_tool_limit():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_linear_slot_toolpath(
+        stock, tool, total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        feed_rate_mm_min=tool.max_feed_mm_min + 1,
+    )
+    with pytest.raises(ValueError, match="превышает предел"):
+        validate(path, stock, tool)
+
+
+def test_validator_rejects_toolpath_disconnected_segments():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_linear_slot_toolpath(stock, tool)
+    moves = list(path.moves)
+    moves[1] = replace(
+        moves[1],
+        start=(moves[1].start[0] + 1, moves[1].start[1], moves[1].start[2]),
+    )
+    broken = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="разорвана"):
+        validate(broken, stock, tool)
+
+
+def test_validator_rejects_non_finite_tool_dimensions():
+    invalid_tool = replace(TOOL_LIBRARY["em6"], diameter_mm=math.nan)
+    with pytest.raises(ValueError, match="конечными"):
+        invalid_tool.validate()

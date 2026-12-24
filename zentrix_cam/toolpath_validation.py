@@ -1,0 +1,135 @@
+"""Geometric and motion-safety checks for preview toolpaths.
+
+This validates the neutral 3-axis move representation. It is not collision
+detection, stock simulation, machine kinematics validation, or NC certification.
+"""
+from __future__ import annotations
+
+import math
+
+from zentrix_cam.cam_library import MachinePreset, ToolDefinition
+from zentrix_cam.cam_setup import StockResult
+from zentrix_cam.toolpath_engine import ToolpathResult
+
+
+_TOL = 1e-7
+
+
+def validate_toolpath_result(
+    toolpath: ToolpathResult,
+    stock: StockResult,
+    tool: ToolDefinition,
+    machine: MachinePreset,
+    *,
+    safe_clearance_mm: float,
+) -> None:
+    """Reject malformed, disconnected, out-of-stock, or unsafe preview moves."""
+    tool.validate()
+    clearance = float(safe_clearance_mm)
+    if not math.isfinite(clearance) or clearance <= 0:
+        raise ValueError("Безопасный зазор должен быть конечным числом больше нуля.")
+
+    machine_values = (
+        float(machine.max_feed_mm_min),
+        float(machine.rapid_rate_mm_min),
+    )
+    if not all(math.isfinite(value) and value > 0 for value in machine_values):
+        raise ValueError("Ограничения подачи и быстрого хода станка должны быть положительными.")
+    if int(machine.max_spindle_rpm) < 1:
+        raise ValueError("Предел оборотов станка должен быть положительным.")
+
+    if not toolpath.moves:
+        raise ValueError("Траектория пуста.")
+    if not math.isfinite(float(toolpath.estimated_time_seconds)) or toolpath.estimated_time_seconds < 0:
+        raise ValueError("Оценка времени траектории некорректна.")
+
+    bounds = tuple(float(value) for value in stock.bounds)
+    if len(bounds) != 6 or not all(math.isfinite(value) for value in bounds):
+        raise ValueError("Границы заготовки содержат некорректные координаты.")
+    xmin, xmax, ymin, ymax, zmin, zmax = bounds
+    radius = float(tool.diameter_mm) / 2.0
+    xlo, xhi = xmin + radius, xmax - radius
+    ylo, yhi = ymin + radius, ymax - radius
+    if xlo > xhi or ylo > yhi:
+        raise ValueError("Инструмент не помещается внутри габаритов заготовки.")
+    safe_z = zmax + clearance
+    feed_limit = min(float(tool.max_feed_mm_min), float(machine.max_feed_mm_min))
+
+    previous_end = None
+    cut_count = 0
+    for index, move in enumerate(toolpath.moves, start=1):
+        try:
+            start = tuple(float(value) for value in move.start)
+            end = tuple(float(value) for value in move.end)
+        except (TypeError, ValueError):
+            raise ValueError(f"Движение {index}: координаты должны быть тройками чисел.") from None
+        if len(start) != 3 or len(end) != 3:
+            raise ValueError(f"Движение {index}: ожидались координаты X, Y, Z.")
+        if not all(math.isfinite(value) for value in (*start, *end)):
+            raise ValueError(f"Движение {index}: координаты должны быть конечными числами.")
+
+        if previous_end is not None and math.dist(previous_end, start) > 1e-6:
+            raise ValueError(f"Траектория разорвана перед движением {index}.")
+
+        dx, dy, dz = (end[axis] - start[axis] for axis in range(3))
+        changed_xy = abs(dx) > _TOL or abs(dy) > _TOL
+        changed_z = abs(dz) > _TOL
+        for point in (start, end):
+            if not (xlo - _TOL <= point[0] <= xhi + _TOL and
+                    ylo - _TOL <= point[1] <= yhi + _TOL):
+                raise ValueError(
+                    f"Движение {index}: центр инструмента выходит за безопасные границы заготовки."
+                )
+
+        if move.motion == "rapid":
+            if changed_xy and changed_z:
+                raise ValueError(
+                    f"Быстрое движение {index} одновременно меняет Z и X/Y."
+                )
+            if changed_xy and (
+                abs(start[2] - end[2]) > _TOL or
+                start[2] < safe_z - _TOL
+            ):
+                raise ValueError(
+                    f"Быстрое перемещение XY в движении {index} должно проходить "
+                    "на безопасной высоте над заготовкой."
+                )
+            if not changed_xy and changed_z and dz < -_TOL:
+                raise ValueError(
+                    f"Быстрое движение {index} направлено вниз; вертикальное врезание должно быть подачей."
+                )
+        elif move.motion == "cut":
+            cut_count += 1
+            feed = float(move.feed_rate_mm_min)
+            if not math.isfinite(feed) or feed <= 0:
+                raise ValueError(f"Движение резания {index}: подача должна быть положительной.")
+            if feed > feed_limit + _TOL:
+                raise ValueError(
+                    f"Подача в движении {index} превышает предел инструмента или станка ({feed_limit:.1f} мм/мин)."
+                )
+            if changed_xy and changed_z:
+                raise ValueError(
+                    f"Движение резания {index} одновременно меняет Z и X/Y; "
+                    "наклонный заход в этой версии не поддерживается."
+                )
+            if not changed_xy and not changed_z:
+                raise ValueError(f"Движение резания {index} имеет нулевую длину.")
+            if changed_z:
+                if dz >= -_TOL:
+                    raise ValueError(f"Врезание в движении {index} должно идти вниз по Z.")
+                if not zmin - _TOL <= end[2] <= zmax + _TOL:
+                    raise ValueError(f"Глубина резания в движении {index} выходит за границы заготовки.")
+            elif not zmin - _TOL <= start[2] <= zmax + _TOL:
+                raise ValueError(f"Плоскость резания в движении {index} находится вне заготовки.")
+        else:
+            raise ValueError(f"Движение {index}: неизвестный тип перемещения.")
+
+        previous_end = end
+
+    if cut_count == 0:
+        raise ValueError("Траектория не содержит движений резания.")
+
+    for level in toolpath.pass_levels_mm:
+        level = float(level)
+        if not math.isfinite(level) or not zmin - _TOL <= level <= zmax + _TOL:
+            raise ValueError("Уровень обработки выходит за границы заготовки.")

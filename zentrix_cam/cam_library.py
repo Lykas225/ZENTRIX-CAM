@@ -17,6 +17,13 @@ class ToolDefinition:
     center_cutting: bool
 
     def validate(self) -> None:
+        numeric = (
+            float(self.diameter_mm),
+            float(self.max_feed_mm_min),
+            float(self.stickout_mm),
+        )
+        if not all(math.isfinite(value) for value in numeric):
+            raise ValueError("Размеры и ограничения инструмента должны быть конечными числами.")
         if self.diameter_mm <= 0:
             raise ValueError("Диаметр инструмента должен быть больше нуля.")
         if self.flute_count < 1:

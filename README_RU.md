@@ -1,32 +1,44 @@
-# ZENTRIX CAM — Portable Starter (Windows 11)
+# ZENTRIX CAM — Windows 11 Portable
 
-Это стартовый проект, а не готовая CAM-система. Он предназначен для сборки автономного EXE через бесплатный GitHub Actions runner.
+ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished or production-certified CAM system.
 
-## Что уже заложено
-- настольное окно приложения;
-- 3D-просмотр;
-- импорт STL;
-- импорт STEP/STP и IGES/IGS через Open CASCADE (OCP);
-- открытие файлов с локального диска.
+## Current functionality
 
-## Что пока НЕ реализовано
-- расчёт токарных/фрезерных траекторий;
-- постпроцессор FANUC;
-- кинематика конкретного станка;
-- проверка столкновений и безопасная симуляция;
-- импорт нативных Inventor IPT/IAM.
+- PySide6 desktop interface with a 3D model viewport.
+- Import of STL, STEP/STP and IGES/IGS geometry.
+- Experimental Inventor IPT conversion through Autodesk Inventor automation installed on the same PC. Native IAM assembly import is not implemented yet.
+- Rectangular and cylindrical stock envelopes, basic WCS/G54 origin placement.
+- Tool, material and machine preset catalogues with estimated cutting data.
+- 3-axis facing preview.
+- Dimensioned 2.5D previews for rectangular pockets, straight slots and rectangular drilling patterns.
+- CAM project save/open in the versioned .zcam format.
+- Generic FANUC-style 3-axis NC preview consisting of linear G0/G1 moves. Drilling is output as linear moves, not a G81/G83 canned cycle.
 
-**Не используйте эту заготовку для генерации или запуска NC-кода.** В ней ещё нет CAM-расчёта и постпроцессора.
+## Important limits
 
-## Как получить EXE без установки программ на вашем ПК
-1. Создайте бесплатный репозиторий GitHub и загрузите туда содержимое этой папки.
-2. Откройте вкладку **Actions**.
-3. Выберите workflow **Build ZENTRIX CAM Portable** и нажмите **Run workflow**.
-4. После успешной сборки откройте завершённый запуск workflow.
-5. Внизу страницы скачайте артефакт `ZENTRIX_CAM_Windows11_Portable`.
-6. Распакуйте ZIP в обычную папку и запустите `ZENTRIX_CAM.exe`.
+The current operations are previews based on manually entered dimensions. They do not recognize pockets, holes or boundaries from the CAD solid. There is no verified stock-removal simulation, fixture/holder collision detection, machine kinematics model, tool-radius compensation, automatic corner cleanup, peck drilling, turning or mill-turn strategy. Machine and material presets are initial estimates, not validated cutting recipes.
 
-GitHub может запросить подтверждение адреса электронной почты или включение Actions. На вашем ПК Python и компиляторы не нужны. Сборка выполняется на сервере GitHub.
+The FANUC output is a generic limited dialect and is **not verified for any particular FANUC or Doosan machine**. It is not approved to run on a real machine. Before any future production release, each machine-specific post must be validated against its exact model, controller options, offsets, tooling, fixtures and a trusted CNC simulator.
 
-## Локальная разработка
-Для запуска из исходников требуется Python 3.11 x64 и зависимости из `requirements.txt`.
+## Build a portable Windows application
+
+The project uses GitHub Actions to build on a hosted Windows runner. No Python installation or administrator rights are required on the user's PC.
+
+1. Open the repository's **Actions** tab.
+2. Select **Build ZENTRIX CAM Portable** and run it, or open the latest push-triggered run.
+3. When the workflow succeeds, open its artifacts.
+4. Download `ZENTRIX_CAM_Windows11_Portable`.
+5. Extract the ZIP with Windows Explorer and run `ZENTRIX_CAM.exe`.
+
+The artifact is temporary and has a limited retention period. Rebuild from the latest `main` branch to get the newest version.
+
+## Local development
+
+Use Python 3.11 x64 and install the pinned packages from `requirements.txt`, then run:
+
+```powershell
+python -m pytest -q
+python -m zentrix_cam.main
+```
+
+The Windows executable is generated separately by the GitHub Actions workflow.

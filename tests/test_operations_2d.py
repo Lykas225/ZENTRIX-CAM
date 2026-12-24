@@ -129,3 +129,14 @@ def test_drilling_pattern_rejects_excessive_hole_count():
         generate_drilling_pattern_toolpath(
             stock(), TOOL_LIBRARY["drill8"], columns=30, rows=30,
         )
+
+
+def test_pocket_rejects_cutter_envelope_outside_stock():
+    # The centreline remains inside stock, but the cutter envelope crosses its edge.
+    with pytest.raises(ValueError, match="полного радиуса"):
+        generate_rectangular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"],
+            center_x_mm=-10.1, center_y_mm=0,
+            width_mm=24, height_mm=18,
+            total_depth_mm=1.0,
+        )
