@@ -50,7 +50,7 @@ from zentrix_cam.toolpath_engine import (
 )
 from zentrix_cam.toolpath_validation import validate_toolpath_result
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
-from zentrix_cam.stock_simulation import simulate_2p5d_stock_removal
+from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
@@ -971,6 +971,34 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка заготовки", str(exc))
 
+    def refresh_stock_simulation_sequence(self):
+        """Rebuild the remaining-stock preview from every operation in project order."""
+        self.stock_simulation_result = None
+        if self.stock_result is None or not self.operation_records:
+            return
+        if any(record["id"] not in self.operation_toolpaths for record in self.operation_records):
+            return
+
+        steps = []
+        for record in self.operation_records:
+            tool = TOOL_LIBRARY.get(record.get("tool_id"))
+            if tool is None:
+                self.file_label.setText(
+                    "Последовательная визуализация недоступна: инструмент операции не найден."
+                )
+                return
+            steps.append((tool, self.operation_toolpaths[record["id"]]))
+
+        try:
+            self.stock_simulation_result = simulate_2p5d_stock_sequence(
+                self.stock_result, steps, resolution_mm=0.5,
+            )
+        except ValueError as simulation_error:
+            self.file_label.setText(
+                "Траектории рассчитаны, но общая высотная визуализация недоступна: "
+                f"{simulation_error}"
+            )
+
     def calculate_toolpath(self, record_operation=True):
         if self.stock_result is None:
             QMessageBox.information(
@@ -1061,22 +1089,6 @@ class MainWindow(QMainWindow):
                 safe_clearance_mm=self.safe_clearance.value(),
                 spindle_rpm=int(self.spindle_rpm.value()),
             )
-            if strategy == "drilling":
-                self.stock_simulation_result = None
-            else:
-                try:
-                    self.stock_simulation_result = simulate_2p5d_stock_removal(
-                        self.stock_result,
-                        self.current_tool(),
-                        self.toolpath_result,
-                        resolution_mm=0.5,
-                    )
-                except ValueError as simulation_error:
-                    self.stock_simulation_result = None
-                    self.file_label.setText(
-                        "Траектория рассчитана, но высотная визуализация недоступна: "
-                        f"{simulation_error}"
-                    )
             self.refresh_scene(reset_camera=False)
 
             result = self.toolpath_result
@@ -1093,6 +1105,8 @@ class MainWindow(QMainWindow):
                 self.refresh_operation_list(selected_id=record["id"])
             elif self.selected_operation_id in {item["id"] for item in self.operation_records}:
                 self.operation_toolpaths[self.selected_operation_id] = result
+            self.refresh_stock_simulation_sequence()
+            self.refresh_scene(reset_camera=False)
             self.refresh_project_tree()
             cutting_length = sum(
                 math.dist(move.start, move.end)

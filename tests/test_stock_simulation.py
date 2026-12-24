@@ -245,3 +245,20 @@ def test_sequential_simulation_rejects_mismatched_initial_height_map():
         simulate_2p5d_stock_removal(
             stock, tool, path, initial_height_map=np.zeros((3, 3)),
         )
+
+
+
+def test_repeated_operation_with_no_new_cut_is_valid_in_sequence():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_linear_slot_toolpath(
+        stock, tool, start_x_mm=-5, end_x_mm=5,
+        total_depth_mm=0.5, depth_per_pass_mm=0.5, safe_clearance_mm=5,
+    )
+    first = simulate_2p5d_stock_removal(stock, tool, path, resolution_mm=0.4)
+    repeated = simulate_2p5d_stock_removal(
+        stock, tool, path, resolution_mm=0.4,
+        initial_height_map=first.height_map_mm,
+    )
+    assert repeated.removed_volume_mm3 == pytest.approx(0.0)
+    assert np.array_equal(repeated.height_map_mm, first.height_map_mm)

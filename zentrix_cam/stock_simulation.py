@@ -181,7 +181,7 @@ def simulate_2p5d_stock_removal(
         removed_nodes += int(np.count_nonzero(local_heights < before - _TOL))
         cut_segments += 1
 
-    if cut_segments == 0 or removed_nodes == 0:
+    if cut_segments == 0 or (removed_nodes == 0 and initial_height_map is None):
         raise ValueError("Траектория не удаляет материал в пределах разрешения высотной сетки.")
 
     grid_x, grid_y = np.meshgrid(x_values, y_values, indexing="xy")
