@@ -1,6 +1,10 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import numpy as np
 import pyvista as pv
+
+from zentrix_cam.inventor_bridge import convert_ipt_to_step
 
 
 def _read_ocp_shape(filename: str, kind: str):
@@ -75,9 +79,17 @@ def load_cad(filename: str) -> pv.PolyData:
         return mesh
 
     if suffix in (".step", ".stp"):
-        shape = _read_ocp_shape(filename, "step")
+        shape = _read_ocp_shape(path, "step")
     elif suffix in (".iges", ".igs"):
-        shape = _read_ocp_shape(filename, "iges")
+        shape = _read_ocp_shape(path, "iges")
+    elif suffix == ".ipt":
+        # Convert IPT to a temporary STEP file using the local Inventor API.
+        # The temporary conversion is deleted after the shape has been read.
+        with TemporaryDirectory(prefix="zentrix_ipt_") as temp_dir:
+            step_path = Path(temp_dir) / f"{path.stem}.step"
+            convert_ipt_to_step(path, step_path)
+            shape = _read_ocp_shape(step_path, "step")
+            return _shape_to_mesh(shape)
     else:
         raise ValueError(f"Формат {suffix} не поддерживается.")
 
