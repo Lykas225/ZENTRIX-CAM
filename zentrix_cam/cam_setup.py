@@ -16,6 +16,8 @@ class StockResult:
     dimensions: tuple[float, float, float]
     center: tuple[float, float, float]
     kind: StockKind
+    allowance: float
+    model_bounds: tuple[float, float, float, float, float, float]
 
 
 def create_stock(
@@ -26,8 +28,7 @@ def create_stock(
     """
     Build a display-only stock envelope around an imported 3D model.
 
-    All values use the model's native coordinate units. This routine does not
-    generate toolpaths or NC code.
+    All geometry is normalized to millimetres before it reaches this function.
     """
     if model is None or model.n_points == 0:
         raise ValueError("Сначала загрузите CAD-модель.")
@@ -52,7 +53,6 @@ def create_stock(
     cx, cy, cz = (xmin + xmax) / 2, (ymin + ymax) / 2, (zmin + zmax) / 2
 
     if kind == "cylinder":
-        # The circumscribed radius encloses the complete XY model bounding box.
         radius = math.hypot(sx / 2, sy / 2) + allowance
         height = sz + 2 * allowance
         geometry = pv.Cylinder(
@@ -100,6 +100,8 @@ def create_stock(
         dimensions=tuple(float(v) for v in dimensions),
         center=(float(cx), float(cy), float(cz)),
         kind=kind,
+        allowance=allowance,
+        model_bounds=raw,
     )
 
 

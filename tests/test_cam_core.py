@@ -1,0 +1,139 @@
+from dataclasses import replace
+from types import SimpleNamespace
+import math
+
+import pytest
+
+from zentrix_cam.cam_library import (
+    MACHINE_LIBRARY,
+    MATERIAL_LIBRARY,
+    TOOL_LIBRARY,
+    calculate_cutting_data,
+)
+from zentrix_cam.cam_project import load_cam_project, save_cam_project
+from zentrix_cam.cam_setup import create_stock, get_wcs_origin
+from zentrix_cam.toolpath_engine import generate_facing_toolpath, path_polydata
+
+
+def sample_model():
+    return SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -8.0, 8.0, 0.0, 20.0),
+    )
+
+
+def sample_stock(kind="block", allowance=2.0):
+    return create_stock(sample_model(), kind=kind, allowance=allowance)
+
+
+def test_stock_dimensions_and_allowance_are_consistent():
+    stock = sample_stock()
+    assert stock.dimensions == pytest.approx((24.0, 20.0, 24.0))
+    assert stock.model_bounds == pytest.approx(sample_model().bounds)
+    assert stock.allowance == pytest.approx(2.0)
+    assert stock.bounds == pytest.approx((-12, 12, -10, 10, -2, 22))
+
+
+def test_wcs_bottom_center_and_lower_corner():
+    stock = sample_stock()
+    assert get_wcs_origin(stock, "bottom_center") == pytest.approx((0, 0, -2))
+    assert get_wcs_origin(stock, "lower_corner") == pytest.approx((-12, -10, -2))
+
+
+def test_cutting_data_respects_tool_and_machine_rpm_limits():
+    data = calculate_cutting_data(
+        TOOL_LIBRARY["em10"],
+        MATERIAL_LIBRARY["aluminum"],
+        MACHINE_LIBRARY["mill"],
+    )
+    assert 1 <= data.spindle_rpm <= 8000
+    assert data.feed_rate_mm_min > 0
+    assert data.cutting_speed_m_min > 0
+    assert data.chipload_mm_tooth > 0
+
+
+def test_face_path_is_generated_and_stays_above_model_skin():
+    stock = sample_stock()
+    toolpath = generate_facing_toolpath(
+        stock,
+        TOOL_LIBRARY["em10"],
+        stepover_percent=40,
+        total_depth_mm=1.0,
+        depth_per_pass_mm=0.5,
+        feed_rate_mm_min=600,
+        spindle_rpm=2000,
+    )
+    assert toolpath.moves
+    assert toolpath.lane_count >= 2
+    assert len(toolpath.pass_levels_mm) == 2
+    assert all(z >= 20.5 - 1e-9 for z in toolpath.pass_levels_mm)
+    assert all(move.motion in ("rapid", "cut") for move in toolpath.moves)
+    assert toolpath.estimated_time_seconds > 0
+    assert path_polydata(toolpath, "cut").n_cells > 0
+    assert path_polydata(toolpath, "rapid").n_cells > 0
+
+
+def test_face_path_rejects_depth_that_would_reach_the_part():
+    with pytest.raises(ValueError, match="припуск"):
+        generate_facing_toolpath(
+            sample_stock(allowance=1.0),
+            TOOL_LIBRARY["em10"],
+            total_depth_mm=0.75,
+            minimum_skin_mm=0.5,
+        )
+
+
+def test_face_path_rejects_cylindrical_stock_for_rectangular_strategy():
+    with pytest.raises(ValueError, match="прямоугольную"):
+        generate_facing_toolpath(
+            sample_stock(kind="cylinder"),
+            TOOL_LIBRARY["em10"],
+        )
+
+
+def test_face_path_rejects_tool_larger_than_stock():
+    with pytest.raises(ValueError, match="слишком мала"):
+        generate_facing_toolpath(
+            sample_stock(allowance=0.1),
+            TOOL_LIBRARY["face32"],
+        )
+
+
+def test_face_path_rejects_invalid_stepover():
+    with pytest.raises(ValueError, match="Перекрытие"):
+        generate_facing_toolpath(
+            sample_stock(),
+            TOOL_LIBRARY["em10"],
+            stepover_percent=95,
+        )
+
+
+def test_cam_project_round_trip(tmp_path):
+    destination = tmp_path / "demo.zcam"
+    data = {
+        "part": {"path": "part.step", "source_units": "mm"},
+        "machine": {"type": "mill", "controller": "FANUC"},
+        "stock": {"kind": "block", "allowance_mm": 2.0},
+        "tool": {"tool_id": "em10"},
+        "operations": [{"strategy": "face"}],
+    }
+    save_cam_project(destination, data)
+    loaded = load_cam_project(destination)
+    assert loaded["schema_version"] == 1
+    assert loaded["part"] == data["part"]
+    assert loaded["operations"] == data["operations"]
+
+
+def test_cam_project_rejects_invalid_version(tmp_path):
+    destination = tmp_path / "invalid.zcam"
+    destination.write_text(
+        '{"schema_version": 99, "part": {}, "machine": {}, "stock": {}, "tool": {}, "operations": []}',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="не поддерживается"):
+        load_cam_project(destination)
+
+def test_face_path_rejects_non_center_cutting_face_mill():
+    tool = replace(TOOL_LIBRARY["em10"], center_cutting=False)
+    with pytest.raises(ValueError, match="осевого врезания"):
+        generate_facing_toolpath(sample_stock(), tool)

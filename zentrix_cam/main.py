@@ -1,3 +1,4 @@
+import math
 import sys
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QListWidget,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -21,20 +23,37 @@ from PySide6.QtWidgets import (
 )
 from pyvistaqt import QtInteractor
 
+from zentrix_cam.cam_library import (
+    MACHINE_LIBRARY,
+    MATERIAL_LIBRARY,
+    TOOL_LIBRARY,
+    calculate_cutting_data,
+)
+from zentrix_cam.cam_project import load_cam_project, save_cam_project
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.cad_import import load_cad
+from zentrix_cam.toolpath_engine import (
+    generate_facing_toolpath,
+    path_polydata,
+)
+
+
+UNIT_TO_MM = {"mm": 1.0, "inch": 25.4}
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("ZENTRIX CAM")
-        self.resize(1440, 900)
-        self.setMinimumSize(1080, 680)
+        self.resize(1500, 940)
+        self.setMinimumSize(1120, 720)
 
         self.mesh = None
+        self.part_path = None
         self.stock_result = None
         self.wcs_origin = None
+        self.toolpath_result = None
+        self.operation_count = 0
 
         central = QWidget(self)
         root = QVBoxLayout(central)
@@ -52,12 +71,22 @@ class MainWindow(QMainWindow):
 
         self.open_button = QPushButton("ОТКРЫТЬ МОДЕЛЬ")
         self.open_button.setObjectName("primaryButton")
-        self.open_button.setMinimumHeight(42)
+        self.open_button.setMinimumHeight(40)
         self.open_button.clicked.connect(self.open_model)
         header.addWidget(self.open_button)
 
+        self.open_project_button = QPushButton("ОТКРЫТЬ CAM-ПРОЕКТ")
+        self.open_project_button.setMinimumHeight(40)
+        self.open_project_button.clicked.connect(self.open_project)
+        header.addWidget(self.open_project_button)
+
+        self.save_project_button = QPushButton("СОХРАНИТЬ ПРОЕКТ")
+        self.save_project_button.setMinimumHeight(40)
+        self.save_project_button.clicked.connect(self.save_project)
+        header.addWidget(self.save_project_button)
+
         self.fit_button = QPushButton("ВПИСАТЬ")
-        self.fit_button.setMinimumHeight(42)
+        self.fit_button.setMinimumHeight(40)
         self.fit_button.clicked.connect(self.fit_model)
         header.addWidget(self.fit_button)
         root.addLayout(header)
@@ -73,7 +102,6 @@ class MainWindow(QMainWindow):
         self.plotter.set_background("#172333")
         viewport_layout.addWidget(self.plotter.interactor)
         work_area.addWidget(self.viewport_frame, 1)
-
         work_area.addWidget(self.build_setup_panel(), 0)
         root.addLayout(work_area, 1)
 
@@ -85,8 +113,9 @@ class MainWindow(QMainWindow):
         root.addWidget(self.file_label)
 
         note = QLabel(
-            "Этап CAM-подготовки: модель, заготовка и положение рабочего нуля. "
-            "Траектории инструмента и управляющая программа пока не рассчитываются."
+            "CAM-подготовка и растровое торцевание: траектория пока показывается "
+            "только в 3D. Генерация FANUC G-code, симуляция снятия материала и "
+            "проверка столкновений ещё не включены."
         )
         note.setObjectName("note")
         note.setWordWrap(True)
@@ -99,12 +128,12 @@ class MainWindow(QMainWindow):
             QLabel#subtitle { color: #8da7c3; font-size: 11px; padding-left: 8px; }
             QPushButton {
                 background: #26384b; color: #eff6ff; border: 1px solid #405a74;
-                border-radius: 6px; padding: 8px 13px; font-weight: 600;
+                border-radius: 6px; padding: 8px 11px; font-weight: 600;
             }
             QPushButton:hover { background: #34516e; }
             QPushButton#primaryButton {
                 background: #1769aa; border: 1px solid #2788d2;
-                padding-left: 16px; padding-right: 16px;
+                padding-left: 14px; padding-right: 14px;
             }
             QPushButton#primaryButton:hover { background: #2180c8; }
             QFrame#viewport { background: #172333; border: 1px solid #30445a; border-radius: 7px; }
@@ -114,10 +143,9 @@ class MainWindow(QMainWindow):
                 font-weight: 700; color: #c9def1;
             }
             QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
-            QComboBox, QDoubleSpinBox {
+            QComboBox, QDoubleSpinBox, QListWidget {
                 background: #1b2a3a; color: #eef5fc; border: 1px solid #405a74;
-                border-radius: 4px; padding: 5px;
-                min-height: 24px;
+                border-radius: 4px; padding: 5px; min-height: 23px;
             }
             QLabel#status { color: #b9d7f2; padding: 4px 2px; }
             QLabel#note { color: #91a4b8; font-size: 11px; }
@@ -126,27 +154,25 @@ class MainWindow(QMainWindow):
 
     def build_setup_panel(self):
         panel = QWidget()
-        panel.setMinimumWidth(300)
-        panel.setMaximumWidth(350)
+        panel.setMinimumWidth(330)
+        panel.setMaximumWidth(390)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setSpacing(7)
 
         machine_group = QGroupBox("СТАНОК И УПРАВЛЕНИЕ")
         machine_form = QFormLayout(machine_group)
         self.machine_type = QComboBox()
-        self.machine_type.addItems([
-            "Фрезерный",
-            "Токарный",
-            "Токарно-фрезерный",
-        ])
+        self.machine_type.addItem("Фрезерный", "mill")
+        self.machine_type.addItem("Токарный", "lathe")
+        self.machine_type.addItem("Токарно-фрезерный", "mill_turn")
         self.controller_label = QLabel("FANUC")
         self.controller_label.setStyleSheet("font-weight: 700; color: #78b9f1;")
         machine_form.addRow("Тип станка:", self.machine_type)
         machine_form.addRow("Система ЧПУ:", self.controller_label)
         layout.addWidget(machine_group)
 
-        stock_group = QGroupBox("ЗАГОТОВКА")
+        stock_group = QGroupBox("ЗАГОТОВКА И МАТЕРИАЛ")
         stock_form = QFormLayout(stock_group)
 
         self.stock_type = QComboBox()
@@ -154,33 +180,22 @@ class MainWindow(QMainWindow):
         self.stock_type.addItem("Цилиндрическая", "cylinder")
 
         self.material = QComboBox()
-        self.material.addItems([
-            "Конструкционная сталь",
-            "Нержавеющая сталь",
-            "Алюминий",
-            "Латунь",
-            "Титан",
-            "Пластик",
-            "Другое",
-        ])
+        for material_id, preset in MATERIAL_LIBRARY.items():
+            self.material.addItem(preset.name, material_id)
 
-        self.units = QComboBox()
-        self.units.addItems(["мм", "дюйм"])
-        self.units.setToolTip(
-            "Выберите единицы, в которых задана импортированная CAD-модель."
+        self.source_units = QComboBox()
+        self.source_units.addItem("Миллиметры (мм)", "mm")
+        self.source_units.addItem("Дюймы (inch)", "inch")
+        self.source_units.setToolTip(
+            "Единицы исходного CAD-файла. Геометрия после импорта приводится к мм. "
+            "Для STL единицы нужно определить самостоятельно."
         )
 
-        self.allowance = QDoubleSpinBox()
-        self.allowance.setRange(0.0, 100000.0)
-        self.allowance.setDecimals(3)
-        self.allowance.setSingleStep(0.5)
-        self.allowance.setValue(2.0)
-        self.allowance.setSuffix(" мм")
-
+        self.allowance = self.make_spin(0.0, 100000.0, 2.0, 0.5, 3, " мм")
         stock_form.addRow("Тип:", self.stock_type)
         stock_form.addRow("Материал:", self.material)
-        stock_form.addRow("Единицы модели:", self.units)
-        stock_form.addRow("Припуск со всех сторон:", self.allowance)
+        stock_form.addRow("Единицы исходной модели:", self.source_units)
+        stock_form.addRow("Припуск:", self.allowance)
         layout.addWidget(stock_group)
 
         wcs_group = QGroupBox("РАБОЧИЙ НУЛЬ (WCS)")
@@ -193,28 +208,124 @@ class MainWindow(QMainWindow):
         wcs_form.addRow("Положение G54:", self.wcs_mode)
         layout.addWidget(wcs_group)
 
+        tool_group = QGroupBox("ИНСТРУМЕНТ")
+        tool_form = QFormLayout(tool_group)
+        self.tool_combo = QComboBox()
+        for tool_id, tool in TOOL_LIBRARY.items():
+            self.tool_combo.addItem(tool.name, tool_id)
+        self.tool_description = QLabel()
+        self.tool_description.setWordWrap(True)
+        self.tool_description.setObjectName("muted")
+        tool_form.addRow("Инструмент:", self.tool_combo)
+        tool_form.addRow("Оснастка:", self.tool_description)
+        layout.addWidget(tool_group)
+
+        operation_group = QGroupBox("ОПЕРАЦИЯ: ТОРЦЕВАНИЕ")
+        operation_form = QFormLayout(operation_group)
+
+        self.stepover = self.make_spin(10.0, 80.0, 40.0, 5.0, 1, " %")
+        self.total_depth = self.make_spin(0.01, 100000.0, 0.5, 0.25, 3, " мм")
+        self.depth_per_pass = self.make_spin(0.01, 100000.0, 0.5, 0.25, 3, " мм")
+        self.safe_clearance = self.make_spin(0.1, 100000.0, 5.0, 1.0, 2, " мм")
+        self.spindle_rpm = self.make_spin(1, 100000, 1000, 100, 0, " об/мин")
+        self.feed_rate = self.make_spin(1.0, 100000.0, 500.0, 50.0, 1, " мм/мин")
+
+        operation_form.addRow("Перекрытие:", self.stepover)
+        operation_form.addRow("Общая глубина:", self.total_depth)
+        operation_form.addRow("Глубина за проход:", self.depth_per_pass)
+        operation_form.addRow("Безопасный зазор:", self.safe_clearance)
+        operation_form.addRow("Обороты шпинделя:", self.spindle_rpm)
+        operation_form.addRow("Рабочая подача:", self.feed_rate)
+
+        self.cutting_estimate = QLabel()
+        self.cutting_estimate.setObjectName("muted")
+        self.cutting_estimate.setWordWrap(True)
+        operation_form.addRow("Расчёт режимов:", self.cutting_estimate)
+        layout.addWidget(operation_group)
+
         self.stock_button = QPushButton("РАССЧИТАТЬ ЗАГОТОВКУ")
-        self.stock_button.setObjectName("primaryButton")
-        self.stock_button.setMinimumHeight(40)
+        self.stock_button.setMinimumHeight(38)
         self.stock_button.clicked.connect(self.calculate_stock)
         layout.addWidget(self.stock_button)
 
+        self.path_button = QPushButton("РАССЧИТАТЬ ТРАЕКТОРИЮ")
+        self.path_button.setObjectName("primaryButton")
+        self.path_button.setMinimumHeight(40)
+        self.path_button.clicked.connect(self.calculate_toolpath)
+        layout.addWidget(self.path_button)
+
+        operations_group = QGroupBox("ДЕРЕВО ОПЕРАЦИЙ")
+        operations_layout = QVBoxLayout(operations_group)
+        self.operations_list = QListWidget()
+        self.operations_list.setMinimumHeight(62)
+        self.operations_list.addItem("Модель и установка")
+        operations_layout.addWidget(self.operations_list)
+        layout.addWidget(operations_group)
+
         self.stock_summary = QLabel(
-            "Заготовка ещё не рассчитана. Загрузите модель и нажмите кнопку."
+            "Заготовка не рассчитана. Загрузите модель."
         )
         self.stock_summary.setWordWrap(True)
         self.stock_summary.setObjectName("muted")
         layout.addWidget(self.stock_summary)
 
-        self.units.currentTextChanged.connect(self.update_units)
-        self.wcs_mode.currentIndexChanged.connect(self.update_wcs)
         layout.addStretch(1)
+
+        self.machine_type.currentIndexChanged.connect(self.update_cutting_estimate)
+        self.material.currentIndexChanged.connect(self.update_cutting_estimate)
+        self.tool_combo.currentIndexChanged.connect(self.update_tool_description)
+        self.tool_combo.currentIndexChanged.connect(self.update_cutting_estimate)
+        self.material.currentIndexChanged.connect(self.update_tool_description)
+        self.wcs_mode.currentIndexChanged.connect(self.update_wcs)
+        self.update_tool_description()
+        self.update_cutting_estimate()
         return panel
 
-    def update_units(self, unit):
-        self.allowance.setSuffix(f" {unit}")
+    @staticmethod
+    def make_spin(minimum, maximum, value, step, decimals, suffix=""):
+        spin = QDoubleSpinBox()
+        spin.setRange(float(minimum), float(maximum))
+        spin.setDecimals(decimals)
+        spin.setSingleStep(float(step))
+        spin.setValue(float(value))
+        spin.setSuffix(suffix)
+        return spin
+
+    def current_machine(self):
+        return MACHINE_LIBRARY[self.machine_type.currentData()]
+
+    def current_tool(self):
+        return TOOL_LIBRARY[self.tool_combo.currentData()]
+
+    def current_material(self):
+        return MATERIAL_LIBRARY[self.material.currentData()]
+
+    def update_tool_description(self):
+        tool = self.current_tool()
+        self.tool_description.setText(
+            f"{tool.holder}. Вылет: {tool.stickout_mm:.1f} мм. "
+            f"{tool.description}"
+        )
+
+    def update_cutting_estimate(self):
+        try:
+            estimate = calculate_cutting_data(
+                self.current_tool(),
+                self.current_material(),
+                self.current_machine(),
+            )
+            self.cutting_estimate.setText(
+                f"Vc ≈ {estimate.cutting_speed_m_min:.1f} м/мин; "
+                f"fz ≈ {estimate.chipload_mm_tooth:.3f} мм/зуб. "
+                "Это ориентировочная оценка, не рекомендация к запуску."
+            )
+            self.spindle_rpm.setValue(estimate.spindle_rpm)
+            self.feed_rate.setValue(estimate.feed_rate_mm_min)
+        except Exception as exc:
+            self.cutting_estimate.setText(f"Нет оценки: {exc}")
 
     def open_model(self):
+        self.source_units.setEnabled(True)
         filename, _ = QFileDialog.getOpenFileName(
             self,
             "Импорт CAD-модели",
@@ -222,10 +333,13 @@ class MainWindow(QMainWindow):
             "CAD-модели (*.step *.stp *.iges *.igs *.stl *.ipt);;Все файлы (*.*)",
         )
         if not filename:
+            self.source_units.setEnabled(self.mesh is None)
             return
+        self.import_model_path(filename)
 
+    def import_model_path(self, filename):
         self.open_button.setEnabled(False)
-        self.file_label.setText("Загрузка модели...")
+        self.file_label.setText("Загрузка и проверка геометрии...")
         QApplication.processEvents()
 
         try:
@@ -233,17 +347,35 @@ class MainWindow(QMainWindow):
             if mesh is None or mesh.n_points == 0:
                 raise RuntimeError("В выбранном файле не найдена геометрия.")
 
+            source_units = self.source_units.currentData()
+            scale_to_mm = UNIT_TO_MM[source_units]
+            if scale_to_mm != 1.0:
+                mesh.points = mesh.points * scale_to_mm
+
+            bounds = tuple(float(value) for value in mesh.bounds)
+            if not all(abs(value) < 1e9 for value in bounds):
+                raise RuntimeError("Габариты модели выходят за допустимый диапазон.")
+
             self.mesh = mesh
+            self.part_path = str(Path(filename).expanduser().resolve())
             self.stock_result = None
             self.wcs_origin = None
+            self.toolpath_result = None
+            self.operations_list.clear()
+            self.operations_list.addItem("01 — CAD-модель импортирована")
             self.stock_summary.setText(
-                "Модель загружена. Укажите тип заготовки и припуск, "
-                "затем рассчитайте заготовку."
+                "Модель загружена. Рассчитайте заготовку."
             )
+            self.source_units.setEnabled(False)
             self.refresh_scene(reset_camera=True)
+
+            xmin, xmax, ymin, ymax, zmin, zmax = bounds
             self.file_label.setText(
                 f"Загружено: {Path(filename).name} | "
-                f"Точек: {mesh.n_points:,} | Полигонов: {mesh.n_cells:,}"
+                f"X {xmax - xmin:.3f} мм · "
+                f"Y {ymax - ymin:.3f} мм · "
+                f"Z {zmax - zmin:.3f} мм | "
+                f"Точек: {mesh.n_points:,} · Полигонов: {mesh.n_cells:,}"
             )
         except Exception as exc:
             self.file_label.setText("Не удалось импортировать выбранную модель.")
@@ -252,6 +384,7 @@ class MainWindow(QMainWindow):
                 "Ошибка импорта",
                 f"Файл: {filename}\n\nПричина: {exc}",
             )
+            self.source_units.setEnabled(self.mesh is None)
         finally:
             self.open_button.setEnabled(True)
 
@@ -272,46 +405,89 @@ class MainWindow(QMainWindow):
                 self.stock_result,
                 mode=self.wcs_mode.currentData(),
             )
+            self.toolpath_result = None
             self.refresh_scene(reset_camera=True)
 
             dx, dy, dz = self.stock_result.dimensions
             x, y, z = self.wcs_origin
-            unit = self.units.currentText()
-            shape_name = self.stock_type.currentText()
             self.stock_summary.setText(
-                f"{shape_name}\n"
-                f"X: {dx:.3f} {unit}\n"
-                f"Y: {dy:.3f} {unit}\n"
-                f"Z: {dz:.3f} {unit}\n\n"
-                f"G54 / X0 Y0 Z0:\n"
-                f"X {x:.3f}\nY {y:.3f}\nZ {z:.3f}"
+                f"Заготовка: {self.stock_type.currentText()}\n"
+                f"X: {dx:.3f} мм\nY: {dy:.3f} мм\nZ: {dz:.3f} мм\n\n"
+                f"G54 / X0 Y0 Z0:\nX {x:.3f}\nY {y:.3f}\nZ {z:.3f}"
             )
+            self.operations_list.clear()
+            self.operations_list.addItem("01 — CAD-модель")
+            self.operations_list.addItem("02 — Заготовка и G54")
             self.file_label.setText(
-                "Заготовка рассчитана и показана полупрозрачным объёмом. "
-                "Это геометрическая подготовка, не расчёт траектории."
+                "Заготовка рассчитана. Можно создавать первую операцию торцевания."
             )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка заготовки", str(exc))
 
+    def calculate_toolpath(self):
+        if self.stock_result is None:
+            QMessageBox.information(
+                self, "Нет заготовки", "Сначала рассчитайте заготовку."
+            )
+            return
+        if self.machine_type.currentData() == "lathe":
+            QMessageBox.warning(
+                self,
+                "Несовместимая операция",
+                "Торцевание фрезой недоступно для выбранной конфигурации "
+                "токарного станка. Токарные стратегии добавляются отдельным модулем.",
+            )
+            return
+
+        try:
+            self.toolpath_result = generate_facing_toolpath(
+                self.stock_result,
+                self.current_tool(),
+                stepover_percent=self.stepover.value(),
+                total_depth_mm=self.total_depth.value(),
+                depth_per_pass_mm=self.depth_per_pass.value(),
+                feed_rate_mm_min=self.feed_rate.value(),
+                rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
+                safe_clearance_mm=self.safe_clearance.value(),
+                spindle_rpm=int(self.spindle_rpm.value()),
+            )
+            self.refresh_scene(reset_camera=False)
+
+            result = self.toolpath_result
+            self.operation_count += 1
+            self.operations_list.addItem(
+                f"{self.operations_list.count() + 1:02d} — {result.name}"
+            )
+            cutting_length = sum(
+                math.dist(move.start, move.end)
+                for move in result.moves
+                if move.motion == "cut"
+            )
+            self.stock_summary.setText(
+                f"{result.name}\n"
+                f"Линий прохода: {result.lane_count}\n"
+                f"Перекрытие: {result.stepover_mm:.3f} мм\n"
+                f"Уровни Z: {len(result.pass_levels_mm)}\n"
+                f"Длина резания: {cutting_length:.1f} мм\n"
+                f"Оценка времени: {result.estimated_time_seconds / 60.0:.2f} мин\n\n"
+                "Траектория показана в 3D. Перед реальным применением нужны "
+                "проверка оснастки, станка и технологических режимов."
+            )
+            self.file_label.setText(
+                "Траектория рассчитана для предварительного просмотра. "
+                "G-code не сформирован."
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка расчёта траектории", str(exc))
+
     def update_wcs(self):
         if self.stock_result is None:
             return
-        try:
-            self.wcs_origin = get_wcs_origin(
-                self.stock_result,
-                mode=self.wcs_mode.currentData(),
-            )
-            self.refresh_scene(reset_camera=False)
-            dx, dy, dz = self.stock_result.dimensions
-            x, y, z = self.wcs_origin
-            unit = self.units.currentText()
-            self.stock_summary.setText(
-                f"{self.stock_type.currentText()}\n"
-                f"X: {dx:.3f} {unit}\nY: {dy:.3f} {unit}\nZ: {dz:.3f} {unit}\n\n"
-                f"G54 / X0 Y0 Z0:\nX {x:.3f}\nY {y:.3f}\nZ {z:.3f}"
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, "Ошибка рабочего нуля", str(exc))
+        self.wcs_origin = get_wcs_origin(
+            self.stock_result,
+            mode=self.wcs_mode.currentData(),
+        )
+        self.refresh_scene(reset_camera=False)
 
     def refresh_scene(self, reset_camera=False):
         self.plotter.clear()
@@ -328,10 +504,28 @@ class MainWindow(QMainWindow):
             self.plotter.add_mesh(
                 self.stock_result.geometry,
                 color="#d89a43",
-                opacity=0.20,
+                opacity=0.18,
                 show_edges=True,
                 line_width=1,
             )
+
+        if self.toolpath_result is not None:
+            rapid = path_polydata(self.toolpath_result, "rapid")
+            cutting = path_polydata(self.toolpath_result, "cut")
+            if rapid is not None:
+                self.plotter.add_mesh(
+                    rapid,
+                    color="#e5a34b",
+                    line_width=2,
+                    render_lines_as_tubes=True,
+                )
+            if cutting is not None:
+                self.plotter.add_mesh(
+                    cutting,
+                    color="#65d59a",
+                    line_width=3,
+                    render_lines_as_tubes=True,
+                )
 
         if self.wcs_origin is not None and self.stock_result is not None:
             axis_length = max(max(self.stock_result.dimensions) * 0.18, 1e-4)
@@ -351,8 +545,137 @@ class MainWindow(QMainWindow):
                 )
                 self.plotter.add_mesh(arrow, color=color, lighting=False)
 
+            origin = pv.Sphere(radius=axis_length * 0.035, center=self.wcs_origin)
+            self.plotter.add_mesh(origin, color="#ffffff", lighting=False)
+
         if reset_camera:
             self.plotter.reset_camera()
+
+    def create_project_snapshot(self):
+        operations = []
+        if self.toolpath_result is not None:
+            operations.append({
+                "strategy": "face_raster",
+                "name": self.toolpath_result.name,
+                "tool_id": self.tool_combo.currentData(),
+                "stepover_percent": self.stepover.value(),
+                "total_depth_mm": self.total_depth.value(),
+                "depth_per_pass_mm": self.depth_per_pass.value(),
+                "feed_rate_mm_min": self.feed_rate.value(),
+                "spindle_rpm": int(self.spindle_rpm.value()),
+                "safe_clearance_mm": self.safe_clearance.value(),
+            })
+
+        return {
+            "part": {
+                "path": self.part_path or "",
+                "source_units": self.source_units.currentData(),
+                "internal_units": "mm",
+            },
+            "machine": {
+                "type": self.machine_type.currentData(),
+                "controller": "FANUC",
+            },
+            "stock": {
+                "kind": self.stock_type.currentData(),
+                "allowance_mm": self.allowance.value(),
+                "material_id": self.material.currentData(),
+                "calculated": self.stock_result is not None,
+                "wcs_mode": self.wcs_mode.currentData(),
+            },
+            "tool": {
+                "tool_id": self.tool_combo.currentData(),
+                "spindle_rpm": int(self.spindle_rpm.value()),
+                "feed_rate_mm_min": self.feed_rate.value(),
+            },
+            "operations": operations,
+        }
+
+    def save_project(self):
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            "Сохранить CAM-проект",
+            str(Path(self.part_path).with_suffix(".zcam") if self.part_path else Path.home() / "project.zcam"),
+            "ZENTRIX CAM Project (*.zcam)",
+        )
+        if not filename:
+            return
+        try:
+            path = save_cam_project(filename, self.create_project_snapshot())
+            self.file_label.setText(f"CAM-проект сохранён: {path.name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка сохранения проекта", str(exc))
+
+    def open_project(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Открыть CAM-проект",
+            str(Path.home()),
+            "ZENTRIX CAM Project (*.zcam)",
+        )
+        if not filename:
+            return
+        try:
+            data = load_cam_project(filename)
+            part = data["part"]
+            stock = data["stock"]
+            machine = data["machine"]
+            tool = data["tool"]
+
+            units_index = self.source_units.findData(part.get("source_units", "mm"))
+            if units_index >= 0:
+                self.source_units.setCurrentIndex(units_index)
+            machine_index = self.machine_type.findData(machine.get("type", "mill"))
+            if machine_index >= 0:
+                self.machine_type.setCurrentIndex(machine_index)
+            stock_index = self.stock_type.findData(stock.get("kind", "block"))
+            if stock_index >= 0:
+                self.stock_type.setCurrentIndex(stock_index)
+            material_index = self.material.findData(stock.get("material_id", "steel"))
+            if material_index >= 0:
+                self.material.setCurrentIndex(material_index)
+            wcs_index = self.wcs_mode.findData(stock.get("wcs_mode", "bottom_center"))
+            if wcs_index >= 0:
+                self.wcs_mode.setCurrentIndex(wcs_index)
+            tool_index = self.tool_combo.findData(tool.get("tool_id", "em10"))
+            if tool_index >= 0:
+                self.tool_combo.setCurrentIndex(tool_index)
+
+            part_path = part.get("path", "")
+            self.source_units.setEnabled(True)
+            if part_path and Path(part_path).is_file():
+                self.import_model_path(part_path)
+            else:
+                self.mesh = None
+                self.part_path = part_path or None
+                self.source_units.setEnabled(True)
+                self.file_label.setText(
+                    "Проект открыт, но исходная CAD-модель не найдена. "
+                    "Загрузите модель вручную."
+                )
+
+            self.allowance.setValue(float(stock.get("allowance_mm", 2.0)))
+            if self.mesh is not None and stock.get("calculated", False):
+                self.calculate_stock()
+
+            operations = data.get("operations", [])
+            if operations and operations[0].get("strategy") == "face_raster":
+                operation = operations[0]
+                self.stepover.setValue(float(operation.get("stepover_percent", 40.0)))
+                self.total_depth.setValue(float(operation.get("total_depth_mm", 0.5)))
+                self.depth_per_pass.setValue(float(operation.get("depth_per_pass_mm", 0.5)))
+                self.safe_clearance.setValue(float(operation.get("safe_clearance_mm", 5.0)))
+                self.spindle_rpm.setValue(int(operation.get("spindle_rpm", 1000)))
+                self.feed_rate.setValue(float(operation.get("feed_rate_mm_min", 500.0)))
+                op_tool_index = self.tool_combo.findData(operation.get("tool_id", "em10"))
+                if op_tool_index >= 0:
+                    self.tool_combo.setCurrentIndex(op_tool_index)
+                if self.stock_result is not None:
+                    self.calculate_toolpath()
+
+            self.file_label.setText(f"CAM-проект открыт: {Path(filename).name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка открытия проекта", str(exc))
 
     def fit_model(self):
         if self.mesh is not None:

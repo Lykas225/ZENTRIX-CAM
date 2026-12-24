@@ -27,6 +27,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Run CAM core tests
+        run: |
+          python -m pytest -q
+
       - name: Build portable application
         run: |
           pyinstaller --noconfirm --clean --windowed --name ZENTRIX_CAM --collect-all pyvista --collect-all pyvistaqt --collect-all vtk --collect-all OCP --collect-all win32com --hidden-import pythoncom --hidden-import pywintypes zentrix_cam/main.py
