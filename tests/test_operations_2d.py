@@ -1,0 +1,92 @@
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from zentrix_cam.cam_library import TOOL_LIBRARY
+from zentrix_cam.cam_setup import create_stock
+from zentrix_cam.operations_2d import (
+    generate_linear_slot_toolpath,
+    generate_rectangular_pocket_toolpath,
+)
+
+
+def stock(allowance=2.0):
+    model = SimpleNamespace(n_points=8, bounds=(-20, 20, -15, 15, 0, 20))
+    return create_stock(model, allowance=allowance)
+
+
+def test_rectangular_pocket_generates_connected_safe_preview():
+    result = generate_rectangular_pocket_toolpath(
+        stock(), TOOL_LIBRARY["em6"], center_x_mm=0, center_y_mm=0,
+        width_mm=24, height_mm=18, total_depth_mm=1.0,
+        depth_per_pass_mm=0.5, stepover_percent=40,
+    )
+    assert result.name.startswith("Прямоугольный карман")
+    assert len(result.pass_levels_mm) == 2
+    assert result.lane_count >= 2
+    assert result.estimated_time_seconds > 0
+    for previous, current in zip(result.moves, result.moves[1:]):
+        assert previous.end == pytest.approx(current.start)
+    for move in result.moves:
+        if move.motion == "rapid":
+            assert move.start[2] == pytest.approx(move.end[2])
+
+
+def test_pocket_rejects_feature_outside_stock():
+    with pytest.raises(ValueError, match="выходит за границы"):
+        generate_rectangular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], center_x_mm=30,
+            width_mm=24, height_mm=18,
+        )
+
+
+def test_pocket_rejects_size_smaller_than_tool():
+    with pytest.raises(ValueError, match="больше диаметра"):
+        generate_rectangular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em10"], width_mm=10, height_mm=18,
+        )
+
+
+def test_pocket_rejects_depth_through_protective_skin():
+    with pytest.raises(ValueError, match="припуск"):
+        generate_rectangular_pocket_toolpath(
+            stock(allowance=1.0), TOOL_LIBRARY["em6"],
+            total_depth_mm=0.75, minimum_skin_mm=0.5,
+        )
+
+
+def test_pocket_rejects_non_center_cutting_tool():
+    tool = replace(TOOL_LIBRARY["em6"], center_cutting=False)
+    with pytest.raises(ValueError, match="осевой"):
+        generate_rectangular_pocket_toolpath(stock(), tool)
+
+
+def test_slot_generates_depth_passes_and_no_diagonal_rapid():
+    result = generate_linear_slot_toolpath(
+        stock(), TOOL_LIBRARY["em6"], start_x_mm=-10, start_y_mm=0,
+        end_x_mm=10, end_y_mm=0, total_depth_mm=1.0,
+        depth_per_pass_mm=0.5,
+    )
+    assert len(result.pass_levels_mm) == 2
+    assert result.lane_count == 1
+    assert result.estimated_time_seconds > 0
+    for move in result.moves:
+        if move.motion == "rapid":
+            assert move.start[2] == pytest.approx(move.end[2])
+
+
+def test_slot_rejects_endpoints_outside_stock():
+    with pytest.raises(ValueError, match="выходит за границы"):
+        generate_linear_slot_toolpath(
+            stock(), TOOL_LIBRARY["em6"],
+            start_x_mm=-100, end_x_mm=10,
+        )
+
+
+def test_slot_rejects_zero_length():
+    with pytest.raises(ValueError, match="не должны совпадать"):
+        generate_linear_slot_toolpath(
+            stock(), TOOL_LIBRARY["em6"],
+            start_x_mm=0, start_y_mm=0, end_x_mm=0, end_y_mm=0,
+        )
