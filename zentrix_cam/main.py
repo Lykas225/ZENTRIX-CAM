@@ -375,14 +375,14 @@ class MainWindow(QMainWindow):
             return
 
         self.post_profile_details.setText(
-            f"Управление: {profile.controller} | Назначение: {profile.purpose}\\n"
-            f"Кинематический класс: {profile.axis_capability}\\n"
+            f"Управление: {profile.controller} | Назначение: {profile.purpose}\n"
+            f"Кинематический класс: {profile.axis_capability}\n"
             f"Версия карточки Autodesk: {profile.post_version} | "
             f"Мин. версия движка: {profile.minimum_engine_version} | "
-            f"Выход: .{profile.output_extension}\\n"
-            f"{profile.compatibility_note}\\n"
+            f"Выход: .{profile.output_extension}\n"
+            f"{profile.compatibility_note}\n"
             "Статус ZENTRIX: только каталог метаданных. CPS не выполняется, "
-            "NC не генерируется и профиль не допущен к производству.\\n"
+            "NC не генерируется и профиль не допущен к производству.\n"
             f"Источник: {profile.source_url}"
         )
 
@@ -410,9 +410,9 @@ class MainWindow(QMainWindow):
             else "не указана"
         )
         self.postprocessor_label.setText(
-            f"{info.name} / {info.vendor}\\n"
-            f"Выходной формат: .{info.extension}\\n"
-            f"Минимальная ревизия движка: {revision}\\n"
+            f"{info.name} / {info.vendor}\n"
+            f"Выходной формат: .{info.extension}\n"
+            f"Минимальная ревизия движка: {revision}\n"
             "Файл зарегистрирован как профиль. Выполнение CPS и выпуск NC "
             "будут включены после реализации адаптера траектории и проверки движка."
         )
