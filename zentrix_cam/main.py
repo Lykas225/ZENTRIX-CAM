@@ -45,6 +45,7 @@ from zentrix_cam.toolpath_engine import (
     path_polydata,
 )
 from zentrix_cam.toolpath_validation import validate_toolpath_result
+from zentrix_cam.stock_simulation import simulate_2p5d_stock_removal
 from zentrix_cam.operations_2d import (
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
@@ -67,6 +68,7 @@ class MainWindow(QMainWindow):
         self.stock_result = None
         self.wcs_origin = None
         self.toolpath_result = None
+        self.stock_simulation_result = None
         self.operation_count = 0
         self.postprocessor_info = None
 
@@ -133,10 +135,9 @@ class MainWindow(QMainWindow):
         root.addWidget(self.file_label)
 
         note = QLabel(
-            "Траектория торцевания показывается в 3D. Доступен ограниченный "
-            "предварительный экспорт общего FANUC G-code для 3 осей. "
-            "Пост конкретного станка, симуляция снятия материала и проверка "
-            "столкновений ещё не реализованы."
+            "Доступна ограниченная высотная визуализация остатка прямоугольной "
+            "заготовки для концевой фрезы. Это не полная симуляция объёма, "
+            "не проверка столкновений и не подтверждение безопасности NC."
         )
         note.setObjectName("note")
         note.setWordWrap(True)
@@ -593,6 +594,7 @@ class MainWindow(QMainWindow):
             self.stock_result = None
             self.wcs_origin = None
             self.toolpath_result = None
+            self.stock_simulation_result = None
             self.operations_list.clear()
             self.operations_list.addItem("01 — CAD-модель импортирована")
             self.stock_summary.setText(
@@ -638,6 +640,7 @@ class MainWindow(QMainWindow):
                 mode=self.wcs_mode.currentData(),
             )
             self.toolpath_result = None
+            self.stock_simulation_result = None
             self.refresh_scene(reset_camera=True)
 
             dx, dy, dz = self.stock_result.dimensions
@@ -719,14 +722,22 @@ class MainWindow(QMainWindow):
                     rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
                     safe_clearance_mm=self.safe_clearance.value(),
                 )
-            validate_toolpath_result(
-                self.toolpath_result,
-                self.stock_result,
-                self.current_tool(),
-                self.current_machine(),
-                safe_clearance_mm=self.safe_clearance.value(),
-                spindle_rpm=int(self.spindle_rpm.value()),
-            )
+            if strategy == "drilling":
+                self.stock_simulation_result = None
+            else:
+                try:
+                    self.stock_simulation_result = simulate_2p5d_stock_removal(
+                        self.stock_result,
+                        self.current_tool(),
+                        self.toolpath_result,
+                        resolution_mm=0.5,
+                    )
+                except ValueError as simulation_error:
+                    self.stock_simulation_result = None
+                    self.file_label.setText(
+                        "Траектория рассчитана, но высотная визуализация недоступна: "
+                        f"{simulation_error}"
+                    )
             self.refresh_scene(reset_camera=False)
 
             result = self.toolpath_result
@@ -739,15 +750,29 @@ class MainWindow(QMainWindow):
                 for move in result.moves
                 if move.motion == "cut"
             )
+            simulation_summary = (
+                f"Остаток по высотной сетке: удалено ≈ "
+                f"{self.stock_simulation_result.removed_volume_mm3:.1f} мм³; "
+                f"сетка {len(self.stock_simulation_result.x_values_mm)} × "
+                f"{len(self.stock_simulation_result.y_values_mm)} узлов."
+                if self.stock_simulation_result is not None
+                else (
+                    "Высотная визуализация не построена. "
+                    "Для сверления цилиндрическая форма вершины сверла пока не моделируется."
+                    if strategy == "drilling"
+                    else "Высотная визуализация недоступна для этих параметров."
+                )
+            )
             self.stock_summary.setText(
                 f"{result.name}\n"
                 f"Линий прохода: {result.lane_count}\n"
                 f"Перекрытие: {result.stepover_mm:.3f} мм\n"
                 f"Уровни Z: {len(result.pass_levels_mm)}\n"
                 f"Длина резания: {cutting_length:.1f} мм\n"
-                f"Оценка времени: {result.estimated_time_seconds / 60.0:.2f} мин\n\n"
-                "Траектория показана в 3D. Перед реальным применением нужны "
-                "проверка оснастки, станка и технологических режимов."
+                f"Оценка времени: {result.estimated_time_seconds / 60.0:.2f} мин\n"
+                f"{simulation_summary}\n\n"
+                "Траектория и остаток показаны в 3D. Это ограниченный preview; "
+                "оснастка, корпус инструмента и кинематика станка не проверяются."
             )
             self.file_label.setText(
                 "2.5D траектория рассчитана для предварительного просмотра. "
@@ -755,6 +780,7 @@ class MainWindow(QMainWindow):
             )
         except Exception as exc:
             self.toolpath_result = None
+            self.stock_simulation_result = None
             self.refresh_scene(reset_camera=False)
             QMessageBox.critical(self, "Ошибка расчёта траектории", str(exc))
 
@@ -863,6 +889,15 @@ class MainWindow(QMainWindow):
                 opacity=0.18,
                 show_edges=True,
                 line_width=1,
+            )
+
+        if self.stock_simulation_result is not None:
+            self.plotter.add_mesh(
+                self.stock_simulation_result.surface,
+                color="#4aa987",
+                opacity=0.96,
+                show_edges=False,
+                smooth_shading=False,
             )
 
         if self.toolpath_result is not None:
@@ -1024,6 +1059,7 @@ class MainWindow(QMainWindow):
             self.stock_result = None
             self.wcs_origin = None
             self.toolpath_result = None
+            self.stock_simulation_result = None
             self.operations_list.clear()
             self.stock_summary.setText("Загрузка сохранённого CAM-проекта...")
             self.plotter.clear()

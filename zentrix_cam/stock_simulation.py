@@ -1,0 +1,196 @@
+"""Height-field preview of material remaining in rectangular 2.5D stock.
+
+This is a discretized visualization of a flat-end mill's swept footprint.
+It is not a boundary-representation stock model, collision check, or machine
+simulation. Grid cells are only lowered when their full half-diagonal fits
+inside the cutter radius, so the preview intentionally leaves a conservative
+residual fringe near the edge of the swept footprint.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+import numpy as np
+import pyvista as pv
+
+from zentrix_cam.cam_library import ToolDefinition
+from zentrix_cam.cam_setup import StockResult
+from zentrix_cam.toolpath_engine import ToolpathResult
+
+
+_TOL = 1e-7
+
+
+@dataclass(frozen=True)
+class StockSimulationResult:
+    """Discrete top-surface representation of the remaining stock."""
+
+    surface: pv.StructuredGrid
+    x_values_mm: np.ndarray
+    y_values_mm: np.ndarray
+    height_map_mm: np.ndarray
+    grid_spacing_mm: tuple[float, float]
+    removed_volume_mm3: float
+    removed_node_count: int
+    warnings: tuple[str, ...]
+
+
+def simulate_2p5d_stock_removal(
+    stock: StockResult,
+    tool: ToolDefinition,
+    toolpath: ToolpathResult,
+    *,
+    resolution_mm: float = 0.5,
+    max_grid_cells: int = 250_000,
+) -> StockSimulationResult:
+    """Approximate remaining rectangular stock from flat-end-mill cut moves."""
+    tool.validate()
+    if stock.kind != "block":
+        raise ValueError("Высотная визуализация первой версии поддерживает только прямоугольную заготовку.")
+    if tool.kind != "end_mill":
+        raise ValueError("Высотная визуализация поддерживает только плоскую концевую фрезу.")
+    resolution = float(resolution_mm)
+    if not math.isfinite(resolution) or resolution <= 0:
+        raise ValueError("Шаг высотной сетки должен быть конечным числом больше нуля.")
+    if not isinstance(max_grid_cells, int) or max_grid_cells < 4:
+        raise ValueError("Лимит ячеек сетки должен быть целым числом не меньше четырёх.")
+    if not toolpath.moves:
+        raise ValueError("Для визуализации нужна рассчитанная траектория.")
+
+    bounds = tuple(float(value) for value in stock.bounds)
+    if len(bounds) != 6 or not all(math.isfinite(value) for value in bounds):
+        raise ValueError("Границы заготовки содержат некорректные координаты.")
+    xmin, xmax, ymin, ymax, zmin, zmax = bounds
+    width, height = xmax - xmin, ymax - ymin
+    if width <= 0 or height <= 0 or zmax <= zmin:
+        raise ValueError("Размеры прямоугольной заготовки должны быть положительными.")
+
+    nx = max(2, int(math.ceil(width / resolution)) + 1)
+    ny = max(2, int(math.ceil(height / resolution)) + 1)
+    if (nx - 1) * (ny - 1) > max_grid_cells:
+        scale = math.sqrt(((nx - 1) * (ny - 1)) / max_grid_cells)
+        resolution *= scale
+        nx = max(2, int(math.ceil(width / resolution)) + 1)
+        ny = max(2, int(math.ceil(height / resolution)) + 1)
+        while (nx - 1) * (ny - 1) > max_grid_cells:
+            resolution *= 1.01
+            nx = max(2, int(math.ceil(width / resolution)) + 1)
+            ny = max(2, int(math.ceil(height / resolution)) + 1)
+
+    x_values = np.linspace(xmin, xmax, nx, dtype=np.float64)
+    y_values = np.linspace(ymin, ymax, ny, dtype=np.float64)
+    dx = float(x_values[1] - x_values[0])
+    dy = float(y_values[1] - y_values[0])
+    cell_half_diagonal = math.hypot(dx, dy) / 2.0
+    cutter_radius = float(tool.diameter_mm) / 2.0
+    conservative_radius = cutter_radius - cell_half_diagonal
+    if conservative_radius <= _TOL:
+        raise ValueError(
+            "Сетка слишком грубая для выбранного диаметра фрезы. "
+            "Уменьшите шаг сетки или увеличьте лимит ячеек."
+        )
+
+    heights = np.full((ny, nx), zmax, dtype=np.float64)
+    x_tol = max(dx, 1.0) * 1e-6
+    y_tol = max(dy, 1.0) * 1e-6
+    cut_segments = 0
+    removed_nodes = 0
+
+    for index, move in enumerate(toolpath.moves, start=1):
+        if move.motion != "cut":
+            continue
+        try:
+            start = tuple(float(value) for value in move.start)
+            end = tuple(float(value) for value in move.end)
+        except (TypeError, ValueError):
+            raise ValueError(f"Движение {index}: координаты не являются числовыми тройками.") from None
+        if len(start) != 3 or len(end) != 3:
+            raise ValueError(f"Движение {index}: ожидались координаты X, Y, Z.")
+        if not all(math.isfinite(value) for value in (*start, *end)):
+            raise ValueError(f"Движение {index}: координаты должны быть конечными числами.")
+
+        sx, sy, sz = start
+        ex, ey, ez = end
+        xy_changed = abs(ex - sx) > _TOL or abs(ey - sy) > _TOL
+        z_changed = abs(ez - sz) > _TOL
+        if xy_changed and z_changed:
+            raise ValueError(
+                f"Движение {index}: наклонная 3D-резка не поддерживается высотной моделью."
+            )
+        if not zmin - _TOL <= min(sz, ez) <= max(sz, ez) <= zmax + _TOL:
+            raise ValueError(f"Движение {index}: плоскость резания выходит за границы заготовки.")
+        if not (
+            xmin + cutter_radius - x_tol <= sx <= xmax - cutter_radius + x_tol and
+            xmin + cutter_radius - x_tol <= ex <= xmax - cutter_radius + x_tol and
+            ymin + cutter_radius - y_tol <= sy <= ymax - cutter_radius + y_tol and
+            ymin + cutter_radius - y_tol <= ey <= ymax - cutter_radius + y_tol
+        ):
+            raise ValueError(f"Движение {index}: инструмент выходит за боковые границы заготовки.")
+
+        local_x0 = max(0, int(np.searchsorted(x_values, min(sx, ex) - conservative_radius, side="left")))
+        local_x1 = min(nx, int(np.searchsorted(x_values, max(sx, ex) + conservative_radius, side="right")))
+        local_y0 = max(0, int(np.searchsorted(y_values, min(sy, ey) - conservative_radius, side="left")))
+        local_y1 = min(ny, int(np.searchsorted(y_values, max(sy, ey) + conservative_radius, side="right")))
+        if local_x0 >= local_x1 or local_y0 >= local_y1:
+            continue
+
+        local_x, local_y = np.meshgrid(
+            x_values[local_x0:local_x1],
+            y_values[local_y0:local_y1],
+            indexing="xy",
+        )
+        vx, vy = ex - sx, ey - sy
+        length_squared = vx * vx + vy * vy
+        if length_squared <= _TOL * _TOL:
+            closest_x = np.full_like(local_x, sx)
+            closest_y = np.full_like(local_y, sy)
+        else:
+            projection = np.clip(
+                ((local_x - sx) * vx + (local_y - sy) * vy) / length_squared,
+                0.0,
+                1.0,
+            )
+            closest_x = sx + projection * vx
+            closest_y = sy + projection * vy
+
+        distance_squared = (local_x - closest_x) ** 2 + (local_y - closest_y) ** 2
+        mask = distance_squared <= conservative_radius * conservative_radius + _TOL
+        local_heights = heights[local_y0:local_y1, local_x0:local_x1]
+        before = local_heights.copy()
+        np.minimum(local_heights, min(sz, ez), out=local_heights, where=mask)
+        removed_nodes += int(np.count_nonzero(local_heights < before - _TOL))
+        cut_segments += 1
+
+    if cut_segments == 0 or removed_nodes == 0:
+        raise ValueError("Траектория не удаляет материал в пределах разрешения высотной сетки.")
+
+    grid_x, grid_y = np.meshgrid(x_values, y_values, indexing="xy")
+    surface = pv.StructuredGrid(grid_x, grid_y, heights)
+    surface.point_data["remaining_height_mm"] = heights.ravel(order="F")
+
+    removed_depth = zmax - heights
+    weights = np.ones_like(heights)
+    weights[[0, -1], :] *= 0.5
+    weights[:, [0, -1]] *= 0.5
+    removed_volume = float(np.sum(removed_depth * weights) * dx * dy)
+
+    x_values.setflags(write=False)
+    y_values.setflags(write=False)
+    heights.setflags(write=False)
+
+    return StockSimulationResult(
+        surface=surface,
+        x_values_mm=x_values,
+        y_values_mm=y_values,
+        height_map_mm=heights,
+        grid_spacing_mm=(dx, dy),
+        removed_volume_mm3=removed_volume,
+        removed_node_count=removed_nodes,
+        warnings=(
+            "Дискретная высотная сетка показывает только верхнюю поверхность прямоугольной заготовки.",
+            "Ячейки снижаются только там, где их полудиагональ целиком помещается в радиус фрезы; остаток у границы прохода может быть завышен.",
+            "Моделируется только плоская концевая фреза; сверло, державка, тиски и столкновения не моделируются.",
+            "CAD-геометрия не вычитается из этой сетки. Это не симуляция полного объёма материала и не проверка безопасности станка.",
+        ),
+    )

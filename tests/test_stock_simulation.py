@@ -1,0 +1,135 @@
+from dataclasses import replace
+from types import SimpleNamespace
+import math
+
+import numpy as np
+import pytest
+
+from zentrix_cam.cam_library import TOOL_LIBRARY
+from zentrix_cam.cam_setup import create_stock
+from zentrix_cam.operations_2d import (
+    generate_linear_slot_toolpath,
+    generate_rectangular_pocket_toolpath,
+)
+from zentrix_cam.toolpath_engine import generate_facing_toolpath, ToolpathMove, ToolpathResult
+from zentrix_cam.stock_simulation import simulate_2p5d_stock_removal
+
+
+def make_stock(kind="block"):
+    model = SimpleNamespace(n_points=8, bounds=(-10, 10, -8, 8, 0, 20))
+    return create_stock(model, kind=kind, allowance=2.0)
+
+
+def test_facing_builds_remaining_stock_heightfield_and_volume():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_facing_toolpath(
+        stock, tool, total_depth_mm=1.0, depth_per_pass_mm=0.5,
+        feed_rate_mm_min=500, safe_clearance_mm=5,
+    )
+    result = simulate_2p5d_stock_removal(stock, tool, path, resolution_mm=0.5)
+    assert result.surface.n_points == len(result.x_values_mm) * len(result.y_values_mm)
+    assert result.removed_volume_mm3 > 0
+    assert result.removed_node_count > 0
+    assert float(result.height_map_mm.min()) < stock.bounds[5]
+    assert float(result.height_map_mm[0, 0]) == pytest.approx(stock.bounds[5])
+    assert result.grid_spacing_mm[0] > 0
+    assert result.grid_spacing_mm[1] > 0
+    assert len(result.warnings) >= 3
+
+
+def test_pocket_and_slot_produce_discrete_remaining_stock_surfaces():
+    stock = make_stock()
+    pocket_tool = TOOL_LIBRARY["em6"]
+    pocket = generate_rectangular_pocket_toolpath(
+        stock, pocket_tool, width_mm=14, height_mm=12,
+        total_depth_mm=0.75, depth_per_pass_mm=0.5,
+        safe_clearance_mm=5,
+    )
+    pocket_result = simulate_2p5d_stock_removal(
+        stock, pocket_tool, pocket, resolution_mm=0.4,
+    )
+    assert pocket_result.removed_volume_mm3 > 0
+
+    slot = generate_linear_slot_toolpath(
+        stock, pocket_tool, start_x_mm=-5, end_x_mm=5,
+        total_depth_mm=0.75, depth_per_pass_mm=0.5,
+        safe_clearance_mm=5,
+    )
+    slot_result = simulate_2p5d_stock_removal(
+        stock, pocket_tool, slot, resolution_mm=0.4,
+    )
+    assert slot_result.removed_volume_mm3 > 0
+
+
+def test_simulation_rejects_drill_geometry():
+    stock = make_stock()
+    drill = TOOL_LIBRARY["drill8"]
+    path = ToolpathResult(
+        name="drill",
+        moves=(
+            ToolpathMove((0, 0, stock.bounds[5] + 5), (0, 0, stock.bounds[5]), "rapid"),
+            ToolpathMove((0, 0, stock.bounds[5]), (0, 0, stock.bounds[5] - 0.5), "cut", 100),
+        ),
+        pass_levels_mm=(stock.bounds[5] - 0.5,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="концевую фрезу"):
+        simulate_2p5d_stock_removal(stock, drill, path)
+
+
+def test_simulation_rejects_cylindrical_stock():
+    stock = make_stock(kind="cylinder")
+    path = ToolpathResult(
+        name="slot",
+        moves=(ToolpathMove((0, 0, stock.bounds[5]), (1, 0, stock.bounds[5]), "cut", 100),),
+        pass_levels_mm=(stock.bounds[5],),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="прямоугольную"):
+        simulate_2p5d_stock_removal(stock, TOOL_LIBRARY["em6"], path)
+
+
+def test_simulation_rejects_unsupported_diagonal_cut():
+    stock = make_stock()
+    path = ToolpathResult(
+        name="diagonal",
+        moves=(ToolpathMove((0, 0, 22), (1, 0, 21), "cut", 100),),
+        pass_levels_mm=(21,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="наклонная"):
+        simulate_2p5d_stock_removal(stock, TOOL_LIBRARY["em6"], path)
+
+
+def test_simulation_caps_grid_size_and_rejects_invalid_resolution():
+    stock = make_stock()
+    path = generate_linear_slot_toolpath(stock, TOOL_LIBRARY["em6"], total_depth_mm=0.5)
+    result = simulate_2p5d_stock_removal(
+        stock, TOOL_LIBRARY["em6"], path,
+        resolution_mm=0.01, max_grid_cells=100,
+    )
+    assert (len(result.x_values_mm) - 1) * (len(result.y_values_mm) - 1) <= 100
+    with pytest.raises(ValueError, match="больше нуля"):
+        simulate_2p5d_stock_removal(
+            stock, TOOL_LIBRARY["em6"], path, resolution_mm=0,
+        )
+
+
+def test_simulation_does_not_modify_source_toolpath_or_stock():
+    stock = make_stock()
+    original_bounds = stock.bounds
+    path = generate_linear_slot_toolpath(stock, TOOL_LIBRARY["em6"], total_depth_mm=0.5)
+    original_moves = path.moves
+    simulate_2p5d_stock_removal(stock, TOOL_LIBRARY["em6"], path)
+    assert stock.bounds == original_bounds
+    assert path.moves == original_moves

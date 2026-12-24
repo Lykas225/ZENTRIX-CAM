@@ -13,10 +13,11 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 - Dimensioned 2.5D previews for rectangular pockets, straight slots and rectangular drilling patterns.
 - CAM project save/open in the versioned .zcam format.
 - Generic FANUC-style 3-axis NC preview consisting of linear G0/G1 moves. Drilling is output as linear moves, not a G81/G83 canned cycle.
+- Discrete height-field display of remaining rectangular stock for flat-end-mill facing, pocket and slot previews. It is not a full solid stock-removal simulation.
 
 ## Important limits
 
-The current operations are previews based on manually entered dimensions. They do not recognize pockets, holes or boundaries from the CAD solid. There is no verified stock-removal simulation, fixture/holder collision detection, machine kinematics model, tool-radius compensation, automatic corner cleanup, peck drilling, turning or mill-turn strategy. Machine and material presets are initial estimates, not validated cutting recipes.
+The current operations are previews based on manually entered dimensions. They do not recognize pockets, holes or boundaries from the CAD solid. The height-field display is a raster approximation of the upper surface for a flat end mill. It does not subtract the CAD solid, represent vertical faces or undercuts, or model drill-tip shape. There is no verified solid stock-removal simulation, fixture/holder collision detection, machine kinematics model, tool-radius compensation, automatic corner cleanup, peck drilling, turning or mill-turn strategy. Machine and material presets are initial estimates, not validated cutting recipes.
 
 The FANUC output is a generic limited dialect and is **not verified for any particular FANUC or Doosan machine**. It is not approved to run on a real machine. Before any future production release, each machine-specific post must be validated against its exact model, controller options, offsets, tooling, fixtures and a trusted CNC simulator.
 
