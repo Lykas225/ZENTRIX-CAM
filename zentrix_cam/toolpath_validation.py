@@ -22,6 +22,7 @@ def validate_toolpath_result(
     machine: MachinePreset,
     *,
     safe_clearance_mm: float,
+    spindle_rpm: float | None = None,
 ) -> None:
     """Reject malformed, disconnected, out-of-stock, or unsafe preview moves."""
     tool.validate()
@@ -35,8 +36,18 @@ def validate_toolpath_result(
     )
     if not all(math.isfinite(value) and value > 0 for value in machine_values):
         raise ValueError("Ограничения подачи и быстрого хода станка должны быть положительными.")
-    if int(machine.max_spindle_rpm) < 1:
+    machine_rpm_limit = float(machine.max_spindle_rpm)
+    if not math.isfinite(machine_rpm_limit) or machine_rpm_limit < 1:
         raise ValueError("Предел оборотов станка должен быть положительным.")
+    if spindle_rpm is not None:
+        rpm = float(spindle_rpm)
+        rpm_limit = min(float(tool.max_rpm), machine_rpm_limit)
+        if not math.isfinite(rpm) or rpm < 1:
+            raise ValueError("Обороты шпинделя должны быть конечным положительным числом.")
+        if rpm > rpm_limit:
+            raise ValueError(
+                f"Обороты шпинделя превышают предел инструмента или станка ({rpm_limit:.0f} об/мин)."
+            )
 
     if not toolpath.moves:
         raise ValueError("Траектория пуста.")

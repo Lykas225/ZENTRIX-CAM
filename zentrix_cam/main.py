@@ -662,6 +662,8 @@ class MainWindow(QMainWindow):
                 self, "Нет заготовки", "Сначала рассчитайте заготовку."
             )
             return
+        self.toolpath_result = None
+        self.refresh_scene(reset_camera=False)
         if self.machine_type.currentData() == "lathe":
             QMessageBox.warning(
                 self,
@@ -671,7 +673,6 @@ class MainWindow(QMainWindow):
             )
             return
 
-        self.toolpath_result = None
         try:
             strategy = self.operation_strategy.currentData()
             common = {
@@ -724,6 +725,7 @@ class MainWindow(QMainWindow):
                 self.current_tool(),
                 self.current_machine(),
                 safe_clearance_mm=self.safe_clearance.value(),
+                spindle_rpm=int(self.spindle_rpm.value()),
             )
             self.refresh_scene(reset_camera=False)
 
@@ -752,6 +754,8 @@ class MainWindow(QMainWindow):
                 "Проверьте геометрию, зажимы и режимы; G-code не сформирован."
             )
         except Exception as exc:
+            self.toolpath_result = None
+            self.refresh_scene(reset_camera=False)
             QMessageBox.critical(self, "Ошибка расчёта траектории", str(exc))
 
     def export_fanuc_nc(self):

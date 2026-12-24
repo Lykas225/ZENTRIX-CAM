@@ -20,10 +20,11 @@ def make_stock():
     return create_stock(model, kind="block", allowance=2.0)
 
 
-def validate(path, stock, tool, clearance=5.0):
+def validate(path, stock, tool, clearance=5.0, spindle_rpm=1000):
     validate_toolpath_result(
         path, stock, tool, MACHINE_LIBRARY["mill"],
         safe_clearance_mm=clearance,
+        spindle_rpm=spindle_rpm,
     )
 
 
@@ -143,3 +144,14 @@ def test_validator_rejects_non_finite_tool_dimensions():
     invalid_tool = replace(TOOL_LIBRARY["em6"], diameter_mm=math.nan)
     with pytest.raises(ValueError, match="конечными"):
         invalid_tool.validate()
+
+
+
+def test_validator_rejects_spindle_above_tool_or_machine_limit():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_linear_slot_toolpath(
+        stock, tool, total_depth_mm=0.5, depth_per_pass_mm=0.5,
+    )
+    with pytest.raises(ValueError, match="Обороты шпинделя превышают предел"):
+        validate(path, stock, tool, spindle_rpm=tool.max_rpm + 1)

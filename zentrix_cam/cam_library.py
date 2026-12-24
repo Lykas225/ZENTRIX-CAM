@@ -19,6 +19,7 @@ class ToolDefinition:
     def validate(self) -> None:
         numeric = (
             float(self.diameter_mm),
+            float(self.max_rpm),
             float(self.max_feed_mm_min),
             float(self.stickout_mm),
         )
