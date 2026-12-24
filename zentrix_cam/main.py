@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pyvista as pv
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -62,8 +63,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("ZENTRIX CAM")
-        self.resize(1500, 940)
-        self.setMinimumSize(1120, 720)
+        self.resize(1600, 1000)
+        self.setMinimumSize(1280, 760)
 
         self.mesh = None
         self.part_path = None
@@ -110,6 +111,37 @@ class MainWindow(QMainWindow):
         header.addWidget(self.fit_button)
         root.addLayout(header)
 
+        file_menu = self.menuBar().addMenu("Файл")
+        open_model_action = QAction("Открыть CAD-модель…", self)
+        open_model_action.setShortcut("Ctrl+O")
+        open_model_action.triggered.connect(self.open_model)
+        file_menu.addAction(open_model_action)
+        open_project_action = QAction("Открыть CAM-проект…", self)
+        open_project_action.setShortcut("Ctrl+Shift+O")
+        open_project_action.triggered.connect(self.open_project)
+        file_menu.addAction(open_project_action)
+        save_project_action = QAction("Сохранить CAM-проект…", self)
+        save_project_action.setShortcut("Ctrl+S")
+        save_project_action.triggered.connect(self.save_project)
+        file_menu.addAction(save_project_action)
+        file_menu.addSeparator()
+        exit_action = QAction("Выход", self)
+        exit_action.setShortcut("Alt+F4")
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
+
+        cam_menu = self.menuBar().addMenu("Обработка")
+        stock_action = QAction("Рассчитать заготовку", self)
+        stock_action.triggered.connect(self.calculate_stock)
+        cam_menu.addAction(stock_action)
+        toolpath_action = QAction("Рассчитать траекторию", self)
+        toolpath_action.setShortcut("F5")
+        toolpath_action.triggered.connect(self.calculate_toolpath)
+        cam_menu.addAction(toolpath_action)
+        export_action = QAction("Сформировать FANUC NC preview…", self)
+        export_action.triggered.connect(self.export_fanuc_nc)
+        cam_menu.addAction(export_action)
+
         work_area = QHBoxLayout()
         work_area.setSpacing(12)
 
@@ -146,36 +178,101 @@ class MainWindow(QMainWindow):
         root.addWidget(note)
 
         self.setCentralWidget(central)
+        self.statusBar().showMessage("Готово · ZENTRIX CAM · миллиметры")
         self.setStyleSheet("""
-            QMainWindow, QWidget { background: #101923; color: #e7eef7; }
-            QLabel#appTitle { font-size: 23px; font-weight: 700; color: #ffffff; }
-            QLabel#subtitle { color: #8da7c3; font-size: 11px; padding-left: 8px; }
+            QMainWindow, QWidget {
+                background: #0d1622; color: #e6edf7;
+                font-family: "Segoe UI"; font-size: 10pt;
+            }
+            QMenuBar {
+                background: #111d2b; color: #dce8f5;
+                border-bottom: 1px solid #26384b; padding: 4px 8px;
+            }
+            QMenuBar::item { padding: 7px 12px; background: transparent; }
+            QMenuBar::item:selected { background: #203b56; border-radius: 4px; }
+            QMenu {
+                background: #172638; color: #e6edf7;
+                border: 1px solid #35516c; padding: 5px;
+            }
+            QMenu::item { padding: 7px 28px 7px 12px; border-radius: 3px; }
+            QMenu::item:selected { background: #1769aa; }
+            QStatusBar {
+                background: #111d2b; color: #91a8c0;
+                border-top: 1px solid #26384b;
+            }
+            QLabel#appTitle {
+                font-size: 25px; font-weight: 750;
+                letter-spacing: 1px; color: #f7fbff;
+            }
+            QLabel#subtitle {
+                color: #7894b2; font-size: 10px;
+                letter-spacing: 2px; padding-left: 10px;
+            }
             QPushButton {
-                background: #26384b; color: #eff6ff; border: 1px solid #405a74;
-                border-radius: 6px; padding: 8px 11px; font-weight: 600;
+                background: #1a2b3e; color: #e7f0fa;
+                border: 1px solid #304b66; border-radius: 7px;
+                padding: 9px 13px; font-weight: 600; min-height: 18px;
             }
-            QPushButton:hover { background: #34516e; }
+            QPushButton:hover { background: #25415d; border-color: #4a7398; }
+            QPushButton:pressed { background: #14283b; }
+            QPushButton:disabled {
+                color: #61758b; background: #172230; border-color: #26384b;
+            }
             QPushButton#primaryButton {
-                background: #1769aa; border: 1px solid #2788d2;
-                padding-left: 14px; padding-right: 14px;
+                background: #0878c9; border: 1px solid #2699e8;
+                color: #ffffff; padding: 10px 16px;
             }
-            QPushButton#primaryButton:hover { background: #2180c8; }
-            QFrame#viewport { background: #172333; border: 1px solid #30445a; border-radius: 7px; }
+            QPushButton#primaryButton:hover { background: #168de0; }
+            QFrame#viewport {
+                background: #101d2b; border: 1px solid #2a4057;
+                border-radius: 10px;
+            }
             QGroupBox {
-                border: 1px solid #344b63; border-radius: 6px;
-                margin-top: 10px; padding: 10px 8px 8px 8px;
-                font-weight: 700; color: #c9def1;
+                background: #111e2c; border: 1px solid #2a4057;
+                border-radius: 8px; margin-top: 14px;
+                padding: 13px 10px 10px 10px;
+                font-weight: 700; color: #bcd4eb;
             }
-            QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
+            QGroupBox::title {
+                subcontrol-origin: margin; left: 12px;
+                padding: 0 6px; color: #83b9e8;
+            }
             QComboBox, QDoubleSpinBox, QListWidget {
-                background: #1b2a3a; color: #eef5fc; border: 1px solid #405a74;
-                border-radius: 4px; padding: 5px; min-height: 23px;
+                background: #142437; color: #eaf2fb;
+                border: 1px solid #304b66; border-radius: 6px;
+                padding: 7px; min-height: 24px;
+                selection-background-color: #1769aa;
             }
-            QLabel#status { color: #b9d7f2; padding: 4px 2px; }
-            QLabel#note { color: #91a4b8; font-size: 11px; }
-            QLabel#muted { color: #93a9bf; font-size: 11px; }
+            QComboBox:hover, QDoubleSpinBox:hover, QListWidget:hover {
+                border-color: #4c7598;
+            }
+            QComboBox:focus, QDoubleSpinBox:focus, QListWidget:focus {
+                border: 1px solid #218bd5;
+            }
+            QComboBox QAbstractItemView {
+                background: #17283b; color: #eaf2fb;
+                selection-background-color: #1769aa;
+                border: 1px solid #365674;
+            }
+            QScrollArea { border: none; background: transparent; }
+            QScrollBar:vertical {
+                background: #101c29; width: 10px; margin: 2px;
+                border-radius: 5px;
+            }
+            QScrollBar::handle:vertical {
+                background: #36516b; min-height: 28px; border-radius: 5px;
+            }
+            QScrollBar::handle:vertical { }
+            QScrollBar::handle:vertical:hover { background: #52789b; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+            QToolTip {
+                background: #1b3045; color: #f0f6fc;
+                border: 1px solid #4b6d8b; padding: 5px;
+            }
+            QLabel#status { color: #b9d7f2; padding: 6px 3px; }
+            QLabel#note { color: #91a4b8; font-size: 9pt; }
+            QLabel#muted { color: #93a9bf; font-size: 9pt; }
         """)
-
     def build_setup_panel(self):
         panel = QWidget()
         panel.setMinimumWidth(330)

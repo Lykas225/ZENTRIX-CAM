@@ -6,6 +6,7 @@ import pytest
 from zentrix_cam.cam_library import MACHINE_LIBRARY, TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.toolpath_engine import generate_facing_toolpath
+from zentrix_cam.operations_2d import generate_rectangular_contour_toolpath
 from zentrix_cam.fanuc_post import (
     FanucPostConfig,
     generate_fanuc_milling_program,
@@ -175,3 +176,50 @@ def test_fanuc_writer_creates_parent_directory_atomically(tmp_path):
     output = write_fanuc_program(tmp_path / "nested" / "part.nc", program)
     assert output.is_file()
     assert not output.with_suffix(".nc.tmp").exists()
+
+
+@pytest.mark.parametrize(
+    ("contour_mode", "width", "height", "corner_radius"),
+    [
+        ("external", 12.0, 8.0, 2.0),
+        ("internal", 16.0, 12.0, 5.0),
+    ],
+)
+def test_rounded_rectangle_contours_generate_fanuc_nc_preview(
+    contour_mode, width, height, corner_radius
+):
+    _path, stock = sample_toolpath()
+    tool = TOOL_LIBRARY["em6"]
+    contour = generate_rectangular_contour_toolpath(
+        stock,
+        tool,
+        center_x_mm=0.0,
+        center_y_mm=0.0,
+        width_mm=width,
+        height_mm=height,
+        corner_radius_mm=corner_radius,
+        contour_mode=contour_mode,
+        total_depth_mm=1.0,
+        depth_per_pass_mm=0.5,
+        feed_rate_mm_min=300.0,
+        rapid_rate_mm_min=MACHINE_LIBRARY["mill"].rapid_rate_mm_min,
+        safe_clearance_mm=5.0,
+    )
+    program = generate_fanuc_milling_program(
+        contour,
+        tool,
+        MACHINE_LIBRARY["mill"],
+        get_wcs_origin(stock, "bottom_center"),
+        FanucPostConfig(spindle_rpm=1000),
+    )
+
+    cutting_blocks = [
+        line for line in program.splitlines()
+        if " G1 " in line
+    ]
+    assert len(cutting_blocks) >= 12
+    assert program.startswith("%\\nO1000\\n")
+    assert "G54" in program
+    assert "G41" not in program
+    assert "G42" not in program
+    assert "M30" in program
