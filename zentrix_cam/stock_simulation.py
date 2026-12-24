@@ -118,8 +118,15 @@ def simulate_2p5d_stock_removal(
             raise ValueError(
                 f"Движение {index}: наклонная 3D-резка не поддерживается высотной моделью."
             )
-        if not zmin - _TOL <= min(sz, ez) <= max(sz, ez) <= zmax + _TOL:
-            raise ValueError(f"Движение {index}: плоскость резания выходит за границы заготовки.")
+        if min(sz, ez) < zmin - _TOL:
+            raise ValueError(f"Движение {index}: резание уходит ниже нижней границы заготовки.")
+        # Vertical approach moves are tagged as cut by the path generators, but
+        # the portion above the stock top is air travel and must not be rejected
+        # or counted as removed material. Clip only that upper segment.
+        if min(sz, ez) > zmax + _TOL:
+            continue
+        clipped_sz = min(sz, zmax)
+        clipped_ez = min(ez, zmax)
         if not (
             xmin + cutter_radius - x_tol <= sx <= xmax - cutter_radius + x_tol and
             xmin + cutter_radius - x_tol <= ex <= xmax - cutter_radius + x_tol and
@@ -158,7 +165,7 @@ def simulate_2p5d_stock_removal(
         mask = distance_squared <= conservative_radius * conservative_radius + _TOL
         local_heights = heights[local_y0:local_y1, local_x0:local_x1]
         before = local_heights.copy()
-        np.minimum(local_heights, min(sz, ez), out=local_heights, where=mask)
+        np.minimum(local_heights, min(clipped_sz, clipped_ez), out=local_heights, where=mask)
         removed_nodes += int(np.count_nonzero(local_heights < before - _TOL))
         cut_segments += 1
 

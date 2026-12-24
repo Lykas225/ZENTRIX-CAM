@@ -133,3 +133,28 @@ def test_simulation_does_not_modify_source_toolpath_or_stock():
     simulate_2p5d_stock_removal(stock, TOOL_LIBRARY["em6"], path)
     assert stock.bounds == original_bounds
     assert path.moves == original_moves
+
+
+def test_vertical_plunge_from_safe_clearance_is_clipped_to_stock_top():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_linear_slot_toolpath(
+        stock, tool, start_x_mm=-5, end_x_mm=5,
+        total_depth_mm=0.5, safe_clearance_mm=5,
+    )
+    result = simulate_2p5d_stock_removal(stock, tool, path, resolution_mm=0.4)
+    assert result.removed_volume_mm3 > 0
+    assert float(result.height_map_mm.min()) == pytest.approx(stock.bounds[5] - 0.5)
+
+
+def test_slot_default_path_fits_small_default_stock():
+    stock = make_stock()
+    path = generate_linear_slot_toolpath(
+        stock, TOOL_LIBRARY["em6"], total_depth_mm=0.5,
+    )
+    radius = TOOL_LIBRARY["em6"].diameter_mm / 2
+    xmin, xmax, ymin, ymax, *_ = stock.bounds
+    for move in path.moves:
+        for x, y, _z in (move.start, move.end):
+            assert xmin + radius <= x <= xmax - radius
+            assert ymin + radius <= y <= ymax - radius
