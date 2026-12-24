@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QMainWindow,
     QMessageBox,
+    QInputDialog,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -38,6 +39,7 @@ from zentrix_cam.cam_operations import make_operation_record, normalize_operatio
 from zentrix_cam.fanuc_post import (
     FanucPostConfig,
     generate_fanuc_milling_program,
+    generate_fanuc_sequence_program,
     write_fanuc_program,
 )
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
@@ -1173,34 +1175,50 @@ class MainWindow(QMainWindow):
             return
 
         try:
-            combined_path = combine_operation_toolpaths(
-                self.operation_records,
-                self.operation_toolpaths,
-                TOOL_LIBRARY,
-                self.stock_result,
-                self.current_machine(),
-            )
-            first_operation = self.operation_records[0]
-            tool = TOOL_LIBRARY[first_operation["tool_id"]]
-            spindle_rpm = int(first_operation["parameters"]["spindle_rpm"])
-            config = FanucPostConfig(
-                program_number=int(self.nc_program_number.value()),
-                tool_number=int(self.nc_tool_number.value()),
-                length_offset_number=int(self.nc_length_offset.value()),
-                work_offset="G54",
-                post_profile_id="fanuc_milling",
-                spindle_rpm=spindle_rpm,
-            )
+            ordered_tool_ids = list(dict.fromkeys(
+                operation.get("tool_id") for operation in self.operation_records
+            ))
+            tool_offsets = {}
+            next_tool_number = int(self.nc_tool_number.value())
+            next_length_offset = int(self.nc_length_offset.value())
+            for index, tool_id in enumerate(ordered_tool_ids):
+                tool = TOOL_LIBRARY.get(tool_id)
+                if tool is None:
+                    raise ValueError(f"Инструмент {tool_id!r} отсутствует в библиотеке.")
+                tool_number, accepted = QInputDialog.getInt(
+                    self,
+                    "Назначение инструмента FANUC",
+                    f"{tool.name}\nВведите номер инструмента T:",
+                    next_tool_number + index,
+                    1, 999, 1,
+                )
+                if not accepted:
+                    return
+                length_offset, accepted = QInputDialog.getInt(
+                    self,
+                    "Корректор длины FANUC",
+                    f"{tool.name}\nВведите номер корректора длины H:",
+                    next_length_offset + index,
+                    1, 999, 1,
+                )
+                if not accepted:
+                    return
+                tool_offsets[tool_id] = (tool_number, length_offset)
+
             origin = get_wcs_origin(
                 self.stock_result,
                 mode=self.wcs_mode.currentData(),
             )
-            program = generate_fanuc_milling_program(
-                combined_path,
-                tool,
+            program = generate_fanuc_sequence_program(
+                self.operation_records,
+                self.operation_toolpaths,
+                TOOL_LIBRARY,
                 self.current_machine(),
+                self.stock_result,
                 origin,
-                config,
+                tool_offsets,
+                program_number=int(self.nc_program_number.value()),
+                work_offset="G54",
             )
             default_name = (
                 f"{Path(self.part_path).stem}_fanuc_preview.nc"
@@ -1224,8 +1242,8 @@ class MainWindow(QMainWindow):
                 "NC-файл сформирован — только предварительный просмотр",
                 "Файл создан собственным генератором ZENTRIX. Он НЕ проверен "
                 "для конкретной модели станка и не разрешён для запуска.\n\n"
-                "В этой версии общая программа допускает только один инструмент "
-                "и одинаковые обороты шпинделя во всех операциях.\n\n"
+                "Последовательность поддерживает отдельные T/H и обороты для каждого инструмента. "
+                "Перед запуском проверьте таблицу инструмента, корректора, безопасные позиции и смену инструмента.\n\n"
                 "До применения необходимо проверить кинематику, G54, T/H, "
                 "безопасные позиции, M-коды и пределы станка в симуляторе "
                 "конкретного ЧПУ. В программе оставлена остановка M00 для проверки.",
