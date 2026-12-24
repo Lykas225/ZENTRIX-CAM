@@ -34,6 +34,7 @@ from zentrix_cam.cam_library import (
     calculate_cutting_data,
 )
 from zentrix_cam.cam_project import load_cam_project, save_cam_project
+from zentrix_cam.cam_operations import make_operation_record, normalize_operation_records
 from zentrix_cam.fanuc_post import (
     FanucPostConfig,
     generate_fanuc_milling_program,
@@ -75,6 +76,7 @@ class MainWindow(QMainWindow):
         self.toolpath_result = None
         self.stock_simulation_result = None
         self.operation_count = 0
+        self.operation_records = []
         self.postprocessor_info = None
 
         central = QWidget(self)
@@ -333,16 +335,22 @@ class MainWindow(QMainWindow):
         machine.addChild(QTreeWidgetItem([f"Инструмент · {self.current_tool().name}"]))
         machine.addChild(QTreeWidgetItem([f"Материал · {self.current_material().name}"]))
 
-        operations = QTreeWidgetItem([f"Операции · {self.operations_list.count()}"])
+        operations = QTreeWidgetItem([f"Операции · {len(self.operation_records)}"])
         root.addChild(operations)
-        for index in range(self.operations_list.count()):
-            operations.addChild(QTreeWidgetItem([self.operations_list.item(index).text()]))
+        for index, record in enumerate(self.operation_records, start=1):
+            item = QTreeWidgetItem([f"{index:02d} · {record['name']}"])
+            item.setToolTip(
+                0,
+                f"Стратегия: {record['operation_type']} | "
+                f"Инструмент: {record['tool_id']} | ID: {record['id']}",
+            )
+            operations.addChild(item)
         if self.toolpath_result is not None:
-            path_item = QTreeWidgetItem(["Траектория · рассчитана"])
+            path_item = QTreeWidgetItem(["Текущая траектория · рассчитана"])
             path_item.setToolTip(0, self.toolpath_result.name)
             operations.addChild(path_item)
-        else:
-            operations.addChild(QTreeWidgetItem(["Траектория · нет результата"]))
+        elif not self.operation_records:
+            operations.addChild(QTreeWidgetItem(["Операций пока нет"]))
         self.project_tree.expandAll()
 
     def build_setup_panel(self):
@@ -781,6 +789,7 @@ class MainWindow(QMainWindow):
             self.stock_simulation_result = None
             self.operations_list.clear()
             self.operation_count = 0
+            self.operation_records = []
             self.operations_list.addItem("01 — CAD-модель импортирована")
             self.stock_summary.setText(
                 "Модель загружена. Рассчитайте заготовку."
@@ -837,6 +846,7 @@ class MainWindow(QMainWindow):
                 f"G54 / X0 Y0 Z0:\nX {x:.3f}\nY {y:.3f}\nZ {z:.3f}"
             )
             self.operations_list.clear()
+            self.operation_records = []
             self.operations_list.addItem("01 — CAD-модель")
             self.operations_list.addItem("02 — Заготовка и G54")
             self.refresh_project_tree()
@@ -846,7 +856,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка заготовки", str(exc))
 
-    def calculate_toolpath(self):
+    def calculate_toolpath(self, record_operation=True):
         if self.stock_result is None:
             QMessageBox.information(
                 self, "Нет заготовки", "Сначала рассчитайте заготовку."
@@ -954,10 +964,18 @@ class MainWindow(QMainWindow):
             self.refresh_scene(reset_camera=False)
 
             result = self.toolpath_result
-            self.operation_count += 1
-            self.operations_list.addItem(
-                f"{self.operations_list.count() + 1:02d} — {result.name}"
-            )
+            if record_operation:
+                record = make_operation_record(
+                    operation_type=strategy,
+                    parameters=self.capture_operation_parameters(),
+                    tool_id=self.tool_combo.currentData(),
+                    name=result.name,
+                )
+                self.operation_records.append(record)
+                self.operation_count = len(self.operation_records)
+                self.operations_list.addItem(
+                    f"{self.operations_list.count() + 1:02d} — {result.name}"
+                )
             self.refresh_project_tree()
             cutting_length = sum(
                 math.dist(move.start, move.end)
@@ -1156,47 +1174,77 @@ class MainWindow(QMainWindow):
         if reset_camera:
             self.plotter.reset_camera()
 
+    def capture_operation_parameters(self):
+        """Capture every UI parameter needed to restore one CAM operation."""
+        return {
+            "stepover_percent": self.stepover.value(),
+            "total_depth_mm": self.total_depth.value(),
+            "depth_per_pass_mm": self.depth_per_pass.value(),
+            "feed_rate_mm_min": self.feed_rate.value(),
+            "spindle_rpm": int(self.spindle_rpm.value()),
+            "safe_clearance_mm": self.safe_clearance.value(),
+            "center_x_mm": self.feature_center_x.value(),
+            "center_y_mm": self.feature_center_y.value(),
+            "width_mm": self.pocket_width.value(),
+            "height_mm": self.pocket_height.value(),
+            "circular_pocket_diameter_mm": self.circular_pocket_diameter.value(),
+            "contour_mode": self.contour_mode.currentData(),
+            "contour_corner_radius_mm": self.contour_corner_radius.value(),
+            "slot_start_x_mm": self.slot_start_x.value(),
+            "slot_start_y_mm": self.slot_start_y.value(),
+            "slot_end_x_mm": self.slot_end_x.value(),
+            "slot_end_y_mm": self.slot_end_y.value(),
+            "drill_columns": int(self.drill_columns.value()),
+            "drill_rows": int(self.drill_rows.value()),
+            "drill_spacing_x_mm": self.drill_spacing_x.value(),
+            "drill_spacing_y_mm": self.drill_spacing_y.value(),
+        }
+
+    def apply_operation_parameters(self, operation):
+        """Restore strategy, tool and parameter values from a saved record."""
+        operation_type = operation["operation_type"]
+        strategy_index = self.operation_strategy.findData(operation_type)
+        if strategy_index >= 0:
+            self.operation_strategy.setCurrentIndex(strategy_index)
+        tool_index = self.tool_combo.findData(operation.get("tool_id", "em10"))
+        if tool_index >= 0:
+            self.tool_combo.setCurrentIndex(tool_index)
+        parameters = operation.get("parameters", {})
+        controls = {
+            "stepover_percent": self.stepover,
+            "total_depth_mm": self.total_depth,
+            "depth_per_pass_mm": self.depth_per_pass,
+            "feed_rate_mm_min": self.feed_rate,
+            "spindle_rpm": self.spindle_rpm,
+            "safe_clearance_mm": self.safe_clearance,
+            "center_x_mm": self.feature_center_x,
+            "center_y_mm": self.feature_center_y,
+            "width_mm": self.pocket_width,
+            "height_mm": self.pocket_height,
+            "circular_pocket_diameter_mm": self.circular_pocket_diameter,
+            "contour_corner_radius_mm": self.contour_corner_radius,
+            "slot_start_x_mm": self.slot_start_x,
+            "slot_start_y_mm": self.slot_start_y,
+            "slot_end_x_mm": self.slot_end_x,
+            "slot_end_y_mm": self.slot_end_y,
+            "drill_columns": self.drill_columns,
+            "drill_rows": self.drill_rows,
+            "drill_spacing_x_mm": self.drill_spacing_x,
+            "drill_spacing_y_mm": self.drill_spacing_y,
+        }
+        for key, control in controls.items():
+            if key in parameters:
+                control.setValue(parameters[key])
+        contour_index = self.contour_mode.findData(
+            parameters.get("contour_mode", "external")
+        )
+        if contour_index >= 0:
+            self.contour_mode.setCurrentIndex(contour_index)
+
     def create_project_snapshot(self):
         selected_post_profile = find_post_profile(
             self.post_profile_combo.currentData()
         )
-        operations = []
-        if self.toolpath_result is not None:
-            operations.append({
-                "strategy": {
-                    "facing": "face_raster",
-                    "pocket": "rectangular_pocket",
-                    "circular_pocket": "circular_pocket",
-                    "contour": "rectangular_contour",
-                    "slot": "linear_slot",
-                    "drilling": "drilling_pattern",
-                }[self.operation_strategy.currentData()],
-                "operation_type": self.operation_strategy.currentData(),
-                "name": self.toolpath_result.name,
-                "tool_id": self.tool_combo.currentData(),
-                "stepover_percent": self.stepover.value(),
-                "total_depth_mm": self.total_depth.value(),
-                "depth_per_pass_mm": self.depth_per_pass.value(),
-                "feed_rate_mm_min": self.feed_rate.value(),
-                "spindle_rpm": int(self.spindle_rpm.value()),
-                "safe_clearance_mm": self.safe_clearance.value(),
-                "center_x_mm": self.feature_center_x.value(),
-                "center_y_mm": self.feature_center_y.value(),
-                "width_mm": self.pocket_width.value(),
-                "height_mm": self.pocket_height.value(),
-                "circular_pocket_diameter_mm": self.circular_pocket_diameter.value(),
-                "contour_mode": self.contour_mode.currentData(),
-                "contour_corner_radius_mm": self.contour_corner_radius.value(),
-                "slot_start_x_mm": self.slot_start_x.value(),
-                "slot_start_y_mm": self.slot_start_y.value(),
-                "slot_end_x_mm": self.slot_end_x.value(),
-                "slot_end_y_mm": self.slot_end_y.value(),
-                "drill_columns": int(self.drill_columns.value()),
-                "drill_rows": int(self.drill_rows.value()),
-                "drill_spacing_x_mm": self.drill_spacing_x.value(),
-                "drill_spacing_y_mm": self.drill_spacing_y.value(),
-            })
-
         return {
             "part": {
                 "path": self.part_path or "",
@@ -1233,7 +1281,7 @@ class MainWindow(QMainWindow):
                 "tool_number": int(self.nc_tool_number.value()),
                 "length_offset_number": int(self.nc_length_offset.value()),
             },
-            "operations": operations,
+            "operations": list(self.operation_records),
             "postprocessor": (
                 {
                     "path": self.postprocessor_info.path,
@@ -1349,45 +1397,19 @@ class MainWindow(QMainWindow):
             if self.mesh is not None and stock.get("calculated", False):
                 self.calculate_stock()
 
-            operations = data.get("operations", [])
-            if operations and operations[0].get("strategy") in (
-                "face_raster", "rectangular_pocket", "circular_pocket", "rectangular_contour", "linear_slot", "drilling_pattern"
-            ):
-                operation = operations[0]
-                operation_type = operation.get("operation_type", "facing")
-                strategy_index = self.operation_strategy.findData(operation_type)
-                if strategy_index >= 0:
-                    self.operation_strategy.setCurrentIndex(strategy_index)
-                self.feature_center_x.setValue(float(operation.get("center_x_mm", 0)))
-                self.feature_center_y.setValue(float(operation.get("center_y_mm", 0)))
-                self.pocket_width.setValue(float(operation.get("width_mm", 30)))
-                self.pocket_height.setValue(float(operation.get("height_mm", 20)))
-                self.circular_pocket_diameter.setValue(
-                    float(operation.get("circular_pocket_diameter_mm", 20))
+            self.operation_records = normalize_operation_records(
+                data.get("operations", [])
+            )
+            for index, operation in enumerate(self.operation_records, start=1):
+                self.operations_list.addItem(
+                    f"{index + 2:02d} — {operation['name']}"
                 )
-                contour_mode_index = self.contour_mode.findData(operation.get("contour_mode", "external"))
-                if contour_mode_index >= 0:
-                    self.contour_mode.setCurrentIndex(contour_mode_index)
-                self.contour_corner_radius.setValue(float(operation.get("contour_corner_radius_mm", 3)))
-                self.slot_start_x.setValue(float(operation.get("slot_start_x_mm", -5)))
-                self.slot_start_y.setValue(float(operation.get("slot_start_y_mm", 0)))
-                self.slot_end_x.setValue(float(operation.get("slot_end_x_mm", 5)))
-                self.slot_end_y.setValue(float(operation.get("slot_end_y_mm", 0)))
-                self.drill_columns.setValue(int(operation.get("drill_columns", 2)))
-                self.drill_rows.setValue(int(operation.get("drill_rows", 2)))
-                self.drill_spacing_x.setValue(float(operation.get("drill_spacing_x_mm", 20)))
-                self.drill_spacing_y.setValue(float(operation.get("drill_spacing_y_mm", 20)))
-                self.stepover.setValue(float(operation.get("stepover_percent", 40.0)))
-                self.total_depth.setValue(float(operation.get("total_depth_mm", 0.5)))
-                self.depth_per_pass.setValue(float(operation.get("depth_per_pass_mm", 0.5)))
-                self.safe_clearance.setValue(float(operation.get("safe_clearance_mm", 5.0)))
-                self.spindle_rpm.setValue(int(operation.get("spindle_rpm", 1000)))
-                self.feed_rate.setValue(float(operation.get("feed_rate_mm_min", 500.0)))
-                op_tool_index = self.tool_combo.findData(operation.get("tool_id", "em10"))
-                if op_tool_index >= 0:
-                    self.tool_combo.setCurrentIndex(op_tool_index)
+            self.operation_count = len(self.operation_records)
+
+            if self.operation_records:
+                self.apply_operation_parameters(self.operation_records[-1])
                 if self.stock_result is not None:
-                    self.calculate_toolpath()
+                    self.calculate_toolpath(record_operation=False)
 
             self.refresh_project_tree()
             self.file_label.setText(f"CAM-проект открыт: {Path(filename).name}")

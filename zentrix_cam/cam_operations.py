@@ -1,0 +1,87 @@
+"""Serializable CAM operation records for multi-operation projects."""
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any
+
+
+STRATEGY_IDS = {
+    "facing": "face_raster",
+    "pocket": "rectangular_pocket",
+    "circular_pocket": "circular_pocket",
+    "contour": "rectangular_contour",
+    "slot": "linear_slot",
+    "drilling": "drilling_pattern",
+}
+STRATEGY_TYPES = {value: key for key, value in STRATEGY_IDS.items()}
+
+
+def make_operation_record(
+    operation_type: str,
+    parameters: dict[str, Any],
+    tool_id: str,
+    name: str | None = None,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    """Create a JSON-safe, independently restorable operation snapshot."""
+    if operation_type not in STRATEGY_IDS:
+        raise ValueError(f"Неподдерживаемый тип CAM-операции: {operation_type!r}")
+    if not isinstance(parameters, dict):
+        raise ValueError("Параметры операции должны быть объектом.")
+    if not isinstance(tool_id, str) or not tool_id.strip():
+        raise ValueError("Для CAM-операции необходимо указать инструмент.")
+    try:
+        safe_parameters = json.loads(
+            json.dumps(parameters, ensure_ascii=False, allow_nan=False)
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Параметры операции не могут быть сохранены: {exc}") from exc
+    return {
+        "id": operation_id or uuid.uuid4().hex,
+        "name": name or operation_type,
+        "operation_type": operation_type,
+        "strategy": STRATEGY_IDS[operation_type],
+        "tool_id": tool_id,
+        "parameters": safe_parameters,
+    }
+
+
+def normalize_operation_records(operations: Any) -> list[dict[str, Any]]:
+    """Validate current records and migrate legacy flat schema-v1 operations."""
+    if not isinstance(operations, list):
+        raise ValueError("Раздел operations должен быть списком.")
+    normalized = []
+    seen_ids = set()
+    for index, item in enumerate(operations, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"Операция №{index} должна быть объектом.")
+        operation_type = item.get("operation_type")
+        if operation_type not in STRATEGY_IDS:
+            operation_type = STRATEGY_TYPES.get(item.get("strategy"))
+        if operation_type not in STRATEGY_IDS:
+            raise ValueError(f"Неизвестная стратегия в операции №{index}.")
+        if isinstance(item.get("parameters"), dict):
+            parameters = item["parameters"]
+        else:
+            metadata = {
+                "id", "name", "operation_type", "strategy", "tool_id",
+                "parameters",
+            }
+            parameters = {key: value for key, value in item.items() if key not in metadata}
+        operation_id = item.get("id") or f"legacy-{index:04d}"
+        if not isinstance(operation_id, str) or not operation_id:
+            raise ValueError(f"Некорректный ID операции №{index}.")
+        if operation_id in seen_ids:
+            raise ValueError(f"Повторяется ID операции: {operation_id}.")
+        seen_ids.add(operation_id)
+        normalized.append(
+            make_operation_record(
+                operation_type=operation_type,
+                parameters=parameters,
+                tool_id=item.get("tool_id", "em10"),
+                name=item.get("name") or f"{index:02d} — {operation_type}",
+                operation_id=operation_id,
+            )
+        )
+    return normalized

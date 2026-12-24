@@ -190,3 +190,51 @@ def test_post_library_scans_nested_cps_files_and_skips_invalid(tmp_path):
 
     posts = scan_cps_directory(tmp_path)
     assert [post.name for post in posts] == ["FANUC"]
+
+
+def test_operation_records_round_trip_multiple_independent_operations():
+    from zentrix_cam.cam_operations import make_operation_record, normalize_operation_records
+
+    first = make_operation_record(
+        "facing", {"total_depth_mm": 1.5, "feed_rate_mm_min": 400}, "em10", "Торцевание"
+    )
+    second = make_operation_record(
+        "pocket", {"width_mm": 22.0, "height_mm": 14.0, "total_depth_mm": 3.0},
+        "em6", "Карман",
+    )
+    restored = normalize_operation_records([first, second])
+    assert len(restored) == 2
+    assert restored[0]["parameters"]["total_depth_mm"] == pytest.approx(1.5)
+    assert restored[1]["parameters"]["width_mm"] == pytest.approx(22.0)
+    assert restored[0]["tool_id"] == "em10"
+    assert restored[1]["tool_id"] == "em6"
+    assert restored[0]["id"] != restored[1]["id"]
+
+
+def test_operation_records_migrate_legacy_flat_project_operations():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    restored = normalize_operation_records([
+        {
+            "strategy": "rectangular_pocket",
+            "operation_type": "pocket",
+            "name": "Старый карман",
+            "tool_id": "em10",
+            "width_mm": 18.0,
+            "total_depth_mm": 2.0,
+        }
+    ])
+    assert restored[0]["operation_type"] == "pocket"
+    assert restored[0]["strategy"] == "rectangular_pocket"
+    assert restored[0]["parameters"]["width_mm"] == pytest.approx(18.0)
+    assert restored[0]["id"] == "legacy-0001"
+
+
+def test_operation_records_reject_duplicate_ids_and_non_json_values():
+    from zentrix_cam.cam_operations import make_operation_record, normalize_operation_records
+
+    record = make_operation_record("facing", {"total_depth_mm": 1.0}, "em10")
+    with pytest.raises(ValueError, match="Повторяется ID"):
+        normalize_operation_records([record, record])
+    with pytest.raises(ValueError, match="не могут быть сохранены"):
+        make_operation_record("facing", {"bad": float("nan")}, "em10")
