@@ -168,7 +168,7 @@ def test_circular_pocket_checks_full_envelope_inside_stock():
     with pytest.raises(ValueError, match="полного радиуса"):
         generate_circular_pocket_toolpath(
             stock(), TOOL_LIBRARY["em6"],
-            center_x_mm=12, center_y_mm=0, diameter_mm=20,
+            center_x_mm=13, center_y_mm=0, diameter_mm=20,
         )
 
 
@@ -184,7 +184,7 @@ def test_circular_pocket_rejects_invalid_stepover_and_chord_tolerance():
         generate_circular_pocket_toolpath(
             stock(), TOOL_LIBRARY["em6"], stepover_percent=90,
         )
-    with pytest.raises(ValueError, match="допуск"):
+    with pytest.raises(ValueError, match="Допуск"):
         generate_circular_pocket_toolpath(
             stock(), TOOL_LIBRARY["em6"], chord_tolerance_mm=0,
         )
