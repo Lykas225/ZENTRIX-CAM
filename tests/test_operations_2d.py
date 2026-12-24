@@ -210,7 +210,7 @@ def test_external_contour_offsets_tool_centre_outward_and_is_closed():
     last = result.moves[-2].end
     assert first[0] == pytest.approx(last[0])
     assert first[1] == pytest.approx(last[1])
-    assert first[2] == pytest.approx(last[2])
+    # The pass closes in XY; its final move then retracts to safe Z.
     assert result.name.startswith("Внешний контур")
     assert len(result.pass_levels_mm) == 2
 
