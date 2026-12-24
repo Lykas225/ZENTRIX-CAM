@@ -185,6 +185,7 @@ def generate_fanuc_sequence_program(
     prepared = []
     used_tool_numbers = set()
     used_offsets = set()
+    assigned_tools = set()
     safe_z_values = []
     for index, operation in enumerate(operations, start=1):
         operation_id = operation.get("id")
@@ -204,10 +205,12 @@ def generate_fanuc_sequence_program(
             raise ValueError(f"Операция №{index}: неверные параметры оборотов или безопасного зазора.") from None
         if not 1 <= tool_number <= 999 or not 1 <= length_offset <= 999:
             raise ValueError(f"Инструмент {tool_id!r}: T и H должны быть в диапазоне 1–999.")
-        if tool_number in used_tool_numbers or length_offset in used_offsets:
-            raise ValueError("Номера T и H должны быть уникальными для разных инструментов.")
-        used_tool_numbers.add(tool_number)
-        used_offsets.add(length_offset)
+        if tool_id not in assigned_tools:
+            if tool_number in used_tool_numbers or length_offset in used_offsets:
+                raise ValueError("Номера T и H должны быть уникальными для разных инструментов.")
+            used_tool_numbers.add(tool_number)
+            used_offsets.add(length_offset)
+            assigned_tools.add(tool_id)
 
         path = toolpaths[operation_id]
         tool = tools[tool_id]
