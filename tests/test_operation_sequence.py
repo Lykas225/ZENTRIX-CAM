@@ -3,7 +3,10 @@ import pytest
 from zentrix_cam.cam_library import MACHINE_LIBRARY, TOOL_LIBRARY
 from zentrix_cam.cam_operations import make_operation_record
 from zentrix_cam.cam_setup import create_stock
-from zentrix_cam.operations_2d import generate_rectangular_contour_toolpath
+from zentrix_cam.operations_2d import (
+    generate_rectangular_contour_toolpath,
+    generate_rectangular_pocket_toolpath,
+)
 from zentrix_cam.toolpath_engine import generate_facing_toolpath
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
 
@@ -34,15 +37,27 @@ def test_combines_operations_in_project_order_with_safe_rapid_bridge():
         "facing", {"spindle_rpm": 1500, "safe_clearance_mm": 5.0}, "em10", "Чистовой проход"
     )
     p1 = make_facing(stock)
-    p2 = make_facing(stock)
+    p2 = generate_rectangular_pocket_toolpath(
+        stock, TOOL_LIBRARY["em10"], center_x_mm=0.0, center_y_mm=0.0,
+        width_mm=24.0, height_mm=18.0, total_depth_mm=1.0,
+        depth_per_pass_mm=0.5, feed_rate_mm_min=400.0,
+        safe_clearance_mm=5.0,
+    )
     combined = combine_operation_toolpaths(
         [first, second], {first["id"]: p1, second["id"]: p2},
         TOOL_LIBRARY, stock, MACHINE_LIBRARY["mill"],
     )
     assert combined.name == "Общая последовательность (2 операций)"
-    assert len(combined.moves) >= len(p1.moves) + len(p2.moves)
-    assert combined.moves[0] == p1.moves[0]
-    assert combined.moves[-1] == p2.moves[-1]
+    assert len(combined.moves) > len(p1.moves) + len(p2.moves)
+    assert combined.moves[:len(p1.moves)] == p1.moves
+    assert combined.moves[-len(p2.moves):] == p2.moves
+    assert combined.moves[len(p1.moves)].motion == "rapid"
+    assert combined.moves[len(p1.moves)].start[2] == pytest.approx(stock.bounds[5] + 5.0)
+    assert combined.moves[len(p1.moves)].end[2] == pytest.approx(stock.bounds[5] + 5.0)
+    assert all(
+        left.end == pytest.approx(right.start)
+        for left, right in zip(combined.moves, combined.moves[1:])
+    )
     assert combined.estimated_time_seconds >= p1.estimated_time_seconds + p2.estimated_time_seconds
 
 

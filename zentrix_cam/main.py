@@ -567,6 +567,9 @@ class MainWindow(QMainWindow):
         self.load_operation_button.setEnabled(False)
         self.update_operation_button.setEnabled(False)
         self.delete_operation_button.setEnabled(False)
+        self.load_operation_button.setEnabled(False)
+        self.update_operation_button.setEnabled(False)
+        self.delete_operation_button.setEnabled(False)
         operation_actions.addWidget(self.load_operation_button)
         operation_actions.addWidget(self.update_operation_button)
         operation_actions.addWidget(self.delete_operation_button)
@@ -1454,6 +1457,8 @@ class MainWindow(QMainWindow):
             self.stock_simulation_result = None
             self.operations_list.clear()
             self.operation_count = 0
+            self.operation_records = []
+            self.operation_toolpaths = {}
             self.selected_operation_id = None
             self.stock_summary.setText("Загрузка сохранённого CAM-проекта...")
             self.plotter.clear()
