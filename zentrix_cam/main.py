@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -110,7 +111,12 @@ class MainWindow(QMainWindow):
         self.plotter.set_background("#172333")
         viewport_layout.addWidget(self.plotter.interactor)
         work_area.addWidget(self.viewport_frame, 1)
-        work_area.addWidget(self.build_setup_panel(), 0)
+        setup_scroll = QScrollArea()
+        setup_scroll.setWidgetResizable(True)
+        setup_scroll.setMinimumWidth(350)
+        setup_scroll.setMaximumWidth(410)
+        setup_scroll.setWidget(self.build_setup_panel())
+        work_area.addWidget(setup_scroll, 0)
         root.addLayout(work_area, 1)
 
         self.file_label = QLabel(
@@ -121,9 +127,10 @@ class MainWindow(QMainWindow):
         root.addWidget(self.file_label)
 
         note = QLabel(
-            "CAM-подготовка и растровое торцевание: траектория пока показывается "
-            "только в 3D. Генерация FANUC G-code, симуляция снятия материала и "
-            "проверка столкновений ещё не включены."
+            "Траектория торцевания показывается в 3D. Доступен ограниченный "
+            "предварительный экспорт общего FANUC G-code для 3 осей. "
+            "Пост конкретного станка, симуляция снятия материала и проверка "
+            "столкновений ещё не реализованы."
         )
         note.setObjectName("note")
         note.setWordWrap(True)
@@ -421,14 +428,24 @@ class MainWindow(QMainWindow):
             if profile.output_extension
             else "не указано"
         )
+        export_status = (
+            "ZENTRIX: доступен ограниченный общий 3-осевой FANUC NC preview "
+            "для торцевания. Autodesk CPS не выполняется; совместимость "
+            "с конкретным станком не подтверждена."
+            if profile.profile_id == "fanuc_milling"
+            else
+            "ZENTRIX: профиль пока используется только как каталог метаданных. "
+            "NC preview доступен только для общего FANUC Milling. "
+            "Autodesk CPS не выполняется."
+        )
         self.post_profile_details.setText(
             f"Управление: {profile.controller} | Назначение: {profile.purpose}\n"
             f"Кинематический класс: {profile.axis_capability}\n"
             f"Версия карточки Autodesk: {post_version} | "
             f"Мин. версия движка: {engine_version} | Выход: {extension}\n"
             f"{profile.compatibility_note}\n"
-            "Статус ZENTRIX: только каталог метаданных. CPS не выполняется, "
-            "NC не генерируется и профиль не допущен к производству.\n"
+            f"{export_status}\n"
+            "Профиль не допущен к производственному использованию.\n"
             f"Источник: {profile.source_url}"
         )
 
