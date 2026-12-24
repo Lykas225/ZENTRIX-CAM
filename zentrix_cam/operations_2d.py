@@ -61,6 +61,7 @@ def _finish(
     stepover: float,
     feed: float,
     rapid: float,
+    warnings: tuple[str, ...] | None = None,
 ) -> ToolpathResult:
     feed_seconds = sum(
         math.dist(m.start, m.end) / m.feed_rate_mm_min * 60.0
@@ -77,10 +78,10 @@ def _finish(
         lane_count=lane_count,
         stepover_mm=stepover,
         estimated_time_seconds=feed_seconds + rapid_seconds,
-        warnings=(
-            "Геометрия операции задана прямоугольными размерами, а не распознана из CAD-модели.",
+        warnings=warnings or (
+            "Геометрия операции задана размерами, а не распознана из CAD-модели.",
             "Не проверяются пересечения с деталью, зажимами, державкой и кинематикой станка.",
-            "Вертикальное врезание допустимо только при подтверждённой осевой режущей способности инструмента.",
+            "Вертикальное врезание допустимо только при подтверждённой режущей способности инструмента.",
             "Траектория является предварительным 2.5D preview и требует независимой симуляции.",
         ),
     )
@@ -203,3 +204,88 @@ def generate_linear_slot_toolpath(
     return _finish("Прямолинейный паз — 2.5D стратегия",
                    moves, levels, 1, tool.diameter_mm,
                    feed_rate_mm_min, rapid_rate_mm_min)
+
+
+
+def generate_drilling_pattern_toolpath(
+    stock: StockResult,
+    tool: ToolDefinition,
+    *,
+    start_x_mm: float = -10.0,
+    start_y_mm: float = -10.0,
+    columns: int = 2,
+    rows: int = 2,
+    spacing_x_mm: float = 20.0,
+    spacing_y_mm: float = 20.0,
+    total_depth_mm: float = 5.0,
+    feed_rate_mm_min: float = 120.0,
+    rapid_rate_mm_min: float = 6000.0,
+    safe_clearance_mm: float = 5.0,
+    minimum_skin_mm: float = 0.5,
+) -> ToolpathResult:
+    """Drill an explicit rectangular hole pattern; no CAD hole recognition."""
+    tool.validate()
+    if stock.kind != "block":
+        raise ValueError("Сверление первой версии поддерживает прямоугольную заготовку.")
+    if tool.kind != "drill":
+        raise ValueError("Для стратегии сверления выберите сверло.")
+    numeric = (start_x_mm, start_y_mm, spacing_x_mm, spacing_y_mm,
+               total_depth_mm, feed_rate_mm_min, rapid_rate_mm_min,
+               safe_clearance_mm, minimum_skin_mm)
+    if not all(math.isfinite(float(value)) for value in numeric):
+        raise ValueError("Параметры сверления должны быть конечными числами.")
+    if not isinstance(columns, int) or not isinstance(rows, int) or not (1 <= columns <= 50 and 1 <= rows <= 50):
+        raise ValueError("Количество отверстий по каждой оси должно быть от 1 до 50.")
+    if columns * rows > 500:
+        raise ValueError("В одной операции допускается не более 500 отверстий.")
+    if spacing_x_mm < 0 or spacing_y_mm < 0:
+        raise ValueError("Шаг между отверстиями не может быть отрицательным.")
+    if total_depth_mm <= 0 or feed_rate_mm_min <= 0 or rapid_rate_mm_min <= 0 or safe_clearance_mm <= 0:
+        raise ValueError("Глубина, подача и безопасные перемещения должны быть больше нуля.")
+    if minimum_skin_mm < 0:
+        raise ValueError("Защитный слой не может быть отрицательным.")
+    available = stock.allowance - minimum_skin_mm
+    if available <= 0 or total_depth_mm > available + 1e-9:
+        raise ValueError(f"Глубина ограничена припуском. Доступно не более {max(0.0, available):.3f} мм.")
+
+    xmin, xmax, ymin, ymax, _zmin, stock_top = stock.bounds
+    radius = tool.diameter_mm / 2.0
+    holes = [
+        (start_x_mm + col * spacing_x_mm, start_y_mm + row * spacing_y_mm)
+        for row in range(rows) for col in range(columns)
+    ]
+    for x, y in holes:
+        if not (xmin + radius <= x <= xmax - radius and ymin + radius <= y <= ymax - radius):
+            raise ValueError("Отверстие с учётом радиуса сверла выходит за границы заготовки.")
+
+    safe_z = stock_top + safe_clearance_mm
+    target_z = stock_top - total_depth_mm
+    current = (holes[0][0], holes[0][1], safe_z)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(v) for v in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    for x, y in holes:
+        add((x, y, safe_z), "rapid")
+        add((x, y, target_z), "cut", feed_rate_mm_min)
+        add((x, y, safe_z), "rapid")
+
+    return _finish(
+        "Сверление — прямоугольный массив отверстий",
+        moves,
+        (target_z,),
+        len(holes),
+        0.0,
+        feed_rate_mm_min,
+        rapid_rate_mm_min,
+        warnings=(
+            "Координаты отверстий заданы прямоугольным массивом вручную; распознавание отверстий CAD не выполняется.",
+            "Используется прямое сверление без цикла глубокого сверления и вывода стружки.",
+            "Не проверяются пересечения с деталью, зажимами, державкой и кинематикой станка.",
+            "Траектория является предварительным preview и требует независимой симуляции.",
+        ),
+    )

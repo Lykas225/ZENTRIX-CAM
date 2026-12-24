@@ -6,6 +6,7 @@ import pytest
 from zentrix_cam.cam_library import TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.operations_2d import (
+    generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
     generate_rectangular_pocket_toolpath,
 )
@@ -91,4 +92,39 @@ def test_slot_rejects_zero_length():
         generate_linear_slot_toolpath(
             stock(), TOOL_LIBRARY["em6"],
             start_x_mm=0, start_y_mm=0, end_x_mm=0, end_y_mm=0,
+        )
+
+
+
+def test_drilling_pattern_generates_one_feed_and_retract_per_hole():
+    result = generate_drilling_pattern_toolpath(
+        stock(), TOOL_LIBRARY["drill8"], start_x_mm=-5, start_y_mm=-5,
+        columns=3, rows=2, spacing_x_mm=10, spacing_y_mm=10,
+        total_depth_mm=1.0, feed_rate_mm_min=100,
+    )
+    assert result.lane_count == 6
+    assert len(result.pass_levels_mm) == 1
+    assert sum(1 for move in result.moves if move.motion == "cut") == 6
+    assert all(move.start[0] == pytest.approx(move.end[0]) and
+               move.start[1] == pytest.approx(move.end[1])
+               for move in result.moves if move.motion == "cut")
+    assert result.estimated_time_seconds > 0
+
+
+def test_drilling_pattern_rejects_non_drill_tool():
+    with pytest.raises(ValueError, match="сверло"):
+        generate_drilling_pattern_toolpath(stock(), TOOL_LIBRARY["em6"])
+
+
+def test_drilling_pattern_rejects_holes_outside_stock():
+    with pytest.raises(ValueError, match="выходит за границы"):
+        generate_drilling_pattern_toolpath(
+            stock(), TOOL_LIBRARY["drill8"], start_x_mm=100,
+        )
+
+
+def test_drilling_pattern_rejects_excessive_hole_count():
+    with pytest.raises(ValueError, match="не более 500"):
+        generate_drilling_pattern_toolpath(
+            stock(), TOOL_LIBRARY["drill8"], columns=30, rows=30,
         )
