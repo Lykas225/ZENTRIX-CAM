@@ -103,9 +103,10 @@ def generate_fanuc_milling_program(
         "(CHECK MACHINE MODEL, OPTIONS, TOOL, OFFSETS AND FIXTURES BEFORE USE)",
         "G21", "G17", "G90", "G40 G49 G80", "G94", config.work_offset,
         f"T{int(config.tool_number)} M6",
-        f"S{int(config.spindle_rpm)} M3",
-        "(M00: VERIFY G54, TOOL, H OFFSET AND SAFE START POSITION)",
+        "(VERIFY G54, TOOL, H OFFSET AND SAFE START POSITION)",
         "(POSITION TOOL AT A VERIFIED CLEAR START LOCATION BEFORE CONTINUING)",
+        "M00",
+        f"S{int(config.spindle_rpm)} M3",
     ]
     first_start = _finite_point(toolpath.moves[0].start, 'Начальная точка')
     first_x = first_start[0] - origin[0]

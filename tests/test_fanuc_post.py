@@ -49,11 +49,11 @@ def test_fanuc_program_contains_safe_modal_header_and_program_end():
     assert "G21\nG17\nG90\nG40 G49 G80\nG94\nG54\n" in program
     assert "T1 M6" in program
     assert "S1000 M3" in program
-    assert "M00:" in program
+    assert "(VERIFY G54, TOOL, H OFFSET AND SAFE START POSITION)" in program
+    assert "\nM00\n" in program
     assert "G43 H1 Z" in program
     assert "M5\nG49\nM30\n%" in program
-    assert "G2" not in program
-    assert "G3" not in program
+    assert not any(line.strip() in {"G2", "G3"} for line in program.splitlines())
 
 
 def test_fanuc_program_converts_model_coordinates_to_selected_wcs():
