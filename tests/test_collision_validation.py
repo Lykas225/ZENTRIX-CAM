@@ -43,7 +43,7 @@ def test_clearance_report_accepts_fixture_outside_swept_tool_and_holder():
 def test_detects_cutter_collision_with_fixture_during_xy_sweep():
     fixture = FixtureBox("clamp-a", "Зажим", (-1, 1, -2, 2, 0, 10))
     report = check_fixture_collisions(
-        make_path(), TOOL_LIBRARY["em6"], make_stock(), [fixture],
+        make_path(start=(-10, 0, 5), end=(10, 0, 5)), TOOL_LIBRARY["em6"], make_stock(), [fixture],
         holder_diameter_mm=30, holder_length_mm=40,
     )
     assert not report.is_clear
@@ -72,15 +72,15 @@ def test_holder_clearance_passes_when_fixture_is_below_holder_envelope():
 
 
 def test_clearance_parameter_expands_collision_envelope():
-    fixture = FixtureBox("clamp-a", "Зажим", (-1, 1, 4, 6, 0, 10))
+    fixture = FixtureBox("clamp-a", "Зажим", (-1, 1, 4, 6, 50, 60))
     path = make_path(start=(0, 0, 25), end=(0, 0, 25))
     clear = check_fixture_collisions(
         path, TOOL_LIBRARY["em6"], make_stock(), [fixture],
-        holder_diameter_mm=12, holder_length_mm=20,
+        holder_diameter_mm=4, holder_length_mm=20,
     )
     close = check_fixture_collisions(
         path, TOOL_LIBRARY["em6"], make_stock(), [fixture],
-        holder_diameter_mm=12, holder_length_mm=20, clearance_mm=3,
+        holder_diameter_mm=4, holder_length_mm=20, clearance_mm=3,
     )
     assert clear.is_clear
     assert not close.is_clear
