@@ -374,12 +374,26 @@ class MainWindow(QMainWindow):
             )
             return
 
+        post_version = (
+            str(profile.post_version)
+            if profile.post_version is not None
+            else "не указана"
+        )
+        engine_version = (
+            str(profile.minimum_engine_version)
+            if profile.minimum_engine_version is not None
+            else "не указана"
+        )
+        extension = (
+            f".{profile.output_extension}"
+            if profile.output_extension
+            else "не указано"
+        )
         self.post_profile_details.setText(
             f"Управление: {profile.controller} | Назначение: {profile.purpose}\n"
             f"Кинематический класс: {profile.axis_capability}\n"
-            f"Версия карточки Autodesk: {profile.post_version} | "
-            f"Мин. версия движка: {profile.minimum_engine_version} | "
-            f"Выход: .{profile.output_extension}\n"
+            f"Версия карточки Autodesk: {post_version} | "
+            f"Мин. версия движка: {engine_version} | Выход: {extension}\n"
             f"{profile.compatibility_note}\n"
             "Статус ZENTRIX: только каталог метаданных. CPS не выполняется, "
             "NC не генерируется и профиль не допущен к производству.\n"

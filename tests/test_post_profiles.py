@@ -1,22 +1,38 @@
 from zentrix_cam.post_profiles import (
+    AUTODESK_POST_REFERENCE_URL,
     POST_PROCESSOR_PROFILES,
     find_post_profile,
     profiles_for_machine,
 )
 
 
-def test_initial_post_catalog_contains_the_two_doosan_profiles():
-    assert [profile.profile_id for profile in POST_PROCESSOR_PROFILES] == [
+def test_catalog_contains_initial_doosan_profiles_and_other_families():
+    ids = {profile.profile_id for profile in POST_PROCESSOR_PROFILES}
+    assert {
         "doosan_vmc_fanuc",
         "doosan_mill_turn_fanuc",
-    ]
+        "fanuc_milling",
+        "fanuc_turning",
+        "doosan_turning",
+        "siemens_840d_milling",
+        "okuma_lb3000_mill_turn",
+        "mazak_turning",
+    } <= ids
+
+
+def test_catalog_profile_ids_are_unique_and_have_valid_machine_types():
+    ids = [profile.profile_id for profile in POST_PROCESSOR_PROFILES]
+    assert len(ids) == len(set(ids))
+    assert {profile.machine_type for profile in POST_PROCESSOR_PROFILES} == {
+        "mill", "lathe", "mill_turn"
+    }
 
 
 def test_doosan_vmc_profile_is_limited_to_milling_machines():
-    profiles = profiles_for_machine("mill")
-    assert len(profiles) == 1
-    profile = profiles[0]
-    assert profile.profile_id == "doosan_vmc_fanuc"
+    profile = find_post_profile("doosan_vmc_fanuc")
+    assert profile is not None
+    assert profile in profiles_for_machine("mill")
+    assert profile not in profiles_for_machine("lathe")
     assert profile.controller == "FANUC"
     assert profile.post_version == 44242
     assert profile.minimum_engine_version == 45917
@@ -24,19 +40,45 @@ def test_doosan_vmc_profile_is_limited_to_milling_machines():
 
 
 def test_doosan_mill_turn_profile_is_limited_to_mill_turn_machines():
-    profiles = profiles_for_machine("mill_turn")
-    assert len(profiles) == 1
-    profile = profiles[0]
-    assert profile.profile_id == "doosan_mill_turn_fanuc"
+    profile = find_post_profile("doosan_mill_turn_fanuc")
+    assert profile is not None
+    assert profile in profiles_for_machine("mill_turn")
+    assert profile not in profiles_for_machine("mill")
     assert profile.controller == "FANUC 0i / 31i"
     assert "Lynx" in profile.machine_family
     assert "Puma" in profile.machine_family
     assert set(profile.supported_operations) == {"turning", "milling", "mill_turn"}
 
 
-def test_incompatible_machine_categories_do_not_show_doosan_profiles():
-    assert profiles_for_machine("lathe") == ()
-    assert profiles_for_machine("unknown") == ()
+def test_turning_profiles_are_separate_from_milling_profiles():
+    ids = {profile.profile_id for profile in profiles_for_machine("lathe")}
+    assert "fanuc_turning" in ids
+    assert "mazak_turning" in ids
+    assert "okuma_turning" in ids
+    assert "doosan_turning" in ids
+    assert "doosan_vmc_fanuc" not in ids
+    assert "fanuc_milling" not in ids
+
+
+def test_mill_turn_profiles_include_distinct_machine_families():
+    ids = {profile.profile_id for profile in profiles_for_machine("mill_turn")}
+    assert {
+        "doosan_mill_turn_fanuc",
+        "siemens_mill_turn",
+        "okuma_lb3000_mill_turn",
+        "tsugami_mo8sy_mill_turn_fanuc",
+        "dmg_mori_nlx_mill_turn",
+    } <= ids
+
+
+def test_unverified_card_metadata_is_not_guessed():
+    profile = find_post_profile("doosan_turning")
+    assert profile is not None
+    assert profile.autodesk_post_id is None
+    assert profile.post_version is None
+    assert profile.minimum_engine_version is None
+    assert profile.output_extension is None
+    assert profile.source_url == AUTODESK_POST_REFERENCE_URL
 
 
 def test_catalog_profiles_are_not_misrepresented_as_production_posts():
@@ -44,7 +86,7 @@ def test_catalog_profiles_are_not_misrepresented_as_production_posts():
         assert profile.status == "metadata_only"
         assert profile.engine_execution_supported is False
         assert profile.production_ready is False
-        assert profile.output_extension == "nc"
+        assert profile.source_url.startswith("https://")
 
 
 def test_post_profile_lookup_is_explicit_and_does_not_guess():
