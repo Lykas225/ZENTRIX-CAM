@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from zentrix_cam.cam_library import MachinePreset, ToolDefinition
+from zentrix_cam.cam_setup import StockResult
 from zentrix_cam.toolpath_engine import ToolpathResult
 
 
@@ -157,3 +158,143 @@ def write_fanuc_program(filename: str | Path, program: str) -> Path:
         if temporary.exists():
             temporary.unlink()
     return target
+
+def generate_fanuc_sequence_program(
+    operations: list[dict],
+    toolpaths: dict[str, ToolpathResult],
+    tools: dict[str, ToolDefinition],
+    machine: MachinePreset,
+    stock: StockResult,
+    wcs_origin: tuple[float, float, float],
+    tool_offsets: dict[str, tuple[int, int]],
+    *,
+    program_number: int = 1000,
+    work_offset: str = "G54",
+) -> str:
+    """Generate a guarded FANUC preview for an ordered multi-tool operation list."""
+    from zentrix_cam.toolpath_validation import validate_toolpath_result
+
+    if not operations:
+        raise ValueError("В CAM-проекте нет операций для NC-последовательности.")
+    if not 1 <= int(program_number) <= 9999:
+        raise ValueError("Номер программы должен быть в диапазоне O0001–O9999.")
+    if work_offset != "G54":
+        raise ValueError("В первой версии разрешена только рабочая система G54.")
+
+    origin = _finite_point(wcs_origin, "WCS")
+    prepared = []
+    used_tool_numbers = set()
+    used_offsets = set()
+    safe_z_values = []
+    for index, operation in enumerate(operations, start=1):
+        operation_id = operation.get("id")
+        tool_id = operation.get("tool_id")
+        if operation_id not in toolpaths:
+            raise ValueError(f"Операция №{index}: траектория не рассчитана.")
+        if tool_id not in tools:
+            raise ValueError(f"Операция №{index}: инструмент {tool_id!r} не найден.")
+        if tool_id not in tool_offsets:
+            raise ValueError(f"Для инструмента {tool_id!r} не назначены номера T и H.")
+        try:
+            tool_number, length_offset = (int(value) for value in tool_offsets[tool_id])
+            parameters = operation["parameters"]
+            rpm = int(parameters["spindle_rpm"])
+            clearance = float(parameters["safe_clearance_mm"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"Операция №{index}: неверные параметры оборотов или безопасного зазора.") from None
+        if not 1 <= tool_number <= 999 or not 1 <= length_offset <= 999:
+            raise ValueError(f"Инструмент {tool_id!r}: T и H должны быть в диапазоне 1–999.")
+        if tool_number in used_tool_numbers or length_offset in used_offsets:
+            raise ValueError("Номера T и H должны быть уникальными для разных инструментов.")
+        used_tool_numbers.add(tool_number)
+        used_offsets.add(length_offset)
+
+        path = toolpaths[operation_id]
+        tool = tools[tool_id]
+        validate_toolpath_result(
+            path, stock, tool, machine,
+            safe_clearance_mm=clearance, spindle_rpm=rpm,
+        )
+        expected_safe_z = float(stock.bounds[5]) + clearance
+        if (
+            abs(float(path.moves[0].start[2]) - expected_safe_z) > 1e-6
+            or abs(float(path.moves[-1].end[2]) - expected_safe_z) > 1e-6
+        ):
+            raise ValueError(
+                f"Операция №{index}: траектория должна начинаться и заканчиваться "
+                "на своей безопасной высоте."
+            )
+        prepared.append((tool_id, tool_number, length_offset, rpm, path, expected_safe_z))
+        safe_z_values.append(expected_safe_z)
+
+    global_safe_z = max(safe_z_values)
+    lines = [
+        "%",
+        f"O{int(program_number):04d}",
+        "(ZENTRIX CAM - FANUC MULTI-TOOL 3 AXIS PREVIEW)",
+        "(GENERIC FANUC DIALECT SUBSET - NOT MACHINE VERIFIED)",
+        "(VERIFY MACHINE, TOOL MAGAZINE, T/H OFFSETS, G54 AND FIXTURES)",
+        "G21", "G17", "G90", "G40 G49 G80", "G94", work_offset,
+    ]
+    current_tool = None
+    current_rpm = None
+    sequence = 10
+    last_position = None
+
+    for tool_id, tool_number, length_offset, rpm, path, operation_safe_z in prepared:
+        first_start = _finite_point(path.moves[0].start, "Начальная точка операции")
+        if last_position is not None:
+            lines.append(f"G0 Z{_fmt(global_safe_z - origin[2])}")
+        if current_tool != tool_id:
+            if current_tool is not None:
+                lines.extend(["M5", "G49"])
+            lines.append(f"T{tool_number} M6")
+            lines.append("(VERIFY TOOL AND LENGTH OFFSET BEFORE CONTINUING)")
+            lines.append("M00")
+            lines.append(f"G0 G43 H{length_offset} Z{_fmt(global_safe_z - origin[2])}")
+            current_tool = tool_id
+            current_rpm = None
+        elif current_rpm != rpm:
+            lines.append("M5")
+
+        if last_position is None or (
+            abs(last_position[0] - first_start[0]) > 1e-6
+            or abs(last_position[1] - first_start[1]) > 1e-6
+        ):
+            lines.append(
+                f"G0 X{_fmt(first_start[0] - origin[0])} "
+                f"Y{_fmt(first_start[1] - origin[1])}"
+            )
+        if abs(global_safe_z - operation_safe_z) > 1e-6 or last_position is None:
+            lines.append(f"G0 Z{_fmt(first_start[2] - origin[2])}")
+        if current_rpm != rpm:
+            lines.append(f"S{rpm} M3")
+            current_rpm = rpm
+
+        for move in path.moves:
+            start = _finite_point(move.start, "Начало движения")
+            end = _finite_point(move.end, "Конец движения")
+            if math.dist(start, end) <= 1e-9:
+                last_position = end
+                continue
+            words = [
+                f"{letter}{_fmt(end[axis] - origin[axis])}"
+                for axis, letter in enumerate(("X", "Y", "Z"))
+                if abs(end[axis] - start[axis]) > 1e-9
+            ]
+            if not words:
+                last_position = end
+                continue
+            if move.motion == "rapid":
+                lines.append("G0 " + " ".join(words))
+            else:
+                feed = float(move.feed_rate_mm_min)
+                lines.append(f"N{sequence} G1 {' '.join(words)} F{_fmt(feed)}")
+                sequence += 10
+            last_position = end
+
+        if last_position is None or abs(last_position[2] - operation_safe_z) > 1e-6:
+            raise ValueError("Операция не завершилась на безопасной высоте.")
+
+    lines.extend([f"G0 Z{_fmt(global_safe_z - origin[2])}", "M5", "G49", "M30", "%"])
+    return "\n".join(lines) + "\n"
