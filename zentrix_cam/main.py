@@ -33,6 +33,7 @@ from zentrix_cam.cam_project import load_cam_project, save_cam_project
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.cad_import import load_cad
 from zentrix_cam.post_library import inspect_cps_file
+from zentrix_cam.post_profiles import find_post_profile, profiles_for_machine
 from zentrix_cam.toolpath_engine import (
     generate_facing_toolpath,
     path_polydata,
@@ -224,13 +225,27 @@ class MainWindow(QMainWindow):
 
         post_group = QGroupBox("ПОСТПРОЦЕССОР")
         post_layout = QVBoxLayout(post_group)
+        post_layout.addWidget(QLabel("Профиль под выбранный тип станка:"))
+        self.post_profile_combo = QComboBox()
+        self.post_profile_combo.setToolTip(
+            "Каталог профилей Autodesk. Выбор профиля не означает, что "
+            "постпроцессор уже выполняется или что NC-программа проверена."
+        )
+        self.post_profile_combo.currentIndexChanged.connect(
+            self.update_post_profile_details
+        )
+        post_layout.addWidget(self.post_profile_combo)
+        self.post_profile_details = QLabel()
+        self.post_profile_details.setObjectName("muted")
+        self.post_profile_details.setWordWrap(True)
+        post_layout.addWidget(self.post_profile_details)
         self.postprocessor_label = QLabel(
-            "Пост не выбран. Можно добавить локальный файл Autodesk .cps."
+            "Локальный файл .cps не выбран. Метаданные можно прочитать безопасно."
         )
         self.postprocessor_label.setObjectName("muted")
         self.postprocessor_label.setWordWrap(True)
         post_layout.addWidget(self.postprocessor_label)
-        self.postprocessor_button = QPushButton("ВЫБРАТЬ ФАЙЛ .CPS")
+        self.postprocessor_button = QPushButton("ВЫБРАТЬ ЛОКАЛЬНЫЙ ФАЙЛ .CPS")
         self.postprocessor_button.clicked.connect(self.choose_postprocessor)
         post_layout.addWidget(self.postprocessor_button)
         layout.addWidget(post_group)
@@ -287,6 +302,9 @@ class MainWindow(QMainWindow):
         layout.addStretch(1)
 
         self.machine_type.currentIndexChanged.connect(self.update_cutting_estimate)
+        self.machine_type.currentIndexChanged.connect(
+            lambda _index: self.update_post_profiles()
+        )
         self.material.currentIndexChanged.connect(self.update_cutting_estimate)
         self.tool_combo.currentIndexChanged.connect(self.update_tool_description)
         self.tool_combo.currentIndexChanged.connect(self.update_cutting_estimate)
@@ -294,6 +312,7 @@ class MainWindow(QMainWindow):
         self.wcs_mode.currentIndexChanged.connect(self.update_wcs)
         self.update_tool_description()
         self.update_cutting_estimate()
+        self.update_post_profiles()
         return panel
 
     @staticmethod
@@ -314,6 +333,58 @@ class MainWindow(QMainWindow):
 
     def current_material(self):
         return MATERIAL_LIBRARY[self.material.currentData()]
+
+    def update_post_profiles(self, preferred_profile_id=None):
+        profiles = profiles_for_machine(self.machine_type.currentData())
+        previous_id = (
+            preferred_profile_id
+            if preferred_profile_id is not None
+            else self.post_profile_combo.currentData()
+        )
+
+        self.post_profile_combo.blockSignals(True)
+        self.post_profile_combo.clear()
+        if profiles:
+            for profile in profiles:
+                self.post_profile_combo.addItem(
+                    profile.display_name,
+                    profile.profile_id,
+                )
+            selected_index = self.post_profile_combo.findData(previous_id)
+            self.post_profile_combo.setCurrentIndex(
+                selected_index if selected_index >= 0 else 0
+            )
+            self.post_profile_combo.setEnabled(True)
+        else:
+            self.post_profile_combo.addItem(
+                "Профиль для этого типа станка пока не добавлен",
+                None,
+            )
+            self.post_profile_combo.setCurrentIndex(0)
+            self.post_profile_combo.setEnabled(False)
+        self.post_profile_combo.blockSignals(False)
+        self.update_post_profile_details()
+
+    def update_post_profile_details(self, *_args):
+        profile = find_post_profile(self.post_profile_combo.currentData())
+        if profile is None:
+            self.post_profile_details.setText(
+                "Для выбранного типа станка профиль пока отсутствует. "
+                "Не выбирайте пост от другого типа оборудования."
+            )
+            return
+
+        self.post_profile_details.setText(
+            f"Управление: {profile.controller} | Назначение: {profile.purpose}\\n"
+            f"Кинематический класс: {profile.axis_capability}\\n"
+            f"Версия карточки Autodesk: {profile.post_version} | "
+            f"Мин. версия движка: {profile.minimum_engine_version} | "
+            f"Выход: .{profile.output_extension}\\n"
+            f"{profile.compatibility_note}\\n"
+            "Статус ZENTRIX: только каталог метаданных. CPS не выполняется, "
+            "NC не генерируется и профиль не допущен к производству.\\n"
+            f"Источник: {profile.source_url}"
+        )
 
     def choose_postprocessor(self):
         filename, _ = QFileDialog.getOpenFileName(
@@ -621,6 +692,7 @@ class MainWindow(QMainWindow):
             "machine": {
                 "type": self.machine_type.currentData(),
                 "controller": "FANUC",
+                "post_profile_id": self.post_profile_combo.currentData(),
             },
             "stock": {
                 "kind": self.stock_type.currentData(),
@@ -706,6 +778,7 @@ class MainWindow(QMainWindow):
             machine_index = self.machine_type.findData(machine.get("type", "mill"))
             if machine_index >= 0:
                 self.machine_type.setCurrentIndex(machine_index)
+            self.update_post_profiles(machine.get("post_profile_id"))
             stock_index = self.stock_type.findData(stock.get("kind", "block"))
             if stock_index >= 0:
                 self.stock_type.setCurrentIndex(stock_index)
