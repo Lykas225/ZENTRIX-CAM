@@ -51,6 +51,7 @@ from zentrix_cam.toolpath_engine import (
     path_polydata,
 )
 from zentrix_cam.toolpath_validation import validate_toolpath_result
+from zentrix_cam.collision_validation import FixtureBox, check_fixture_collisions
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
 from zentrix_cam.operations_2d import (
@@ -83,6 +84,8 @@ class MainWindow(QMainWindow):
         self.operation_toolpaths = {}
         self.selected_operation_id = None
         self.postprocessor_info = None
+        self.fixture_boxes = []
+        self.collision_report = None
 
         central = QWidget(self)
         root = QVBoxLayout(central)
@@ -333,6 +336,8 @@ class MainWindow(QMainWindow):
         document.addChild(QTreeWidgetItem([f"Заготовка · {stock_state}"]))
         wcs_state = "G54 задан" if self.wcs_origin is not None else "не задан"
         document.addChild(QTreeWidgetItem([f"Рабочий ноль · {wcs_state}"]))
+        fixture_state = f"{len(self.fixture_boxes)} задано"
+        document.addChild(QTreeWidgetItem([f"Зажимы · {fixture_state}"]))
 
         machine = QTreeWidgetItem(["Станок и инструмент"])
         root.addChild(machine)
@@ -425,6 +430,46 @@ class MainWindow(QMainWindow):
         tool_form.addRow("Инструмент:", self.tool_combo)
         tool_form.addRow("Оснастка:", self.tool_description)
         layout.addWidget(tool_group)
+
+        fixture_group = QGroupBox("ЗАЖИМЫ И ПРОВЕРКА СТОЛКНОВЕНИЙ")
+        fixture_layout = QVBoxLayout(fixture_group)
+        self.fixture_list = QListWidget()
+        self.fixture_list.setMinimumHeight(78)
+        fixture_layout.addWidget(self.fixture_list)
+        fixture_buttons = QHBoxLayout()
+        self.add_fixture_button = QPushButton("ДОБАВИТЬ")
+        self.add_fixture_button.clicked.connect(self.add_fixture_box)
+        self.remove_fixture_button = QPushButton("УДАЛИТЬ")
+        self.remove_fixture_button.clicked.connect(self.remove_fixture_box)
+        fixture_buttons.addWidget(self.add_fixture_button)
+        fixture_buttons.addWidget(self.remove_fixture_button)
+        fixture_layout.addLayout(fixture_buttons)
+        fixture_form = QFormLayout()
+        self.holder_diameter = self.make_spin(1.0, 500.0, 30.0, 1.0, 2, " мм")
+        self.holder_length = self.make_spin(1.0, 1000.0, 40.0, 1.0, 2, " мм")
+        self.collision_clearance = self.make_spin(0.0, 100.0, 1.0, 0.5, 2, " мм")
+        fixture_form.addRow("Диаметр державки:", self.holder_diameter)
+        fixture_form.addRow("Длина державки:", self.holder_length)
+        fixture_form.addRow("Дополнительный зазор:", self.collision_clearance)
+        fixture_layout.addLayout(fixture_form)
+        self.check_collisions_button = QPushButton("ПРОВЕРИТЬ СТОЛКНОВЕНИЯ")
+        self.check_collisions_button.setMinimumHeight(38)
+        self.check_collisions_button.clicked.connect(self.run_collision_check)
+        fixture_layout.addWidget(self.check_collisions_button)
+        self.collision_summary = QLabel(
+            "Проверка не выполнялась. Добавьте зажимы и рассчитайте траекторию."
+        )
+        self.collision_summary.setObjectName("muted")
+        self.collision_summary.setWordWrap(True)
+        fixture_layout.addWidget(self.collision_summary)
+        fixture_note = QLabel(
+            "Зажим задаётся габаритным параллелепипедом: "
+            "Xmin, Xmax, Ymin, Ymax, Zmin, Zmax (мм)."
+        )
+        fixture_note.setObjectName("muted")
+        fixture_note.setWordWrap(True)
+        fixture_layout.addWidget(fixture_note)
+        layout.addWidget(fixture_group)
 
         post_group = QGroupBox("ПОСТПРОЦЕССОР")
         post_layout = QVBoxLayout(post_group)
@@ -714,6 +759,100 @@ class MainWindow(QMainWindow):
 
     def current_tool(self):
         return TOOL_LIBRARY[self.tool_combo.currentData()]
+
+    def refresh_fixture_list(self):
+        self.fixture_list.clear()
+        for fixture in self.fixture_boxes:
+            bounds_text = ", ".join(f"{value:g}" for value in fixture.bounds)
+            self.fixture_list.addItem(f"{fixture.name} · {bounds_text} мм")
+        self.refresh_project_tree()
+
+    def add_fixture_box(self):
+        name, accepted = QInputDialog.getText(
+            self, "Новый зажим", "Название зажима:"
+        )
+        if not accepted:
+            return
+        name = name.strip()
+        if not name:
+            QMessageBox.warning(self, "Зажим", "Укажите название зажима.")
+            return
+        bounds_text, accepted = QInputDialog.getText(
+            self,
+            "Габариты зажима",
+            "Введите через запятую: Xmin, Xmax, Ymin, Ymax, Zmin, Zmax (мм)",
+            text="-20, -10, -20, 20, 0, 15",
+        )
+        if not accepted:
+            return
+        try:
+            values = tuple(float(part.strip()) for part in bounds_text.split(","))
+            if len(values) != 6:
+                raise ValueError("Нужно ввести ровно шесть чисел.")
+            fixture_id = f"fixture-{len(self.fixture_boxes) + 1:02d}"
+            while any(item.fixture_id == fixture_id for item in self.fixture_boxes):
+                fixture_id = f"fixture-{int(fixture_id.split('-')[-1]) + 1:02d}"
+            fixture = FixtureBox(fixture_id, name, values)
+            fixture.validate()
+            self.fixture_boxes.append(fixture)
+            self.collision_report = None
+            self.collision_summary.setText("Состав зажимов изменён. Запустите проверку заново.")
+            self.refresh_fixture_list()
+            self.refresh_scene(reset_camera=False)
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Некорректные габариты", str(exc))
+
+    def remove_fixture_box(self):
+        row = self.fixture_list.currentRow()
+        if row < 0:
+            return
+        del self.fixture_boxes[row]
+        self.collision_report = None
+        self.collision_summary.setText("Состав зажимов изменён. Запустите проверку заново.")
+        self.refresh_fixture_list()
+        self.refresh_scene(reset_camera=False)
+
+    def run_collision_check(self):
+        if self.stock_result is None or self.toolpath_result is None:
+            QMessageBox.information(
+                self, "Нет траектории",
+                "Сначала рассчитайте заготовку и активную траекторию."
+            )
+            return
+        try:
+            report = check_fixture_collisions(
+                self.toolpath_result,
+                self.current_tool(),
+                self.stock_result,
+                self.fixture_boxes,
+                holder_diameter_mm=self.holder_diameter.value(),
+                holder_length_mm=self.holder_length.value(),
+                clearance_mm=self.collision_clearance.value(),
+            )
+            self.collision_report = report
+            if report.issues:
+                issue_lines = [
+                    f"Движение {issue.move_index}: {issue.component} — {issue.fixture_name}"
+                    for issue in report.issues[:8]
+                ]
+                extra = (
+                    f"\\n… и ещё {len(report.issues) - 8}"
+                    if len(report.issues) > 8 else ""
+                )
+                self.collision_summary.setText(
+                    f"НАЙДЕНО ВОЗМОЖНЫХ СТОЛКНОВЕНИЙ: {len(report.issues)}\\n"
+                    + "\\n".join(issue_lines) + extra
+                )
+                self.collision_summary.setStyleSheet("color: #ff8c78; font-weight: 700;")
+            else:
+                self.collision_summary.setText(
+                    f"В заданной упрощённой модели столкновений не найдено. "
+                    f"Проверено движений: {report.checked_moves}."
+                )
+                self.collision_summary.setStyleSheet("color: #72d6a0; font-weight: 700;")
+            self.collision_summary.setToolTip("\\n".join(report.warnings))
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка проверки столкновений", str(exc))
 
     def current_material(self):
         return MATERIAL_LIBRARY[self.material.currentData()]
@@ -1293,6 +1432,16 @@ class MainWindow(QMainWindow):
                 smooth_shading=False,
             )
 
+        for fixture in self.fixture_boxes:
+            fixture_mesh = pv.Cube(bounds=fixture.bounds)
+            self.plotter.add_mesh(
+                fixture_mesh,
+                color="#e45f62",
+                opacity=0.42,
+                show_edges=True,
+                line_width=2,
+            )
+
         if self.toolpath_result is not None:
             rapid = path_polydata(self.toolpath_result, "rapid")
             cutting = path_polydata(self.toolpath_result, "cut")
@@ -1443,6 +1592,14 @@ class MainWindow(QMainWindow):
                 "length_offset_number": int(self.nc_length_offset.value()),
             },
             "operations": list(self.operation_records),
+            "fixtures": [
+                {
+                    "fixture_id": fixture.fixture_id,
+                    "name": fixture.name,
+                    "bounds": list(fixture.bounds),
+                }
+                for fixture in self.fixture_boxes
+            ],
             "postprocessor": (
                 {
                     "path": self.postprocessor_info.path,
@@ -1560,6 +1717,20 @@ class MainWindow(QMainWindow):
             self.allowance.setValue(float(stock.get("allowance_mm", 2.0)))
             if self.mesh is not None and stock.get("calculated", False):
                 self.calculate_stock()
+
+            self.fixture_boxes = []
+            for item in data.get("fixtures", []):
+                fixture = FixtureBox(
+                    str(item["fixture_id"]),
+                    str(item["name"]),
+                    tuple(float(value) for value in item["bounds"]),
+                )
+                fixture.validate()
+                self.fixture_boxes.append(fixture)
+            self.refresh_fixture_list()
+            self.collision_report = None
+            self.collision_summary.setText("Проверка не выполнялась для открытого проекта.")
+            self.collision_summary.setStyleSheet("")
 
             self.operation_records = normalize_operation_records(
                 data.get("operations", [])
