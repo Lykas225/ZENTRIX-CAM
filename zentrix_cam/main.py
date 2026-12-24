@@ -70,7 +70,7 @@ class MainWindow(QMainWindow):
         root.addWidget(self.file_label)
 
         note = QLabel(
-            "Текущий этап: просмотр CAD-моделей STEP, STP, IGES, IGS и STL. "
+            "Поддерживаются STEP, STP, IGES, IGS и STL. Импорт IPT выполняется через установленный Autodesk Inventor. "
             "Построение траекторий и генерация управляющей программы пока не реализованы."
         )
         note.setObjectName("note")
@@ -102,7 +102,7 @@ class MainWindow(QMainWindow):
             self,
             "Импорт CAD-модели",
             str(Path.home()),
-            "CAD-модели (*.step *.stp *.iges *.igs *.stl);;Все файлы (*.*)",
+            "CAD-модели (*.step *.stp *.iges *.igs *.stl *.ipt);;Все файлы (*.*)",
         )
         if not filename:
             return
