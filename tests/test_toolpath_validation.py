@@ -178,3 +178,45 @@ def test_validator_accepts_external_and_internal_rounded_rectangle_contours():
     ]
     for path in paths:
         validate(path, stock, tool)
+
+
+
+def test_validator_uses_circular_envelope_for_cylindrical_stock():
+    stock = make_stock()
+    cylinder_model = SimpleNamespace(n_points=8, bounds=(-20, 20, -15, 15, 0, 20))
+    from zentrix_cam.cam_setup import create_stock
+
+    cylinder = create_stock(cylinder_model, kind="cylinder", allowance=2.0)
+    tool = TOOL_LIBRARY["em6"]
+    cx, cy, _ = cylinder.center
+    top = cylinder.bounds[5]
+    valid_path = ToolpathResult(
+        name="cylinder-center",
+        moves=(
+            ToolpathMove((cx, cy, top + 5), (cx, cy, top - 0.5), "cut", 100),
+        ),
+        pass_levels_mm=(top - 0.5,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    validate(valid_path, cylinder, tool)
+
+    radius = cylinder.dimensions[0] / 2
+    corner_x = cylinder.bounds[1] - tool.diameter_mm / 2
+    corner_y = cylinder.bounds[3] - tool.diameter_mm / 2
+    corner_path = replace(
+        valid_path,
+        name="cylinder-corner",
+        moves=(
+            ToolpathMove(
+                (corner_x, corner_y, top + 5),
+                (corner_x, corner_y, top - 0.5),
+                "cut",
+                100,
+            ),
+        ),
+    )
+    with pytest.raises(ValueError, match="формы и радиуса инструмента"):
+        validate(corner_path, cylinder, tool)
