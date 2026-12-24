@@ -280,8 +280,9 @@ class MainWindow(QMainWindow):
         self.export_nc_button.clicked.connect(self.export_fanuc_nc)
         nc_form.addRow(self.export_nc_button)
         nc_note = QLabel(
-            "Только общий 3-осевой FANUC-поднабор для торцевания. "
-            "Не является проверенным постом конкретного станка."
+            "Общий 3-осевой FANUC preview для торцевания, карманов, пазов и сверления. "
+            "Сверление выводится линейными движениями без цикла G81; "
+            "пост не проверен для конкретного станка."
         )
         nc_note.setObjectName("muted")
         nc_note.setWordWrap(True)
@@ -378,6 +379,7 @@ class MainWindow(QMainWindow):
         self.material.currentIndexChanged.connect(self.update_cutting_estimate)
         self.tool_combo.currentIndexChanged.connect(self.update_tool_description)
         self.tool_combo.currentIndexChanged.connect(self.update_cutting_estimate)
+        self.operation_strategy.currentIndexChanged.connect(self.update_strategy_tool)
         self.material.currentIndexChanged.connect(self.update_tool_description)
         self.wcs_mode.currentIndexChanged.connect(self.update_wcs)
         self.update_tool_description()
@@ -517,6 +519,17 @@ class MainWindow(QMainWindow):
             "будут включены после реализации адаптера траектории и проверки движка."
         )
 
+    def update_strategy_tool(self, *_args):
+        if self.operation_strategy.currentData() == "drilling":
+            target_tool = "drill8"
+        elif self.current_tool().kind == "drill":
+            target_tool = "em10"
+        else:
+            return
+        index = self.tool_combo.findData(target_tool)
+        if index >= 0:
+            self.tool_combo.setCurrentIndex(index)
+
     def update_tool_description(self):
         tool = self.current_tool()
         self.tool_description.setText(
@@ -636,7 +649,7 @@ class MainWindow(QMainWindow):
             self.operations_list.addItem("01 — CAD-модель")
             self.operations_list.addItem("02 — Заготовка и G54")
             self.file_label.setText(
-                "Заготовка рассчитана. Можно создавать первую операцию торцевания."
+                "Заготовка рассчитана. Можно создавать операцию 2.5D."
             )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка заготовки", str(exc))
@@ -752,7 +765,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Нет рассчитанной траектории",
-                "Сначала рассчитайте заготовку и траекторию торцевания.",
+                "Сначала рассчитайте заготовку и выбранную операцию.",
             )
             return
 
