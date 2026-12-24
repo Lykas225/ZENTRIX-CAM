@@ -49,6 +49,7 @@ from zentrix_cam.toolpath_engine import (
     path_polydata,
 )
 from zentrix_cam.toolpath_validation import validate_toolpath_result
+from zentrix_cam.operation_sequence import combine_operation_toolpaths
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_removal
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
@@ -77,6 +78,7 @@ class MainWindow(QMainWindow):
         self.stock_simulation_result = None
         self.operation_count = 0
         self.operation_records = []
+        self.operation_toolpaths = {}
         self.selected_operation_id = None
         self.postprocessor_info = None
 
@@ -562,6 +564,9 @@ class MainWindow(QMainWindow):
         self.update_operation_button.clicked.connect(self.update_selected_operation)
         self.delete_operation_button = QPushButton("УДАЛИТЬ")
         self.delete_operation_button.clicked.connect(self.delete_selected_operation)
+        self.load_operation_button.setEnabled(False)
+        self.update_operation_button.setEnabled(False)
+        self.delete_operation_button.setEnabled(False)
         operation_actions.addWidget(self.load_operation_button)
         operation_actions.addWidget(self.update_operation_button)
         operation_actions.addWidget(self.delete_operation_button)
@@ -639,6 +644,7 @@ class MainWindow(QMainWindow):
                 operation_id=old_record["id"],
             )
             self.operation_records[index] = updated
+            self.operation_toolpaths.pop(updated["id"], None)
             self.toolpath_result = None
             self.stock_simulation_result = None
             self.refresh_scene(reset_camera=False)
@@ -665,6 +671,7 @@ class MainWindow(QMainWindow):
         if answer != QMessageBox.StandardButton.Yes:
             return
         del self.operation_records[index]
+        self.operation_toolpaths.pop(record["id"], None)
         self.operation_count = len(self.operation_records)
         self.selected_operation_id = None
         self.toolpath_result = None
@@ -895,6 +902,7 @@ class MainWindow(QMainWindow):
             self.operations_list.clear()
             self.operation_count = 0
             self.operation_records = []
+            self.operation_toolpaths = {}
             self.selected_operation_id = None
             self.operations_list.addItem("01 — CAD-модель импортирована")
             self.stock_summary.setText(
@@ -942,6 +950,7 @@ class MainWindow(QMainWindow):
             )
             self.toolpath_result = None
             self.stock_simulation_result = None
+            self.operation_toolpaths.clear()
             self.refresh_scene(reset_camera=True)
 
             dx, dy, dz = self.stock_result.dimensions
@@ -951,11 +960,7 @@ class MainWindow(QMainWindow):
                 f"X: {dx:.3f} мм\nY: {dy:.3f} мм\nZ: {dz:.3f} мм\n\n"
                 f"G54 / X0 Y0 Z0:\nX {x:.3f}\nY {y:.3f}\nZ {z:.3f}"
             )
-            self.operations_list.clear()
-            self.operation_records = []
-            self.selected_operation_id = None
-            self.operations_list.addItem("01 — CAD-модель")
-            self.operations_list.addItem("02 — Заготовка и G54")
+            self.refresh_operation_list()
             self.refresh_project_tree()
             self.file_label.setText(
                 "Заготовка рассчитана. Можно создавать операцию 2.5D."
@@ -1080,7 +1085,10 @@ class MainWindow(QMainWindow):
                 )
                 self.operation_records.append(record)
                 self.operation_count = len(self.operation_records)
+                self.operation_toolpaths[record["id"]] = result
                 self.refresh_operation_list(selected_id=record["id"])
+            elif self.selected_operation_id in {item["id"] for item in self.operation_records}:
+                self.operation_toolpaths[self.selected_operation_id] = result
             self.refresh_project_tree()
             cutting_length = sum(
                 math.dist(move.start, move.end)
@@ -1138,30 +1146,40 @@ class MainWindow(QMainWindow):
                 "Пост Doosan VMC и остальные профили пока доступны только в каталоге.",
             )
             return
-        if self.toolpath_result is None or self.stock_result is None:
+        if self.stock_result is None or not self.operation_records:
             QMessageBox.information(
                 self,
-                "Нет рассчитанной траектории",
-                "Сначала рассчитайте заготовку и выбранную операцию.",
+                "Нет операций",
+                "Сначала рассчитайте заготовку и создайте CAM-операции.",
             )
             return
 
         try:
+            combined_path = combine_operation_toolpaths(
+                self.operation_records,
+                self.operation_toolpaths,
+                TOOL_LIBRARY,
+                self.stock_result,
+                self.current_machine(),
+            )
+            first_operation = self.operation_records[0]
+            tool = TOOL_LIBRARY[first_operation["tool_id"]]
+            spindle_rpm = int(first_operation["parameters"]["spindle_rpm"])
             config = FanucPostConfig(
                 program_number=int(self.nc_program_number.value()),
                 tool_number=int(self.nc_tool_number.value()),
                 length_offset_number=int(self.nc_length_offset.value()),
                 work_offset="G54",
                 post_profile_id="fanuc_milling",
-                spindle_rpm=int(self.spindle_rpm.value()),
+                spindle_rpm=spindle_rpm,
             )
             origin = get_wcs_origin(
                 self.stock_result,
                 mode=self.wcs_mode.currentData(),
             )
             program = generate_fanuc_milling_program(
-                self.toolpath_result,
-                self.current_tool(),
+                combined_path,
+                tool,
                 self.current_machine(),
                 origin,
                 config,
@@ -1181,13 +1199,15 @@ class MainWindow(QMainWindow):
                 return
             output = write_fanuc_program(filename, program)
             self.file_label.setText(
-                f"Предварительная FANUC NC-программа сохранена: {output.name}"
+                f"Общая последовательность из {len(self.operation_records)} операций сохранена: {output.name}"
             )
             QMessageBox.warning(
                 self,
                 "NC-файл сформирован — только предварительный просмотр",
                 "Файл создан собственным генератором ZENTRIX. Он НЕ проверен "
                 "для конкретной модели станка и не разрешён для запуска.\n\n"
+                "В этой версии общая программа допускает только один инструмент "
+                "и одинаковые обороты шпинделя во всех операциях.\n\n"
                 "До применения необходимо проверить кинематику, G54, T/H, "
                 "безопасные позиции, M-коды и пределы станка в симуляторе "
                 "конкретного ЧПУ. В программе оставлена остановка M00 для проверки.",
@@ -1506,13 +1526,20 @@ class MainWindow(QMainWindow):
             self.operation_records = normalize_operation_records(
                 data.get("operations", [])
             )
+            self.operation_toolpaths = {}
             self.operation_count = len(self.operation_records)
             self.refresh_operation_list()
 
-            if self.operation_records:
-                self.apply_operation_parameters(self.operation_records[-1])
-                if self.stock_result is not None:
+            if self.operation_records and self.stock_result is not None:
+                for operation in self.operation_records:
+                    self.selected_operation_id = operation["id"]
+                    self.apply_operation_parameters(operation)
                     self.calculate_toolpath(record_operation=False)
+                self.apply_operation_parameters(self.operation_records[-1])
+                self.refresh_operation_list(selected_id=self.operation_records[-1]["id"])
+                self.toolpath_result = self.operation_toolpaths.get(
+                    self.operation_records[-1]["id"]
+                )
 
             self.refresh_project_tree()
             self.file_label.setText(f"CAM-проект открыт: {Path(filename).name}")
