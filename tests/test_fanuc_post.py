@@ -218,7 +218,7 @@ def test_rounded_rectangle_contours_generate_fanuc_nc_preview(
         if " G1 " in line
     ]
     assert len(cutting_blocks) >= 12
-    assert program.startswith("%\\nO1000\\n")
+    assert program.startswith("%\nO1000\n")
     assert "G54" in program
     assert "G41" not in program
     assert "G42" not in program

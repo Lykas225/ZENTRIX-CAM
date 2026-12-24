@@ -262,7 +262,6 @@ class MainWindow(QMainWindow):
             QScrollBar::handle:vertical {
                 background: #36516b; min-height: 28px; border-radius: 5px;
             }
-            QScrollBar::handle:vertical { }
             QScrollBar::handle:vertical:hover { background: #52789b; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
             QToolTip {
