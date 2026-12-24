@@ -335,6 +335,148 @@ def generate_circular_pocket_toolpath(
     )
 
 
+
+def generate_rectangular_contour_toolpath(
+    stock: StockResult,
+    tool: ToolDefinition,
+    *,
+    center_x_mm: float = 0.0,
+    center_y_mm: float = 0.0,
+    width_mm: float = 30.0,
+    height_mm: float = 20.0,
+    corner_radius_mm: float = 3.0,
+    contour_mode: str = "external",
+    total_depth_mm: float = 1.0,
+    depth_per_pass_mm: float = 0.5,
+    feed_rate_mm_min: float = 400.0,
+    rapid_rate_mm_min: float = 6000.0,
+    safe_clearance_mm: float = 5.0,
+    minimum_skin_mm: float = 0.5,
+    chord_tolerance_mm: float = 0.05,
+    max_segments_per_corner: int = 180,
+) -> ToolpathResult:
+    """Linearized rounded-rectangle contour with software cutter-radius offset."""
+    bounds = _validate_common(
+        stock, tool, total_depth_mm=total_depth_mm,
+        depth_per_pass_mm=depth_per_pass_mm, feed_rate_mm_min=feed_rate_mm_min,
+        rapid_rate_mm_min=rapid_rate_mm_min, safe_clearance_mm=safe_clearance_mm,
+        minimum_skin_mm=minimum_skin_mm,
+    )
+    values = (center_x_mm, center_y_mm, width_mm, height_mm,
+              corner_radius_mm, chord_tolerance_mm)
+    if not all(math.isfinite(float(value)) for value in values):
+        raise ValueError("Размеры и координаты контура должны быть конечными числами.")
+    if contour_mode not in ("external", "internal"):
+        raise ValueError("Режим контура должен быть external или internal.")
+    if width_mm <= 0 or height_mm <= 0:
+        raise ValueError("Ширина и высота контура должны быть больше нуля.")
+    if corner_radius_mm < 0 or corner_radius_mm > min(width_mm, height_mm) / 2:
+        raise ValueError("Радиус угла должен быть от нуля до половины меньшего размера.")
+    if chord_tolerance_mm <= 0:
+        raise ValueError("Допуск линеаризации контура должен быть больше нуля.")
+    if not isinstance(max_segments_per_corner, int) or max_segments_per_corner < 2:
+        raise ValueError("Лимит сегментов угла должен быть целым числом не меньше двух.")
+
+    tool_radius = tool.diameter_mm / 2.0
+    if contour_mode == "external":
+        path_width = width_mm + 2.0 * tool_radius
+        path_height = height_mm + 2.0 * tool_radius
+        path_radius = corner_radius_mm + tool_radius
+    else:
+        if width_mm <= 2.0 * tool_radius or height_mm <= 2.0 * tool_radius:
+            raise ValueError("Внутренний контур должен быть больше диаметра фрезы по обеим осям.")
+        if corner_radius_mm + 1e-9 < tool_radius:
+            raise ValueError("Для внутреннего контура радиус угла детали должен быть не меньше радиуса фрезы.")
+        path_width = width_mm - 2.0 * tool_radius
+        path_height = height_mm - 2.0 * tool_radius
+        path_radius = corner_radius_mm - tool_radius
+
+    half_w, half_h = path_width / 2.0, path_height / 2.0
+    x0, x1 = center_x_mm - half_w, center_x_mm + half_w
+    y0, y1 = center_y_mm - half_h, center_y_mm + half_h
+    xmin, xmax, ymin, ymax, _zmin, stock_top = bounds
+    if contour_mode == "external":
+        if (x0 - tool_radius < xmin - 1e-9 or x1 + tool_radius > xmax + 1e-9 or
+                y0 - tool_radius < ymin - 1e-9 or y1 + tool_radius > ymax + 1e-9):
+            raise ValueError("Внешний контур с полным радиусом фрезы выходит за границы заготовки.")
+    else:
+        if (x0 < center_x_mm - width_mm / 2 - 1e-9 or
+                x1 > center_x_mm + width_mm / 2 + 1e-9 or
+                y0 < center_y_mm - height_mm / 2 - 1e-9 or
+                y1 > center_y_mm + height_mm / 2 + 1e-9):
+            raise ValueError("Внутренний контур выходит за заданную границу детали.")
+
+    if path_radius > 0:
+        max_angle = 2.0 * math.acos(
+            max(-1.0, min(1.0, 1.0 - chord_tolerance_mm / path_radius))
+        )
+        if max_angle <= 0:
+            raise ValueError("Не удалось рассчитать шаг линеаризации угла.")
+        segments_per_corner = max(2, int(math.ceil((math.pi / 2.0) / max_angle)))
+    else:
+        segments_per_corner = 1
+    if segments_per_corner > max_segments_per_corner:
+        raise ValueError(
+            f"Для заданного радиуса и допуска требуется {segments_per_corner} сегментов на угол; "
+            f"лимит составляет {max_segments_per_corner}."
+        )
+
+    def rounded_rectangle_points():
+        if path_radius <= 1e-12:
+            return [(x1, y0), (x1, y1), (x0, y1), (x0, y0), (x1, y0)]
+        corners = (
+            (x1 - path_radius, y0 + path_radius, -math.pi / 2),
+            (x1 - path_radius, y1 - path_radius, 0.0),
+            (x0 + path_radius, y1 - path_radius, math.pi / 2),
+            (x0 + path_radius, y0 + path_radius, math.pi),
+        )
+        points = []
+        for cx, cy, start_angle in corners:
+            for segment in range(segments_per_corner + 1):
+                angle = start_angle + (math.pi / 2.0) * segment / segments_per_corner
+                point = (cx + path_radius * math.cos(angle),
+                         cy + path_radius * math.sin(angle))
+                if not points or math.dist(points[-1], point) > 1e-10:
+                    points.append(point)
+        if math.dist(points[-1], points[0]) > 1e-10:
+            points.append(points[0])
+        return points
+
+    contour_points = rounded_rectangle_points()
+    levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
+    safe_z = stock_top + safe_clearance_mm
+    current = (contour_points[0][0], contour_points[0][1], safe_z)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(value) for value in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    for z_level in levels:
+        add((contour_points[0][0], contour_points[0][1], safe_z), "rapid")
+        add((contour_points[0][0], contour_points[0][1], z_level),
+            "cut", feed_rate_mm_min * 0.25)
+        for x, y in contour_points[1:]:
+            add((x, y, z_level), "cut", feed_rate_mm_min)
+        add((current[0], current[1], safe_z), "rapid")
+
+    return _finish(
+        "Внешний контур — скруглённый прямоугольник" if contour_mode == "external"
+        else "Внутренний контур — скруглённый прямоугольник",
+        moves, levels, len(contour_points) - 1, 0.0,
+        feed_rate_mm_min, rapid_rate_mm_min,
+        warnings=(
+            "Контур задан вручную как скруглённый прямоугольник; автоматическое распознавание CAD-профиля отсутствует.",
+            "Радиус фрезы компенсирован программно смещением траектории; G41/G42 не используются.",
+            "Дуги аппроксимированы линейными G1-сегментами с заданным допуском хорды.",
+            "Заход вертикальный; не выполняются проверка безопасного подвода и поиск свободной зоны входа.",
+            "Не проверяются столкновения с зажимами, державкой, деталью и кинематикой станка. Это предварительный preview.",
+        ),
+    )
+
+
 def generate_drilling_pattern_toolpath(
     stock: StockResult,
     tool: ToolDefinition,

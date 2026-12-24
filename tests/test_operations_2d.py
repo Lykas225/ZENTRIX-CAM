@@ -11,6 +11,7 @@ from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
+    generate_rectangular_contour_toolpath,
     generate_rectangular_pocket_toolpath,
 )
 
@@ -195,4 +196,59 @@ def test_circular_pocket_rejects_excessive_linearization():
         generate_circular_pocket_toolpath(
             stock(), TOOL_LIBRARY["em6"], diameter_mm=30,
             chord_tolerance_mm=0.001, max_segments_per_circle=24,
+        )
+
+
+def test_external_contour_offsets_tool_centre_outward_and_is_closed():
+    result = generate_rectangular_contour_toolpath(
+        stock(), TOOL_LIBRARY["em6"], center_x_mm=0, center_y_mm=0,
+        width_mm=20, height_mm=12, corner_radius_mm=2,
+        contour_mode="external", total_depth_mm=1.0,
+        depth_per_pass_mm=0.5, chord_tolerance_mm=0.05,
+    )
+    first = result.moves[1].start
+    last = result.moves[-2].end
+    assert first[0] == pytest.approx(last[0])
+    assert first[1] == pytest.approx(last[1])
+    assert first[2] == pytest.approx(last[2])
+    assert result.name.startswith("Внешний контур")
+    assert len(result.pass_levels_mm) == 2
+
+
+def test_internal_contour_offsets_tool_centre_inward():
+    result = generate_rectangular_contour_toolpath(
+        stock(), TOOL_LIBRARY["em6"], center_x_mm=0, center_y_mm=0,
+        width_mm=20, height_mm=16, corner_radius_mm=4,
+        contour_mode="internal", total_depth_mm=0.5,
+    )
+    cut_points = [move.end for move in result.moves if move.motion == "cut"]
+    assert max(abs(p[0]) for p in cut_points) <= 7.0 + 1e-8
+    assert max(abs(p[1]) for p in cut_points) <= 5.0 + 1e-8
+    assert result.name.startswith("Внутренний контур")
+
+
+def test_internal_contour_rejects_corner_radius_smaller_than_tool_radius():
+    with pytest.raises(ValueError, match="радиуса фрезы"):
+        generate_rectangular_contour_toolpath(
+            stock(), TOOL_LIBRARY["em6"], width_mm=20, height_mm=16,
+            corner_radius_mm=2, contour_mode="internal",
+        )
+
+
+def test_external_contour_checks_full_tool_envelope():
+    with pytest.raises(ValueError, match="полным радиусом"):
+        generate_rectangular_contour_toolpath(
+            stock(), TOOL_LIBRARY["em6"], center_x_mm=12,
+            width_mm=20, height_mm=12, contour_mode="external",
+        )
+
+
+def test_contour_rejects_invalid_dimensions_and_mode():
+    with pytest.raises(ValueError, match="external или internal"):
+        generate_rectangular_contour_toolpath(
+            stock(), TOOL_LIBRARY["em6"], contour_mode="sideways",
+        )
+    with pytest.raises(ValueError, match="половины"):
+        generate_rectangular_contour_toolpath(
+            stock(), TOOL_LIBRARY["em6"], corner_radius_mm=20,
         )
