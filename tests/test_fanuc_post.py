@@ -11,6 +11,7 @@ from zentrix_cam.fanuc_post import (
     FanucPostConfig,
     generate_fanuc_milling_program,
     write_fanuc_program,
+    generate_fanuc_sequence_program,
 )
 
 
@@ -223,3 +224,77 @@ def test_rounded_rectangle_contours_generate_fanuc_nc_preview(
     assert "G41" not in program
     assert "G42" not in program
     assert "M30" in program
+
+
+
+def test_multi_tool_sequence_emits_explicit_tool_changes_and_per_operation_rpm():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    path10, stock = sample_toolpath()
+    tool6 = TOOL_LIBRARY["em6"]
+    path6 = generate_facing_toolpath(
+        stock, tool6, total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        feed_rate_mm_min=300.0, spindle_rpm=1800, safe_clearance_mm=7.0,
+    )
+    first = make_operation_record(
+        "facing", {"spindle_rpm": 2000, "safe_clearance_mm": 5.0}, "em10", "Черновая"
+    )
+    second = make_operation_record(
+        "facing", {"spindle_rpm": 1800, "safe_clearance_mm": 7.0}, "em6", "Чистовая"
+    )
+    third = make_operation_record(
+        "facing", {"spindle_rpm": 2000, "safe_clearance_mm": 5.0}, "em10", "Доработка"
+    )
+    program = generate_fanuc_sequence_program(
+        [first, second, third],
+        {first["id"]: path10, second["id"]: path6, third["id"]: path10},
+        TOOL_LIBRARY, MACHINE_LIBRARY["mill"], stock,
+        get_wcs_origin(stock, "bottom_center"),
+        {"em10": (1, 1), "em6": (2, 2)},
+        program_number=2345,
+    )
+
+    assert program.startswith("%\nO2345\n")
+    assert program.count("T1 M6") == 1
+    assert program.count("T2 M6") == 1
+    assert "G43 H1 Z" in program
+    assert "G43 H2 Z" in program
+    assert "S2000 M3" in program
+    assert "S1800 M3" in program
+    assert program.index("T1 M6") < program.index("T2 M6") < program.rindex("S2000 M3")
+    assert "M00" in program
+    assert program.rstrip().endswith("%")
+
+
+def test_multi_tool_sequence_requires_explicit_unique_offsets():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    path, stock = sample_toolpath()
+    first = make_operation_record(
+        "facing", {"spindle_rpm": 2000, "safe_clearance_mm": 5.0}, "em10", "T1"
+    )
+    second = make_operation_record(
+        "facing", {"spindle_rpm": 1800, "safe_clearance_mm": 5.0}, "em6", "T1 duplicate"
+    )
+    with pytest.raises(ValueError, match="уникальными"):
+        generate_fanuc_sequence_program(
+            [first, second],
+            {first["id"]: path, second["id"]: path},
+            TOOL_LIBRARY, MACHINE_LIBRARY["mill"], stock,
+            get_wcs_origin(stock, "bottom_center"),
+            {"em10": (1, 1), "em6": (1, 2)},
+        )
+
+
+def test_multi_tool_sequence_rejects_missing_tool_offset():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    path, stock = sample_toolpath()
+    operation = make_operation_record(
+        "facing", {"spindle_rpm": 2000, "safe_clearance_mm": 5.0}, "em10", "No offset"
+    )
+    with pytest.raises(ValueError, match="не назначены"):
+        generate_fanuc_sequence_program(
+            [operation], {operation["id"]: path}, TOOL_LIBRARY,
+            MACHINE_LIBRARY["mill"], stock, get_wcs_origin(stock, "bottom_center"), {},
+        )
