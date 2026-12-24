@@ -121,3 +121,13 @@ def test_rejects_invalid_holder_dimensions():
             make_path(), TOOL_LIBRARY["em6"], make_stock(), [],
             holder_diameter_mm=0, holder_length_mm=20,
         )
+
+
+
+def test_detects_holder_clearance_violation_against_imported_part_bounds():
+    report = check_fixture_collisions(
+        make_path(start=(0, 0, -10), end=(0, 0, -10)),
+        TOOL_LIBRARY["em6"], make_stock(), [],
+        holder_diameter_mm=30, holder_length_mm=40,
+    )
+    assert any(issue.component == "part-clearance" for issue in report.issues)
