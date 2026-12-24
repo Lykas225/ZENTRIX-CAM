@@ -97,7 +97,7 @@ def test_face_path_rejects_tool_larger_than_stock():
     )
     with pytest.raises(ValueError, match="слишком мала"):
         generate_facing_toolpath(
-            sample_stock(allowance=0.1),
+            sample_stock(allowance=2.0),
             oversized_center_cutting_tool,
         )
 
@@ -140,3 +140,53 @@ def test_face_path_rejects_non_center_cutting_face_mill():
     tool = replace(TOOL_LIBRARY["em10"], center_cutting=False)
     with pytest.raises(ValueError, match="осевого врезания"):
         generate_facing_toolpath(sample_stock(), tool)
+
+
+def test_post_library_reads_cps_metadata_without_execution(tmp_path):
+    from zentrix_cam.post_library import inspect_cps_file
+
+    cps = tmp_path / "fanuc.cps"
+    cps.write_text(
+        'description = "Generic FANUC";\n'
+        'vendor = "Fanuc";\n'
+        'extension = "nc";\n'
+        'minimumRevision = 45702;\n'
+        'certificationLevel = 2;\n'
+        'capabilities = CAPABILITY_MILLING | CAPABILITY_MACHINE_SIMULATION;\n'
+        'dangerous_call();\n',
+        encoding="utf-8",
+    )
+
+    info = inspect_cps_file(cps)
+    assert info.name == "Generic FANUC"
+    assert info.vendor == "Fanuc"
+    assert info.extension == "nc"
+    assert info.minimum_revision == 45702
+    assert info.certification_level == 2
+    assert "CAPABILITY_MILLING" in info.capabilities
+    assert len(info.sha256) == 64
+
+
+def test_post_library_rejects_non_cps_files(tmp_path):
+    from zentrix_cam.post_library import inspect_cps_file
+
+    other = tmp_path / "not_a_post.txt"
+    other.write_text("not a CPS file", encoding="utf-8")
+    with pytest.raises(ValueError, match="расширение .cps"):
+        inspect_cps_file(other)
+
+
+def test_post_library_scans_nested_cps_files_and_skips_invalid(tmp_path):
+    from zentrix_cam.post_library import scan_cps_directory
+
+    nested = tmp_path / "vendor" / "posts"
+    nested.mkdir(parents=True)
+    (nested / "fanuc.cps").write_text(
+        'description = "FANUC";\nvendor = "Fanuc";',
+        encoding="utf-8",
+    )
+    (nested / "broken.cps").write_text("", encoding="utf-8")
+    (nested / "readme.txt").write_text("ignore", encoding="utf-8")
+
+    posts = scan_cps_directory(tmp_path)
+    assert [post.name for post in posts] == ["FANUC"]

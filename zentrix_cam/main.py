@@ -32,6 +32,7 @@ from zentrix_cam.cam_library import (
 from zentrix_cam.cam_project import load_cam_project, save_cam_project
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.cad_import import load_cad
+from zentrix_cam.post_library import inspect_cps_file
 from zentrix_cam.toolpath_engine import (
     generate_facing_toolpath,
     path_polydata,
@@ -54,6 +55,7 @@ class MainWindow(QMainWindow):
         self.wcs_origin = None
         self.toolpath_result = None
         self.operation_count = 0
+        self.postprocessor_info = None
 
         central = QWidget(self)
         root = QVBoxLayout(central)
@@ -220,6 +222,19 @@ class MainWindow(QMainWindow):
         tool_form.addRow("Оснастка:", self.tool_description)
         layout.addWidget(tool_group)
 
+        post_group = QGroupBox("ПОСТПРОЦЕССОР")
+        post_layout = QVBoxLayout(post_group)
+        self.postprocessor_label = QLabel(
+            "Пост не выбран. Можно добавить локальный файл Autodesk .cps."
+        )
+        self.postprocessor_label.setObjectName("muted")
+        self.postprocessor_label.setWordWrap(True)
+        post_layout.addWidget(self.postprocessor_label)
+        self.postprocessor_button = QPushButton("ВЫБРАТЬ ФАЙЛ .CPS")
+        self.postprocessor_button.clicked.connect(self.choose_postprocessor)
+        post_layout.addWidget(self.postprocessor_button)
+        layout.addWidget(post_group)
+
         operation_group = QGroupBox("ОПЕРАЦИЯ: ТОРЦЕВАНИЕ")
         operation_form = QFormLayout(operation_group)
 
@@ -299,6 +314,37 @@ class MainWindow(QMainWindow):
 
     def current_material(self):
         return MATERIAL_LIBRARY[self.material.currentData()]
+
+    def choose_postprocessor(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Выбрать постпроцессор Autodesk",
+            str(Path.home()),
+            "Autodesk post processors (*.cps)",
+        )
+        if filename:
+            try:
+                self.set_postprocessor(filename)
+            except Exception as exc:
+                QMessageBox.critical(
+                    self, "Ошибка чтения постпроцессора", str(exc)
+                )
+
+    def set_postprocessor(self, filename):
+        info = inspect_cps_file(filename)
+        self.postprocessor_info = info
+        revision = (
+            str(info.minimum_revision)
+            if info.minimum_revision is not None
+            else "не указана"
+        )
+        self.postprocessor_label.setText(
+            f"{info.name} / {info.vendor}\\n"
+            f"Выходной формат: .{info.extension}\\n"
+            f"Минимальная ревизия движка: {revision}\\n"
+            "Файл зарегистрирован как профиль. Выполнение CPS и выпуск NC "
+            "будут включены после реализации адаптера траектории и проверки движка."
+        )
 
     def update_tool_description(self):
         tool = self.current_tool()
@@ -589,6 +635,17 @@ class MainWindow(QMainWindow):
                 "feed_rate_mm_min": self.feed_rate.value(),
             },
             "operations": operations,
+            "postprocessor": (
+                {
+                    "path": self.postprocessor_info.path,
+                    "name": self.postprocessor_info.name,
+                    "vendor": self.postprocessor_info.vendor,
+                    "extension": self.postprocessor_info.extension,
+                    "sha256": self.postprocessor_info.sha256,
+                }
+                if self.postprocessor_info is not None
+                else None
+            ),
         }
 
     def save_project(self):
@@ -625,6 +682,19 @@ class MainWindow(QMainWindow):
             self.operations_list.clear()
             self.stock_summary.setText("Загрузка сохранённого CAM-проекта...")
             self.plotter.clear()
+            saved_post = data.get("postprocessor")
+            self.postprocessor_info = None
+            if saved_post and saved_post.get("path"):
+                saved_post_path = Path(saved_post["path"])
+                if saved_post_path.is_file():
+                    self.set_postprocessor(saved_post_path)
+                else:
+                    self.postprocessor_label.setText(
+                        "Файл постпроцессора из проекта не найден. "
+                        "Выберите локальный .cps заново."
+                    )
+            else:
+                self.postprocessor_label.setText("Постпроцессор не выбран.")
             part = data["part"]
             stock = data["stock"]
             machine = data["machine"]
