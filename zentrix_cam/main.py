@@ -617,6 +617,14 @@ class MainWindow(QMainWindow):
             return
         try:
             data = load_cam_project(filename)
+            self.mesh = None
+            self.part_path = None
+            self.stock_result = None
+            self.wcs_origin = None
+            self.toolpath_result = None
+            self.operations_list.clear()
+            self.stock_summary.setText("Загрузка сохранённого CAM-проекта...")
+            self.plotter.clear()
             part = data["part"]
             stock = data["stock"]
             machine = data["machine"]

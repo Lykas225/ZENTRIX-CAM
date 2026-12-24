@@ -92,10 +92,13 @@ def test_face_path_rejects_cylindrical_stock_for_rectangular_strategy():
 
 
 def test_face_path_rejects_tool_larger_than_stock():
+    oversized_center_cutting_tool = replace(
+        TOOL_LIBRARY["em10"], diameter_mm=32.0
+    )
     with pytest.raises(ValueError, match="слишком мала"):
         generate_facing_toolpath(
             sample_stock(allowance=0.1),
-            TOOL_LIBRARY["face32"],
+            oversized_center_cutting_tool,
         )
 
 
