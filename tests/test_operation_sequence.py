@@ -34,7 +34,7 @@ def test_combines_operations_in_project_order_with_safe_rapid_bridge():
         "facing", {"spindle_rpm": 1500, "safe_clearance_mm": 5.0}, "em10", "Торцевание"
     )
     second = make_operation_record(
-        "facing", {"spindle_rpm": 1500, "safe_clearance_mm": 5.0}, "em10", "Чистовой проход"
+        "pocket", {"spindle_rpm": 1500, "safe_clearance_mm": 5.0}, "em10", "Чистовой проход"
     )
     p1 = make_facing(stock)
     p2 = generate_rectangular_pocket_toolpath(

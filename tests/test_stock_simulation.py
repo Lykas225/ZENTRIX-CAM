@@ -14,7 +14,7 @@ from zentrix_cam.operations_2d import (
     generate_rectangular_pocket_toolpath,
 )
 from zentrix_cam.toolpath_engine import generate_facing_toolpath, ToolpathMove, ToolpathResult
-from zentrix_cam.stock_simulation import simulate_2p5d_stock_removal
+from zentrix_cam.stock_simulation import simulate_2p5d_stock_removal, simulate_2p5d_stock_sequence
 
 
 def make_stock(kind="block"):
@@ -204,3 +204,44 @@ def test_external_and_internal_contours_produce_stock_removal_preview():
         stock, tool, internal, resolution_mm=0.5,
     )
     assert internal_result.removed_volume_mm3 > 0
+
+
+def test_sequential_simulation_carries_remaining_stock_between_operations():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    first = generate_linear_slot_toolpath(
+        stock, tool, start_x_mm=-5, end_x_mm=5,
+        total_depth_mm=0.5, depth_per_pass_mm=0.5, safe_clearance_mm=5,
+    )
+    second = generate_linear_slot_toolpath(
+        stock, tool, start_x_mm=-5, end_x_mm=5,
+        total_depth_mm=1.0, depth_per_pass_mm=0.5, safe_clearance_mm=5,
+    )
+    first_result = simulate_2p5d_stock_removal(stock, tool, first, resolution_mm=0.4)
+    incremental = simulate_2p5d_stock_removal(
+        stock, tool, second, resolution_mm=0.4,
+        initial_height_map=first_result.height_map_mm,
+    )
+    sequence = simulate_2p5d_stock_sequence(
+        stock, [(tool, first), (tool, second)], resolution_mm=0.4,
+    )
+    single_deep = simulate_2p5d_stock_removal(stock, tool, second, resolution_mm=0.4)
+
+    assert float(sequence.height_map_mm.min()) == pytest.approx(stock.bounds[5] - 1.0)
+    assert sequence.removed_volume_mm3 == pytest.approx(
+        first_result.removed_volume_mm3 + incremental.removed_volume_mm3
+    )
+    assert sequence.removed_volume_mm3 == pytest.approx(single_deep.removed_volume_mm3)
+    assert incremental.removed_volume_mm3 < single_deep.removed_volume_mm3
+    assert sequence.removed_node_count >= first_result.removed_node_count
+    assert any("последовательно" in warning for warning in sequence.warnings)
+
+
+def test_sequential_simulation_rejects_mismatched_initial_height_map():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_linear_slot_toolpath(stock, tool, total_depth_mm=0.5)
+    with pytest.raises(ValueError, match="не совпадает"):
+        simulate_2p5d_stock_removal(
+            stock, tool, path, initial_height_map=np.zeros((3, 3)),
+        )

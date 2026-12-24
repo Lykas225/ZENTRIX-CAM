@@ -8,7 +8,7 @@ residual fringe near the edge of the swept footprint.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
 import numpy as np
@@ -43,6 +43,7 @@ def simulate_2p5d_stock_removal(
     *,
     resolution_mm: float = 0.5,
     max_grid_cells: int = 250_000,
+    initial_height_map: np.ndarray | None = None,
 ) -> StockSimulationResult:
     """Approximate remaining rectangular stock from flat-end-mill cut moves."""
     tool.validate()
@@ -91,7 +92,18 @@ def simulate_2p5d_stock_removal(
             "Уменьшите шаг сетки или увеличьте лимит ячеек."
         )
 
-    heights = np.full((ny, nx), zmax, dtype=np.float64)
+    if initial_height_map is None:
+        heights = np.full((ny, nx), zmax, dtype=np.float64)
+    else:
+        initial = np.asarray(initial_height_map, dtype=np.float64)
+        if initial.shape != (ny, nx):
+            raise ValueError("Начальная высотная карта не совпадает с размером сетки заготовки.")
+        if not np.all(np.isfinite(initial)):
+            raise ValueError("Начальная высотная карта содержит неконечные значения.")
+        if np.any(initial < zmin - _TOL) or np.any(initial > zmax + _TOL):
+            raise ValueError("Начальная высотная карта выходит за границы заготовки.")
+        heights = initial.copy()
+    initial_heights = heights.copy()
     x_tol = max(dx, 1.0) * 1e-6
     y_tol = max(dy, 1.0) * 1e-6
     cut_segments = 0
@@ -176,7 +188,7 @@ def simulate_2p5d_stock_removal(
     surface = pv.StructuredGrid(grid_x, grid_y, heights)
     surface.point_data["remaining_height_mm"] = heights.ravel(order="F")
 
-    removed_depth = zmax - heights
+    removed_depth = initial_heights - heights
     weights = np.ones_like(heights)
     weights[[0, -1], :] *= 0.5
     weights[:, [0, -1]] *= 0.5
@@ -200,4 +212,50 @@ def simulate_2p5d_stock_removal(
             "Моделируется только плоская концевая фреза; сверло, державка, тиски и столкновения не моделируются.",
             "CAD-геометрия не вычитается из этой сетки. Это не симуляция полного объёма материала и не проверка безопасности станка.",
         ),
+    )
+
+
+
+def simulate_2p5d_stock_sequence(
+    stock: StockResult,
+    steps,
+    *,
+    resolution_mm: float = 0.5,
+    max_grid_cells: int = 250_000,
+) -> StockSimulationResult:
+    """Simulate ordered (tool, toolpath) pairs against cumulative remaining stock."""
+    sequence = list(steps)
+    if not sequence:
+        raise ValueError("Для последовательной симуляции нужна хотя бы одна операция.")
+
+    current_height_map = None
+    total_removed_volume = 0.0
+    total_removed_nodes = 0
+    results = []
+    for index, step in enumerate(sequence, start=1):
+        if not isinstance(step, (tuple, list)) or len(step) != 2:
+            raise ValueError(f"Операция {index}: ожидалась пара (инструмент, траектория).")
+        tool, toolpath = step
+        result = simulate_2p5d_stock_removal(
+            stock,
+            tool,
+            toolpath,
+            resolution_mm=resolution_mm,
+            max_grid_cells=max_grid_cells,
+            initial_height_map=current_height_map,
+        )
+        current_height_map = result.height_map_mm
+        total_removed_volume += result.removed_volume_mm3
+        total_removed_nodes += result.removed_node_count
+        results.append(result)
+
+    final = results[-1]
+    warnings = tuple(dict.fromkeys(
+        warning for item in results for warning in item.warnings
+    )) + ("Объём снятия суммирован по операциям последовательно; модель остаётся дискретной 2.5D-аппроксимацией.",)
+    return replace(
+        final,
+        removed_volume_mm3=total_removed_volume,
+        removed_node_count=total_removed_nodes,
+        warnings=warnings,
     )

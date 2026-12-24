@@ -978,6 +978,7 @@ class MainWindow(QMainWindow):
             )
             return
         self.toolpath_result = None
+        self.stock_simulation_result = None
         self.refresh_scene(reset_camera=False)
         if self.machine_type.currentData() == "lathe":
             QMessageBox.warning(
