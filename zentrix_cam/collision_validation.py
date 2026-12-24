@@ -169,6 +169,26 @@ def check_fixture_collisions(
 
         xy_path = ((start[0], start[1]), (end[0], end[1]))
         tip_z_min, tip_z_max = sorted((start[2], end[2]))
+        # The holder must remain clear of the imported part envelope. The
+        # model is represented by its AABB here, so this may report a
+        # conservative false positive for non-box-shaped CAD geometry.
+        mx0, mx1, my0, my1, mz0, mz1 = tuple(float(v) for v in stock.model_bounds)
+        holder_z_min = tip_z_min + stickout
+        holder_z_max = tip_z_max + stickout + holder_length
+        part_xy_distance = _segment_rect_distance(
+            *xy_path,
+            (mx0 - holder_radius, mx1 + holder_radius, my0 - holder_radius, my1 + holder_radius),
+        )
+        if (
+            part_xy_distance <= _TOL
+            and holder_z_min <= mz1 + _TOL
+            and holder_z_max >= mz0 - _TOL
+        ):
+            issues.append(CollisionIssue(
+                move_index, "part-clearance", "cad-model", "CAD-модель",
+                f"Движение {move_index}: державка может задеть габарит CAD-модели.",
+            ))
+
         for fixture in fixture_list:
             fx0, fx1, fy0, fy1, fz0, fz1 = fixture.bounds
             xy_distance = _segment_rect_distance(
@@ -203,6 +223,7 @@ def check_fixture_collisions(
         issues=tuple(issues),
         warnings=(
             "Проверка использует цилиндрические огибающие и прямоугольные зажимы AABB; это консервативная предварительная проверка, не точная 3D-проверка solid-моделей.",
+            "Державка проверяется относительно габаритного параллелепипеда CAD-модели; для сложной формы возможны консервативные ложные предупреждения.",
             "Геометрия держателя приближена цилиндром; фактическая длина режущей части, цанги, переходники, вылет и форма инструмента должны быть заданы по реальной оснастке.",
             "Кинематика, столкновения со шпинделем, столом, корпусом станка и приспособлениями вне списка зажимов не проверяются.",
         ),
