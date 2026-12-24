@@ -1,11 +1,14 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
+import math
+
 import pytest
 
 from zentrix_cam.cam_library import TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.operations_2d import (
+    generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
     generate_rectangular_pocket_toolpath,
@@ -139,4 +142,57 @@ def test_pocket_rejects_cutter_envelope_outside_stock():
             center_x_mm=-10.1, center_y_mm=0,
             width_mm=24, height_mm=18,
             total_depth_mm=1.0,
+        )
+
+
+
+def test_circular_pocket_generates_connected_concentric_rings():
+    result = generate_circular_pocket_toolpath(
+        stock(), TOOL_LIBRARY["em6"],
+        center_x_mm=0, center_y_mm=0, diameter_mm=20,
+        stepover_percent=40, total_depth_mm=1.0,
+        depth_per_pass_mm=0.5, chord_tolerance_mm=0.05,
+    )
+    assert result.name.startswith("Круговой карман")
+    assert len(result.pass_levels_mm) == 2
+    assert result.lane_count >= 2
+    assert result.estimated_time_seconds > 0
+    for previous, current in zip(result.moves, result.moves[1:]):
+        assert previous.end == pytest.approx(current.start)
+    for move in result.moves:
+        if move.motion == "cut":
+            assert math.hypot(move.end[0], move.end[1]) <= 7.0 + 1e-8
+
+
+def test_circular_pocket_checks_full_envelope_inside_stock():
+    with pytest.raises(ValueError, match="полного радиуса"):
+        generate_circular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"],
+            center_x_mm=12, center_y_mm=0, diameter_mm=20,
+        )
+
+
+def test_circular_pocket_rejects_diameter_not_larger_than_tool():
+    with pytest.raises(ValueError, match="больше диаметра фрезы"):
+        generate_circular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], diameter_mm=6,
+        )
+
+
+def test_circular_pocket_rejects_invalid_stepover_and_chord_tolerance():
+    with pytest.raises(ValueError, match="Перекрытие"):
+        generate_circular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], stepover_percent=90,
+        )
+    with pytest.raises(ValueError, match="допуск"):
+        generate_circular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], chord_tolerance_mm=0,
+        )
+
+
+def test_circular_pocket_rejects_excessive_linearization():
+    with pytest.raises(ValueError, match="требуется"):
+        generate_circular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], diameter_mm=300,
+            chord_tolerance_mm=0.001, max_segments_per_circle=24,
         )

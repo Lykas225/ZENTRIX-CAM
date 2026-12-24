@@ -47,6 +47,7 @@ from zentrix_cam.toolpath_engine import (
 from zentrix_cam.toolpath_validation import validate_toolpath_result
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_removal
 from zentrix_cam.operations_2d import (
+    generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
     generate_rectangular_pocket_toolpath,
@@ -283,7 +284,7 @@ class MainWindow(QMainWindow):
         nc_form.addRow(self.export_nc_button)
         nc_note = QLabel(
             "Предварительный 3-осевой FANUC экспорт линейных движений G0/G1 для "
-            "торцевания, кармана, паза и простого массива отверстий. "
+            "торцевания, прямоугольного и круглого кармана, паза и простого массива отверстий. "
             "Без G81, компенсации радиуса и проверки конкретного станка; "
             "это не программа, разрешённая к запуску."
         )
@@ -298,6 +299,7 @@ class MainWindow(QMainWindow):
         self.operation_strategy = QComboBox()
         self.operation_strategy.addItem("Торцевание", "facing")
         self.operation_strategy.addItem("Прямоугольный карман", "pocket")
+        self.operation_strategy.addItem("Круговой карман", "circular_pocket")
         self.operation_strategy.addItem("Прямолинейный паз", "slot")
         self.operation_strategy.addItem("Сверление: прямоугольный массив", "drilling")
         operation_form.addRow("Стратегия:", self.operation_strategy)
@@ -320,6 +322,7 @@ class MainWindow(QMainWindow):
         self.feature_center_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
         self.pocket_width = self.make_spin(0.1, 100000, 30, 1, 3, " мм")
         self.pocket_height = self.make_spin(0.1, 100000, 20, 1, 3, " мм")
+        self.circular_pocket_diameter = self.make_spin(0.1, 100000, 20, 1, 3, " мм")
         self.slot_start_x = self.make_spin(-100000, 100000, -5, 1, 3, " мм")
         self.slot_start_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
         self.slot_end_x = self.make_spin(-100000, 100000, 5, 1, 3, " мм")
@@ -332,6 +335,7 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Центр кармана Y:", self.feature_center_y)
         operation_form.addRow("Ширина кармана:", self.pocket_width)
         operation_form.addRow("Высота кармана:", self.pocket_height)
+        operation_form.addRow("Диаметр круглого кармана:", self.circular_pocket_diameter)
         operation_form.addRow("Начало паза X:", self.slot_start_x)
         operation_form.addRow("Начало паза Y:", self.slot_start_y)
         operation_form.addRow("Конец паза X:", self.slot_end_x)
@@ -700,6 +704,14 @@ class MainWindow(QMainWindow):
                     height_mm=self.pocket_height.value(),
                     stepover_percent=self.stepover.value(), **common,
                 )
+            elif strategy == "circular_pocket":
+                self.toolpath_result = generate_circular_pocket_toolpath(
+                    self.stock_result, self.current_tool(),
+                    center_x_mm=self.feature_center_x.value(),
+                    center_y_mm=self.feature_center_y.value(),
+                    diameter_mm=self.circular_pocket_diameter.value(),
+                    stepover_percent=self.stepover.value(), **common,
+                )
             elif strategy == "slot":
                 self.toolpath_result = generate_linear_slot_toolpath(
                     self.stock_result, self.current_tool(),
@@ -952,6 +964,7 @@ class MainWindow(QMainWindow):
                 "strategy": {
                     "facing": "face_raster",
                     "pocket": "rectangular_pocket",
+                    "circular_pocket": "circular_pocket",
                     "slot": "linear_slot",
                     "drilling": "drilling_pattern",
                 }[self.operation_strategy.currentData()],
@@ -968,6 +981,7 @@ class MainWindow(QMainWindow):
                 "center_y_mm": self.feature_center_y.value(),
                 "width_mm": self.pocket_width.value(),
                 "height_mm": self.pocket_height.value(),
+                "circular_pocket_diameter_mm": self.circular_pocket_diameter.value(),
                 "slot_start_x_mm": self.slot_start_x.value(),
                 "slot_start_y_mm": self.slot_start_y.value(),
                 "slot_end_x_mm": self.slot_end_x.value(),
@@ -1131,7 +1145,7 @@ class MainWindow(QMainWindow):
 
             operations = data.get("operations", [])
             if operations and operations[0].get("strategy") in (
-                "face_raster", "rectangular_pocket", "linear_slot", "drilling_pattern"
+                "face_raster", "rectangular_pocket", "circular_pocket", "linear_slot", "drilling_pattern"
             ):
                 operation = operations[0]
                 operation_type = operation.get("operation_type", "facing")
@@ -1142,6 +1156,9 @@ class MainWindow(QMainWindow):
                 self.feature_center_y.setValue(float(operation.get("center_y_mm", 0)))
                 self.pocket_width.setValue(float(operation.get("width_mm", 30)))
                 self.pocket_height.setValue(float(operation.get("height_mm", 20)))
+                self.circular_pocket_diameter.setValue(
+                    float(operation.get("circular_pocket_diameter_mm", 20))
+                )
                 self.slot_start_x.setValue(float(operation.get("slot_start_x_mm", -5)))
                 self.slot_start_y.setValue(float(operation.get("slot_start_y_mm", 0)))
                 self.slot_end_x.setValue(float(operation.get("slot_end_x_mm", 5)))

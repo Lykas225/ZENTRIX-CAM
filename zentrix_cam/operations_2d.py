@@ -224,6 +224,117 @@ def generate_linear_slot_toolpath(
 
 
 
+
+
+def generate_circular_pocket_toolpath(
+    stock: StockResult,
+    tool: ToolDefinition,
+    *,
+    center_x_mm: float = 0.0,
+    center_y_mm: float = 0.0,
+    diameter_mm: float = 20.0,
+    stepover_percent: float = 40.0,
+    total_depth_mm: float = 1.0,
+    depth_per_pass_mm: float = 0.5,
+    feed_rate_mm_min: float = 400.0,
+    rapid_rate_mm_min: float = 6000.0,
+    safe_clearance_mm: float = 5.0,
+    minimum_skin_mm: float = 0.5,
+    chord_tolerance_mm: float = 0.05,
+    max_segments_per_circle: int = 720,
+) -> ToolpathResult:
+    """Generate a conservative concentric-ring preview for a circular pocket."""
+    bounds = _validate_common(
+        stock, tool, total_depth_mm=total_depth_mm,
+        depth_per_pass_mm=depth_per_pass_mm, feed_rate_mm_min=feed_rate_mm_min,
+        rapid_rate_mm_min=rapid_rate_mm_min, safe_clearance_mm=safe_clearance_mm,
+        minimum_skin_mm=minimum_skin_mm,
+    )
+    values = (center_x_mm, center_y_mm, diameter_mm, stepover_percent, chord_tolerance_mm)
+    if not all(math.isfinite(float(value)) for value in values):
+        raise ValueError("Размеры и координаты круглого кармана должны быть конечными числами.")
+    if diameter_mm <= tool.diameter_mm:
+        raise ValueError("Диаметр круглого кармана должен быть больше диаметра фрезы.")
+    if not 10.0 <= stepover_percent <= 80.0:
+        raise ValueError("Перекрытие должно находиться в диапазоне 10–80%.")
+    if chord_tolerance_mm <= 0:
+        raise ValueError("Допуск линеаризации окружности должен быть больше нуля.")
+    if not isinstance(max_segments_per_circle, int) or max_segments_per_circle < 24:
+        raise ValueError("Лимит сегментов окружности должен быть целым числом не меньше 24.")
+
+    xmin, xmax, ymin, ymax, _zmin, stock_top = bounds
+    pocket_radius = diameter_mm / 2.0
+    tool_radius = tool.diameter_mm / 2.0
+    centerline_radius = pocket_radius - tool_radius
+    if (
+        center_x_mm - pocket_radius < xmin - 1e-9 or
+        center_x_mm + pocket_radius > xmax + 1e-9 or
+        center_y_mm - pocket_radius < ymin - 1e-9 or
+        center_y_mm + pocket_radius > ymax + 1e-9
+    ):
+        raise ValueError("Круглый карман с учётом полного радиуса фрезы выходит за границы заготовки.")
+
+    max_angle = 2.0 * math.acos(
+        max(-1.0, min(1.0, 1.0 - chord_tolerance_mm / centerline_radius))
+    )
+    if max_angle <= 0:
+        raise ValueError("Не удалось рассчитать шаг линеаризации окружности.")
+    segment_count = max(24, int(math.ceil(2.0 * math.pi / max_angle)))
+    if segment_count > max_segments_per_circle:
+        raise ValueError(
+            f"Для заданного диаметра и допуска требуется {segment_count} сегментов окружности; "
+            f"лимит составляет {max_segments_per_circle}. Увеличьте допуск или лимит."
+        )
+
+    radial_step = tool.diameter_mm * stepover_percent / 100.0
+    ring_count = max(1, int(math.ceil(centerline_radius / radial_step)))
+    ring_radii = tuple(
+        centerline_radius * index / ring_count
+        for index in range(1, ring_count + 1)
+    )
+    levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
+    safe_z = stock_top + safe_clearance_mm
+    current = (center_x_mm, center_y_mm, safe_z)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(value) for value in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    for z_level in levels:
+        add((center_x_mm, center_y_mm, safe_z), "rapid")
+        add((center_x_mm, center_y_mm, z_level), "cut", feed_rate_mm_min * 0.25)
+        for radius in ring_radii:
+            add((center_x_mm + radius, center_y_mm, z_level), "cut", feed_rate_mm_min)
+            for segment in range(1, segment_count + 1):
+                angle = 2.0 * math.pi * segment / segment_count
+                add((
+                    center_x_mm + radius * math.cos(angle),
+                    center_y_mm + radius * math.sin(angle),
+                    z_level,
+                ), "cut", feed_rate_mm_min)
+        add((current[0], current[1], safe_z), "rapid")
+
+    return _finish(
+        "Круговой карман — концентрическая 2.5D стратегия",
+        moves,
+        levels,
+        ring_count,
+        radial_step,
+        feed_rate_mm_min,
+        rapid_rate_mm_min,
+        warnings=(
+            "Диаметр и центр круглого кармана заданы вручную; распознавание CAD-геометрии не выполняется.",
+            "Окружности аппроксимированы линейными сегментами с заданным допуском хорды.",
+            "Заход выполняется вертикальным врезанием; спиральный или рамповый заход пока отсутствует.",
+            "Не проверяются пересечения с деталью, зажимами, державкой и кинематикой станка.",
+            "Траектория является предварительным preview и не допущена к производственному использованию.",
+        ),
+    )
+
+
 def generate_drilling_pattern_toolpath(
     stock: StockResult,
     tool: ToolDefinition,

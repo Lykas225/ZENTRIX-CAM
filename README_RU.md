@@ -10,7 +10,7 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 - Rectangular and cylindrical stock envelopes, basic WCS/G54 origin placement.
 - Tool, material and machine preset catalogues with estimated cutting data.
 - 3-axis facing preview.
-- Dimensioned 2.5D previews for rectangular pockets, straight slots and rectangular drilling patterns.
+- Dimensioned 2.5D previews for rectangular and circular pockets, straight slots and rectangular drilling patterns.
 - CAM project save/open in the versioned .zcam format.
 - Generic FANUC-style 3-axis NC preview consisting of linear G0/G1 moves. Drilling is output as linear moves, not a G81/G83 canned cycle.
 - Discrete height-field display of remaining rectangular stock for flat-end-mill facing, pocket and slot previews. It is not a full solid stock-removal simulation.
