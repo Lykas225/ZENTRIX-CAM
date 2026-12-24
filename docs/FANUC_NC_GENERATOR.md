@@ -1,0 +1,54 @@
+# FANUC 3-axis NC generator — initial scope
+
+ZENTRIX CAM now contains its own deterministic FANUC-style NC text generator
+for the existing 3-axis face-raster preview operation.
+
+## Supported output subset
+
+- Metric units: G21.
+- XY plane: G17.
+- Absolute coordinates: G90.
+- Feed per minute: G94.
+- Work offset: G54 only.
+- Tool change: Tn M6.
+- Spindle start/stop: S... M3 and M5.
+- Tool length compensation: G43 Hn and G49.
+- Linear moves: G0 and G1.
+- Program end: M30.
+
+The output uses a fixed, generic FANUC milling profile. It does not execute
+Autodesk CPS files and is not a port of an Autodesk post.
+
+## Deliberate restrictions
+
+- Only the fanuc_milling profile is accepted for NC export.
+- Only milling mode is accepted; turning and mill-turn are blocked.
+- Only the current 3-axis face-raster trajectory is accepted.
+- G54 is the only supported work offset.
+- Rapid moves that combine Z with X/Y are rejected.
+- Broken trajectories, non-finite coordinates, excessive spindle speed and
+  excessive feed are rejected.
+- A mandatory M00 pause and operator verification comments are emitted.
+- No machine home, G53, canned cycles, cutter compensation, probing, rotary
+  axes, subspindle, turret logic, coolant M-codes or machine-specific M-codes
+  are emitted.
+
+## Coordinate convention
+
+The neutral toolpath is in model coordinates in millimetres. Before output,
+the selected WCS origin is subtracted from every point. The output is therefore
+relative to the selected G54 origin; the physical G54 values must be set on the
+machine by the operator.
+
+## Safety and validation status
+
+This is a preview generator, not a production-approved postprocessor. The
+machine's exact FANUC series, parameterization, axis travel, tool changer,
+spindle direction, tool-length offset convention and safe start/end procedures
+are not known by the generic profile. The NC file must be checked in a
+machine-specific backplot/simulator and proven out using the machine builder's
+procedures before any physical run. A successful software build does not
+validate machine compatibility.
+
+Autodesk CPS execution remains a separate future integration. The local CPS
+reader continues to inspect metadata only.

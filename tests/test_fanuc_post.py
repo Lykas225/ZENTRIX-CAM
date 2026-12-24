@@ -1,0 +1,177 @@
+from dataclasses import replace
+import math
+
+import pytest
+
+from zentrix_cam.cam_library import MACHINE_LIBRARY, TOOL_LIBRARY
+from zentrix_cam.cam_setup import create_stock, get_wcs_origin
+from zentrix_cam.toolpath_engine import generate_facing_toolpath
+from zentrix_cam.fanuc_post import (
+    FanucPostConfig,
+    generate_fanuc_milling_program,
+    write_fanuc_program,
+)
+
+
+def sample_toolpath():
+    from types import SimpleNamespace
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -8.0, 8.0, 0.0, 20.0),
+    )
+    stock = create_stock(model, kind="block", allowance=2.0)
+    path = generate_facing_toolpath(
+        stock,
+        TOOL_LIBRARY["em10"],
+        total_depth_mm=1.0,
+        depth_per_pass_mm=0.5,
+        feed_rate_mm_min=600.0,
+        spindle_rpm=2000,
+        safe_clearance_mm=5.0,
+    )
+    return path, stock
+
+
+def make_program(config=FanucPostConfig(), *, tool=None, machine=None, wcs=None):
+    path, stock = sample_toolpath()
+    return generate_fanuc_milling_program(
+        path,
+        tool or TOOL_LIBRARY["em10"],
+        machine or MACHINE_LIBRARY["mill"],
+        wcs if wcs is not None else get_wcs_origin(stock, "bottom_center"),
+        config,
+    )
+
+
+def test_fanuc_program_contains_safe_modal_header_and_program_end():
+    program = make_program()
+    assert program.startswith("%\nO1000\n")
+    assert "G21\nG17\nG90\nG40 G49 G80\nG94\nG54\n" in program
+    assert "T1 M6" in program
+    assert "S1000 M3" in program
+    assert "M00:" in program
+    assert "G43 H1 Z" in program
+    assert "M5\nG49\nM30\n%" in program
+    assert "G2" not in program
+    assert "G3" not in program
+
+
+def test_fanuc_program_converts_model_coordinates_to_selected_wcs():
+    program = make_program(wcs=(10.0, 20.0, -2.0))
+    assert "G0 X-17.000 Y-25.000" in program
+    assert "Z29.000" in program
+
+
+def test_fanuc_program_numbers_and_offsets_are_configurable():
+    program = make_program(
+        FanucPostConfig(
+            program_number=4321,
+            tool_number=7,
+            length_offset_number=7,
+            spindle_rpm=1500,
+        )
+    )
+    assert "O4321" in program
+    assert "T7 M6" in program
+    assert "G43 H7 Z" in program
+    assert "S1500 M3" in program
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        FanucPostConfig(program_number=0),
+        FanucPostConfig(program_number=10000),
+        FanucPostConfig(tool_number=0),
+        FanucPostConfig(length_offset_number=0),
+        FanucPostConfig(work_offset="G55"),
+        FanucPostConfig(post_profile_id="doosan_vmc_fanuc"),
+    ],
+)
+def test_fanuc_post_rejects_unsupported_or_invalid_config(config):
+    with pytest.raises(ValueError):
+        make_program(config)
+
+
+def test_fanuc_post_rejects_spindle_above_tool_or_machine_limit():
+    with pytest.raises(ValueError, match="обороты"):
+        make_program(FanucPostConfig(spindle_rpm=9000))
+
+
+def test_fanuc_post_rejects_feed_above_tool_or_machine_limit():
+    path, stock = sample_toolpath()
+    fast_moves = tuple(
+        replace(move, feed_rate_mm_min=9000.0)
+        if move.motion == "cut" else move
+        for move in path.moves
+    )
+    fast_path = replace(path, moves=fast_moves)
+    with pytest.raises(ValueError, match="Подача"):
+        generate_fanuc_milling_program(
+            fast_path,
+            TOOL_LIBRARY["em10"],
+            MACHINE_LIBRARY["mill"],
+            get_wcs_origin(stock, "bottom_center"),
+        )
+
+
+def test_fanuc_post_rejects_disconnected_trajectory():
+    path, stock = sample_toolpath()
+    moves = list(path.moves)
+    moves[1] = replace(
+        moves[1],
+        start=(moves[1].start[0] + 1.0, *moves[1].start[1:]),
+    )
+    broken = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="разорвана"):
+        generate_fanuc_milling_program(
+            broken, TOOL_LIBRARY["em10"], MACHINE_LIBRARY["mill"],
+            get_wcs_origin(stock, "bottom_center")
+        )
+
+
+def test_fanuc_post_rejects_rapid_diagonal_with_z():
+    path, stock = sample_toolpath()
+    moves = list(path.moves)
+    moves[0] = replace(
+        moves[0],
+        end=(moves[0].end[0] + 1.0, moves[0].end[1], moves[0].end[2] - 1.0),
+    )
+    changed = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="Быстрое движение"):
+        generate_fanuc_milling_program(
+            changed, TOOL_LIBRARY["em10"], MACHINE_LIBRARY["mill"],
+            get_wcs_origin(stock, "bottom_center")
+        )
+
+
+def test_fanuc_post_rejects_non_finite_coordinates():
+    path, stock = sample_toolpath()
+    moves = list(path.moves)
+    moves[0] = replace(
+        moves[0], end=(math.nan, moves[0].end[1], moves[0].end[2])
+    )
+    changed = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="конечными"):
+        generate_fanuc_milling_program(
+            changed, TOOL_LIBRARY["em10"], MACHINE_LIBRARY["mill"],
+            get_wcs_origin(stock, "bottom_center")
+        )
+
+
+def test_fanuc_file_writer_accepts_nc_and_rejects_wrong_extension(tmp_path):
+    program = make_program()
+    output = write_fanuc_program(tmp_path / "part.nc", program)
+    assert output.is_file()
+    assert output.read_text(encoding="ascii") == program
+    with pytest.raises(ValueError, match="расширение"):
+        write_fanuc_program(tmp_path / "part.cps", program)
+    with pytest.raises(ValueError, match="структуры"):
+        write_fanuc_program(tmp_path / "bad.nc", "G0 X0\n")
+
+
+def test_fanuc_writer_creates_parent_directory_atomically(tmp_path):
+    program = make_program()
+    output = write_fanuc_program(tmp_path / "nested" / "part.nc", program)
+    assert output.is_file()
+    assert not output.with_suffix(".nc.tmp").exists()

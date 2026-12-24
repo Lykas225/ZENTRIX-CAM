@@ -54,3 +54,13 @@ as production-ready solely because the CPS file loads or the post engine exits
 successfully. Machine kinematics, cycles, M-codes, tool changes, offsets,
 work offsets, safe start/end blocks and limits must be validated for the
 specific CNC machine and control configuration.
+
+
+## Native ZENTRIX FANUC preview writer
+
+A separate native FANUC 3-axis preview writer is implemented for the current
+face-raster trajectory. It is intentionally not described as an Autodesk
+post-engine integration. It emits only a limited set of generic FANUC milling
+commands and is blocked for lathe, mill-turn and non-generic FANUC profiles.
+It must not be used as a production post until validated against an exact
+machine/control configuration, backplot and prove-out.

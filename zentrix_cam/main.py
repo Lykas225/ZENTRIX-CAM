@@ -30,6 +30,11 @@ from zentrix_cam.cam_library import (
     calculate_cutting_data,
 )
 from zentrix_cam.cam_project import load_cam_project, save_cam_project
+from zentrix_cam.fanuc_post import (
+    FanucPostConfig,
+    generate_fanuc_milling_program,
+    write_fanuc_program,
+)
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.cad_import import load_cad
 from zentrix_cam.post_library import inspect_cps_file
@@ -249,6 +254,27 @@ class MainWindow(QMainWindow):
         self.postprocessor_button.clicked.connect(self.choose_postprocessor)
         post_layout.addWidget(self.postprocessor_button)
         layout.addWidget(post_group)
+
+        nc_group = QGroupBox("ВЫПУСК FANUC NC — 3 ОСИ")
+        nc_form = QFormLayout(nc_group)
+        self.nc_program_number = self.make_spin(1, 9999, 1000, 1, 0)
+        self.nc_tool_number = self.make_spin(1, 999, 1, 1, 0)
+        self.nc_length_offset = self.make_spin(1, 999, 1, 1, 0)
+        nc_form.addRow("Номер программы O:", self.nc_program_number)
+        nc_form.addRow("Номер инструмента T:", self.nc_tool_number)
+        nc_form.addRow("Корректор длины H:", self.nc_length_offset)
+        self.export_nc_button = QPushButton("СФОРМИРОВАТЬ FANUC NC (ПРЕДПРОСМОТР)")
+        self.export_nc_button.setMinimumHeight(38)
+        self.export_nc_button.clicked.connect(self.export_fanuc_nc)
+        nc_form.addRow(self.export_nc_button)
+        nc_note = QLabel(
+            "Только общий 3-осевой FANUC-поднабор для торцевания. "
+            "Не является проверенным постом конкретного станка."
+        )
+        nc_note.setObjectName("muted")
+        nc_note.setWordWrap(True)
+        nc_form.addRow(nc_note)
+        layout.addWidget(nc_group)
 
         operation_group = QGroupBox("ОПЕРАЦИЯ: ТОРЦЕВАНИЕ")
         operation_form = QFormLayout(operation_group)
@@ -617,6 +643,84 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка расчёта траектории", str(exc))
 
+    def export_fanuc_nc(self):
+        if self.machine_type.currentData() != "mill":
+            QMessageBox.warning(
+                self,
+                "Неподдерживаемый тип станка",
+                "Первая версия NC-экспорта предназначена только для 3-осевого "
+                "фрезерования. Точение и Mill/Turn будут подключены отдельными постами.",
+            )
+            return
+        if self.post_profile_combo.currentData() != "fanuc_milling":
+            QMessageBox.warning(
+                self,
+                "Профиль FANUC не выбран",
+                "Выберите именно профиль «FANUC — фрезерование». "
+                "Пост Doosan VMC и остальные профили пока доступны только в каталоге.",
+            )
+            return
+        if self.toolpath_result is None or self.stock_result is None:
+            QMessageBox.information(
+                self,
+                "Нет рассчитанной траектории",
+                "Сначала рассчитайте заготовку и траекторию торцевания.",
+            )
+            return
+
+        try:
+            config = FanucPostConfig(
+                program_number=int(self.nc_program_number.value()),
+                tool_number=int(self.nc_tool_number.value()),
+                length_offset_number=int(self.nc_length_offset.value()),
+                work_offset="G54",
+                post_profile_id="fanuc_milling",
+                spindle_rpm=int(self.spindle_rpm.value()),
+            )
+            origin = get_wcs_origin(
+                self.stock_result,
+                mode=self.wcs_mode.currentData(),
+            )
+            program = generate_fanuc_milling_program(
+                self.toolpath_result,
+                self.current_tool(),
+                self.current_machine(),
+                origin,
+                config,
+            )
+            default_name = (
+                f"{Path(self.part_path).stem}_fanuc_preview.nc"
+                if self.part_path
+                else "zentrix_fanuc_preview.nc"
+            )
+            filename, _ = QFileDialog.getSaveFileName(
+                self,
+                "Сохранить FANUC NC — предварительная программа",
+                str(Path.home() / default_name),
+                "FANUC NC (*.nc);;TAP (*.tap);;Text (*.txt)",
+            )
+            if not filename:
+                return
+            output = write_fanuc_program(filename, program)
+            self.file_label.setText(
+                f"Предварительная FANUC NC-программа сохранена: {output.name}"
+            )
+            QMessageBox.warning(
+                self,
+                "NC-файл сформирован — только предварительный просмотр",
+                "Файл создан собственным генератором ZENTRIX. Он НЕ проверен "
+                "для конкретной модели станка и не разрешён для запуска.\n\n"
+                "До применения необходимо проверить кинематику, G54, T/H, "
+                "безопасные позиции, M-коды и пределы станка в симуляторе "
+                "конкретного ЧПУ. В программе оставлена остановка M00 для проверки.",
+            )
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Ошибка формирования FANUC NC",
+                str(exc),
+            )
+
     def update_wcs(self):
         if self.stock_result is None:
             return
@@ -737,6 +841,11 @@ class MainWindow(QMainWindow):
                 "spindle_rpm": int(self.spindle_rpm.value()),
                 "feed_rate_mm_min": self.feed_rate.value(),
             },
+            "nc_settings": {
+                "program_number": int(self.nc_program_number.value()),
+                "tool_number": int(self.nc_tool_number.value()),
+                "length_offset_number": int(self.nc_length_offset.value()),
+            },
             "operations": operations,
             "postprocessor": (
                 {
@@ -802,6 +911,17 @@ class MainWindow(QMainWindow):
             stock = data["stock"]
             machine = data["machine"]
             tool = data["tool"]
+            nc_settings = data.get("nc_settings", {})
+
+            self.nc_program_number.setValue(
+                int(nc_settings.get("program_number", 1000))
+            )
+            self.nc_tool_number.setValue(
+                int(nc_settings.get("tool_number", 1))
+            )
+            self.nc_length_offset.setValue(
+                int(nc_settings.get("length_offset_number", 1))
+            )
 
             units_index = self.source_units.findData(part.get("source_units", "mm"))
             if units_index >= 0:

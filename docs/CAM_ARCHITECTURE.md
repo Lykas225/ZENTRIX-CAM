@@ -102,3 +102,15 @@ ZENTRIX CAM развивается как самостоятельная нас�
 Любая рассчитанная траектория должна иметь статус: предварительная, проверена
 геометрически, проверена симуляцией или разрешена для конкретной конфигурации
 станка. Только последний статус может разрешать подготовку производственной NC.
+
+## FANUC NC generator — initial implementation
+
+The first NC writer is a separate module and consumes only the neutral
+3-axis face-raster trajectory. It emits a deliberately small FANUC milling
+subset (G0/G1, G21, G17, G90, G94, G54, T/M6, S/M3, G43/H, M5, G49, M30).
+It is not the Autodesk CPS engine and is not a production post for any
+particular machine. The exporter blocks turning and mill-turn, requires the
+explicit generic FANUC Milling profile, validates trajectory continuity,
+finite coordinates, tool and machine feed/RPM limits, and rejects rapid
+moves combining Z with X/Y. The generated file contains an M00 operator pause.
+Machine-specific simulation and controlled prove-out remain mandatory.
