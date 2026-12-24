@@ -120,6 +120,7 @@ def test_drilling_pattern_rejects_holes_outside_stock():
     with pytest.raises(ValueError, match="выходит за границы"):
         generate_drilling_pattern_toolpath(
             stock(), TOOL_LIBRARY["drill8"], start_x_mm=100,
+            total_depth_mm=1.0,
         )
 
 
