@@ -77,6 +77,7 @@ class MainWindow(QMainWindow):
         self.stock_simulation_result = None
         self.operation_count = 0
         self.operation_records = []
+        self.selected_operation_id = None
         self.postprocessor_info = None
 
         central = QWidget(self)
@@ -550,9 +551,21 @@ class MainWindow(QMainWindow):
         operations_group = QGroupBox("ИСТОРИЯ ОПЕРАЦИЙ")
         operations_layout = QVBoxLayout(operations_group)
         self.operations_list = QListWidget()
-        self.operations_list.setMinimumHeight(84)
-        self.operations_list.addItem("Модель и установка")
+        self.operations_list.setMinimumHeight(110)
+        self.operations_list.addItem("01 — Модель и установка")
+        self.operations_list.currentRowChanged.connect(self.on_operation_selection_changed)
         operations_layout.addWidget(self.operations_list)
+        operation_actions = QHBoxLayout()
+        self.load_operation_button = QPushButton("ЗАГРУЗИТЬ")
+        self.load_operation_button.clicked.connect(self.load_selected_operation)
+        self.update_operation_button = QPushButton("СОХРАНИТЬ ИЗМЕНЕНИЯ")
+        self.update_operation_button.clicked.connect(self.update_selected_operation)
+        self.delete_operation_button = QPushButton("УДАЛИТЬ")
+        self.delete_operation_button.clicked.connect(self.delete_selected_operation)
+        operation_actions.addWidget(self.load_operation_button)
+        operation_actions.addWidget(self.update_operation_button)
+        operation_actions.addWidget(self.delete_operation_button)
+        operations_layout.addLayout(operation_actions)
         layout.addWidget(operations_group)
 
         self.stock_summary = QLabel(
@@ -582,6 +595,98 @@ class MainWindow(QMainWindow):
         self.update_post_profiles()
         return panel
 
+    def on_operation_selection_changed(self, row):
+        selected = row >= 2 and row - 2 < len(self.operation_records)
+        self.load_operation_button.setEnabled(selected)
+        self.update_operation_button.setEnabled(selected)
+        self.delete_operation_button.setEnabled(selected)
+        self.selected_operation_id = (
+            self.operation_records[row - 2]["id"] if selected else None
+        )
+
+    def selected_operation_index(self):
+        if self.selected_operation_id is None:
+            return None
+        for index, record in enumerate(self.operation_records):
+            if record["id"] == self.selected_operation_id:
+                return index
+        return None
+
+    def load_selected_operation(self):
+        index = self.selected_operation_index()
+        if index is None:
+            QMessageBox.information(self, "Операция не выбрана", "Выберите операцию в истории.")
+            return
+        record = self.operation_records[index]
+        self.apply_operation_parameters(record)
+        self.file_label.setText(
+            "Параметры загружены: " + record["name"] +
+            ". Измените значения и нажмите «Сохранить изменения»."
+        )
+
+    def update_selected_operation(self):
+        index = self.selected_operation_index()
+        if index is None:
+            QMessageBox.information(self, "Операция не выбрана", "Выберите операцию в истории.")
+            return
+        old_record = self.operation_records[index]
+        try:
+            updated = make_operation_record(
+                operation_type=self.operation_strategy.currentData(),
+                parameters=self.capture_operation_parameters(),
+                tool_id=self.tool_combo.currentData(),
+                name=old_record["name"],
+                operation_id=old_record["id"],
+            )
+            self.operation_records[index] = updated
+            self.toolpath_result = None
+            self.stock_simulation_result = None
+            self.refresh_scene(reset_camera=False)
+            self.refresh_operation_list(selected_id=updated["id"])
+            self.refresh_project_tree()
+            self.file_label.setText(
+                "Параметры операции «" + updated["name"] +
+                "» обновлены. Траекторию необходимо пересчитать."
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка операции", str(exc))
+
+    def delete_selected_operation(self):
+        index = self.selected_operation_index()
+        if index is None:
+            QMessageBox.information(self, "Операция не выбрана", "Выберите операцию в истории.")
+            return
+        record = self.operation_records[index]
+        answer = QMessageBox.question(
+            self, "Удалить операцию", "Удалить операцию «" + record["name"] + "»?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        del self.operation_records[index]
+        self.operation_count = len(self.operation_records)
+        self.selected_operation_id = None
+        self.toolpath_result = None
+        self.stock_simulation_result = None
+        self.refresh_scene(reset_camera=False)
+        self.refresh_operation_list()
+        self.refresh_project_tree()
+        self.file_label.setText("Операция «" + record["name"] + "» удалена.")
+
+    def refresh_operation_list(self, selected_id=None):
+        self.operations_list.blockSignals(True)
+        self.operations_list.clear()
+        self.operations_list.addItem("01 — Модель и установка")
+        self.operations_list.addItem("02 — Заготовка и G54")
+        selected_row = 0
+        for index, record in enumerate(self.operation_records, start=1):
+            self.operations_list.addItem(str(index + 2).zfill(2) + " — " + record["name"])
+            if record["id"] == selected_id:
+                selected_row = index + 1
+        self.operations_list.blockSignals(False)
+        self.operations_list.setCurrentRow(selected_row)
+        self.on_operation_selection_changed(selected_row)
     @staticmethod
     def make_spin(minimum, maximum, value, step, decimals, suffix=""):
         spin = QDoubleSpinBox()
@@ -790,6 +895,7 @@ class MainWindow(QMainWindow):
             self.operations_list.clear()
             self.operation_count = 0
             self.operation_records = []
+            self.selected_operation_id = None
             self.operations_list.addItem("01 — CAD-модель импортирована")
             self.stock_summary.setText(
                 "Модель загружена. Рассчитайте заготовку."
@@ -847,6 +953,7 @@ class MainWindow(QMainWindow):
             )
             self.operations_list.clear()
             self.operation_records = []
+            self.selected_operation_id = None
             self.operations_list.addItem("01 — CAD-модель")
             self.operations_list.addItem("02 — Заготовка и G54")
             self.refresh_project_tree()
@@ -973,9 +1080,7 @@ class MainWindow(QMainWindow):
                 )
                 self.operation_records.append(record)
                 self.operation_count = len(self.operation_records)
-                self.operations_list.addItem(
-                    f"{self.operations_list.count() + 1:02d} — {result.name}"
-                )
+                self.refresh_operation_list(selected_id=record["id"])
             self.refresh_project_tree()
             cutting_length = sum(
                 math.dist(move.start, move.end)
@@ -1329,6 +1434,7 @@ class MainWindow(QMainWindow):
             self.stock_simulation_result = None
             self.operations_list.clear()
             self.operation_count = 0
+            self.selected_operation_id = None
             self.stock_summary.setText("Загрузка сохранённого CAM-проекта...")
             self.plotter.clear()
             saved_post = data.get("postprocessor")
@@ -1400,11 +1506,8 @@ class MainWindow(QMainWindow):
             self.operation_records = normalize_operation_records(
                 data.get("operations", [])
             )
-            for index, operation in enumerate(self.operation_records, start=1):
-                self.operations_list.addItem(
-                    f"{index + 2:02d} — {operation['name']}"
-                )
             self.operation_count = len(self.operation_records)
+            self.refresh_operation_list()
 
             if self.operation_records:
                 self.apply_operation_parameters(self.operation_records[-1])
