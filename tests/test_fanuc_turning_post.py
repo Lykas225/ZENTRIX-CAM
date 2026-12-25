@@ -224,7 +224,7 @@ def test_turning_post_rejects_facing_cut_inside_stock_or_wrong_face_plane():
         for move in path.moves
     )
     wrong_face = replace(path, moves=wrong_face_moves)
-    with pytest.raises(ValueError, match="плоскость торцевания"):
+    with pytest.raises(ValueError, match="(?i)плоскость торцевания"):
         generate_fanuc_turning_program(
             wrong_face, MACHINE_LIBRARY["lathe"], stock, origin,
             FanucTurningPostConfig(operation_mode="turning_facing", spindle_rpm=900),
