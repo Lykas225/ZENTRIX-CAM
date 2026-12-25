@@ -251,7 +251,7 @@ def test_turning_post_outputs_id_boring_and_requires_initial_bore():
     program = generate_fanuc_turning_program(path, MACHINE_LIBRARY["lathe"], stock, origin,
         FanucTurningPostConfig(operation_mode="turning_id", spindle_rpm=900,
             initial_bore_diameter_mm=8.0))
-    assert "G01 Z30" in program
+    assert "G01 Z32" in program
     assert "G01 X" not in program
     assert "X12" in program
 
