@@ -11,13 +11,14 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 - Tool, material and machine preset catalogues with estimated cutting data.
 - 3-axis facing preview.
 - Dimensioned 2.5D previews for rectangular and circular pockets, external/internal rounded-rectangle contours, straight slots and rectangular drilling patterns.
-- CAM project save/open in the versioned .zcam format.
+- CAM project save/open in the versioned .zcam format, including fixture and imported 3D-obstacle references.
+- Preliminary collision checks against axis-aligned fixture boxes and imported 3D mesh obstacles, using simplified cutter/holder envelopes.
 - Generic FANUC-style 3-axis NC preview consisting of linear G0/G1 moves. Drilling is output as linear moves, not a G81/G83 canned cycle.
 - Discrete height-field display of remaining rectangular stock for flat-end-mill facing, pocket and slot previews. It is not a full solid stock-removal simulation.
 
 ## Important limits
 
-The current operations are previews based on manually entered dimensions. They do not recognize pockets, holes or boundaries from the CAD solid. The height-field display is a raster approximation of the upper surface for a flat end mill. It does not subtract the CAD solid, represent vertical faces or undercuts, or model drill-tip shape. There is no verified solid stock-removal simulation, fixture/holder collision detection, machine kinematics model, CAD contour recognition, automatic corner cleanup, peck drilling, turning or mill-turn strategy. The rounded-rectangle contour preview applies cutter-radius offset in software and linearizes corner arcs; it is not a general arbitrary-profile offset engine. Machine and material presets are initial estimates, not validated cutting recipes.
+The current operations are previews based on manually entered dimensions. They do not recognize pockets, holes or boundaries from the CAD solid. The height-field display is a raster approximation of the upper surface for a flat end mill. It does not subtract the CAD solid, represent vertical faces or undercuts, or model drill-tip shape. Collision checks are preliminary: fixture boxes use axis-aligned bounds; imported 3D obstacles are checked against discretely sampled tool/holder meshes along linear moves. The sampling can miss collisions between sample positions, and neither method is a continuous swept-volume or full machine simulation. There is no verified solid stock-removal simulation, machine kinematics model, CAD contour recognition, automatic corner cleanup, peck drilling, turning or mill-turn strategy. The rounded-rectangle contour preview applies cutter-radius offset in software and linearizes corner arcs; it is not a general arbitrary-profile offset engine. Machine and material presets are initial estimates, not validated cutting recipes.
 
 The FANUC output is a generic limited dialect and is **not verified for any particular FANUC or Doosan machine**. It is not approved to run on a real machine. Before any future production release, each machine-specific post must be validated against its exact model, controller options, offsets, tooling, fixtures and a trusted CNC simulator.
 
