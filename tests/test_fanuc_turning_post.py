@@ -201,7 +201,13 @@ def test_turning_post_rejects_facing_cut_inside_stock_or_wrong_face_plane():
     moves = list(path.moves)
     cut_index = next(i for i, move in enumerate(moves) if move.motion == "cut")
     cut = moves[cut_index]
-    moves[cut_index] = replace(cut, start=(stock.center[0] + stock.dimensions[0] / 2 - 0.1, cut.start[1], cut.start[2]))
+    inside_start = (
+        stock.center[0] + stock.dimensions[0] / 2 - 0.1,
+        cut.start[1],
+        cut.start[2],
+    )
+    radial_entry = replace(moves[0], start=moves[0].end, end=inside_start)
+    moves = (moves[0], radial_entry, replace(cut, start=inside_start), *moves[cut_index + 1:])
     inside = replace(path, moves=tuple(moves))
     with pytest.raises(ValueError, match="снаружи радиального габарита"):
         generate_fanuc_turning_program(
@@ -210,8 +216,11 @@ def test_turning_post_rejects_facing_cut_inside_stock_or_wrong_face_plane():
         )
 
     wrong_face_moves = tuple(
-        replace(move, start=(move.start[0], move.start[1], 10.0), end=(move.end[0], move.end[1], 10.0))
-        if move.motion == "cut" else move
+        replace(
+            move,
+            start=(move.start[0], move.start[1], move.start[2] + 10.0),
+            end=(move.end[0], move.end[1], move.end[2] + 10.0),
+        )
         for move in path.moves
     )
     wrong_face = replace(path, moves=wrong_face_moves)
