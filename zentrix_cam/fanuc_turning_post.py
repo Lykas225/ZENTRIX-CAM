@@ -1,4 +1,4 @@
-"""Restricted FANUC 2-axis turning NC preview for OD roughing paths."""
+"""Restricted FANUC 2-axis turning NC preview for OD roughing and facing."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,6 +7,7 @@ import math
 
 @dataclass(frozen=True)
 class FanucTurningPostConfig:
+    operation_mode: str = "turning_od"
     program_number: int = 1000
     tool_number: int = 1
     geometry_offset_number: int = 1
@@ -47,6 +48,8 @@ def generate_fanuc_turning_program(
         raise ValueError("Для токарного FANUC preview нужна цилиндрическая заготовка.")
     if not getattr(toolpath, "moves", None):
         raise ValueError("Траектория точения пуста.")
+    if config.operation_mode not in {"turning_od", "turning_facing"}:
+        raise ValueError("Токарный пост поддерживает только OD и торцевание.")
     if config.work_offset != "G54":
         raise ValueError("В первой версии токарного поста разрешена только G54.")
 
@@ -98,25 +101,41 @@ def generate_fanuc_turning_program(
             if dx <= 1e-6 and dz <= 1e-6:
                 raise ValueError(f"Движение {index}: пустой быстрый ход.")
         elif move.motion == "cut":
-            if dx > 1e-6 or dz <= 1e-6 or end[2] <= start[2]:
-                raise ValueError("Резание должно идти только вдоль +Z при постоянном X.")
+            if config.operation_mode == "turning_od":
+                if dx > 1e-6 or dz <= 1e-6 or end[2] <= start[2]:
+                    raise ValueError("OD-резание должно идти только вдоль +Z при постоянном X.")
+                if start[2] > zmin + 1e-6 or end[2] < zmax - 1e-6:
+                    raise ValueError("Каждый OD-проход должен полностью пересекать осевую длину заготовки.")
+            else:
+                if dz > 1e-6 or dx <= 1e-6 or end[0] >= start[0]:
+                    raise ValueError("Торцевание должно идти радиально к оси при постоянном Z.")
+                face_z = start[2]
+                if not float(stock.model_bounds[4]) - 1e-6 <= face_z <= float(stock.model_bounds[5]) + 1e-6:
+                    raise ValueError("Плоскость торцевания должна совпадать с передним или задним торцом CAD-модели.")
             feed = float(move.feed_rate_mm_min)
             if not math.isfinite(feed) or feed <= 0 or feed > machine.max_feed_mm_min:
                 raise ValueError("Подача траектории превышает ограничение токарного станка.")
-            if start[2] > zmin + 1e-6 or end[2] < zmax - 1e-6:
-                raise ValueError("Каждый OD-проход должен полностью пересекать осевую длину заготовки.")
         else:
             raise ValueError(f"Движение {index}: неизвестный тип {move.motion!r}.")
         points.append(end)
 
     first = _finite_point(moves[0].start, "Начальная точка")
     last = _finite_point(moves[-1].end, "Конечная точка")
-    if (
-        first[0] - center_x <= stock_radius
-        or first[2] >= zmin
-        or last[0] - center_x <= stock_radius
-        or last[2] >= zmin
-    ):
+    if config.operation_mode == "turning_od":
+        outside_stock = (
+            first[0] - center_x > stock_radius and first[2] < zmin
+            and last[0] - center_x > stock_radius and last[2] < zmin
+        )
+    else:
+        cut_faces = [move.start[2] for move in moves if move.motion == "cut"]
+        face_z = cut_faces[0] if cut_faces else math.nan
+        outside_stock = (
+            first[0] - center_x > stock_radius
+            and last[0] - center_x > stock_radius
+            and abs(first[2] - face_z) > 1e-6
+            and abs(last[2] - face_z) > 1e-6
+        )
+    if not outside_stock:
         raise ValueError("Траектория должна начинаться и завершаться вне цилиндрической заготовки.")
     if not any(move.motion == "cut" for move in moves):
         raise ValueError("В траектории нет движений резания.")
@@ -155,6 +174,8 @@ def generate_fanuc_turning_program(
                 lines.append(f"G00 X{_fmt(x_diameter(end))}")
             if dz > 1e-6:
                 lines.append(f"G00 Z{_fmt(z_work(end))}")
+        elif config.operation_mode == "turning_facing":
+            lines.append(f"G01 X{_fmt(x_diameter(end))} F{_fmt(move.feed_rate_mm_min)}")
         else:
             lines.append(f"G01 Z{_fmt(z_work(end))} F{_fmt(move.feed_rate_mm_min)}")
 

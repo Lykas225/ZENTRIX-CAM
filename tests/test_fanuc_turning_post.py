@@ -5,7 +5,9 @@ import pytest
 
 from zentrix_cam.cam_library import MACHINE_LIBRARY
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
-from zentrix_cam.turning_operations import generate_od_roughing_preview
+from zentrix_cam.turning_operations import (
+    generate_od_roughing_preview, generate_facing_turning_preview,
+)
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
     generate_fanuc_turning_program,
@@ -132,3 +134,63 @@ def test_turning_post_rejects_feed_above_machine_limit():
     bad_path = replace(path, moves=tuple(moves))
     with pytest.raises(ValueError, match="ограничение токарного станка"):
         make_program(path=bad_path)
+
+
+def sample_facing(face="front"):
+    model = SimpleNamespace(n_points=8, bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0))
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_facing_turning_preview(
+        stock, face=face, feed_rate_mm_min=180.0, rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0, max_feed_mm_min=3000.0,
+        spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    return path, stock, get_wcs_origin(stock, mode="bottom_center")
+
+
+def test_facing_preview_creates_radial_cut_at_selected_cad_face():
+    for face, expected_z in (("front", 0.0), ("back", 40.0)):
+        path, stock, _origin = sample_facing(face)
+        cut = [move for move in path.moves if move.motion == "cut"]
+        assert len(cut) == 1
+        assert cut[0].start[2] == pytest.approx(expected_z)
+        assert cut[0].end[2] == pytest.approx(expected_z)
+        assert cut[0].end[0] < cut[0].start[0]
+        assert cut[0].end[0] > stock.center[0]
+        assert path.estimated_time_seconds > 0
+
+
+def test_facing_preview_rejects_invalid_face_and_tool_limits():
+    path, stock, _origin = sample_facing()
+    with pytest.raises(ValueError, match="front или back"):
+        generate_facing_turning_preview(
+            stock, face="side", feed_rate_mm_min=180.0, rapid_rate_mm_min=6000.0,
+            safe_clearance_mm=5.0, max_feed_mm_min=3000.0,
+            spindle_rpm=900, max_spindle_rpm=4000,
+        )
+    with pytest.raises(ValueError, match="ограничение станка"):
+        generate_facing_turning_preview(
+            stock, feed_rate_mm_min=3001.0, rapid_rate_mm_min=6000.0,
+            safe_clearance_mm=5.0, max_feed_mm_min=3000.0,
+            spindle_rpm=900, max_spindle_rpm=4000,
+        )
+
+
+def test_turning_post_outputs_facing_x_feed_for_front_and_back_faces():
+    for face in ("front", "back"):
+        path, stock, origin = sample_facing(face)
+        program = generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            FanucTurningPostConfig(operation_mode="turning_facing", spindle_rpm=900),
+        )
+        assert "G01 X" in program
+        assert "G01 Z" not in program
+        assert "F180" in program
+
+
+def test_turning_post_rejects_facing_path_in_od_mode():
+    path, stock, origin = sample_facing()
+    with pytest.raises(ValueError, match="OD-резание"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            FanucTurningPostConfig(operation_mode="turning_od", spindle_rpm=900),
+        )

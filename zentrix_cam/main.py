@@ -73,7 +73,9 @@ from zentrix_cam.collision_validation import (
 )
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
-from zentrix_cam.turning_operations import generate_od_roughing_preview
+from zentrix_cam.turning_operations import (
+    generate_od_roughing_preview, generate_facing_turning_preview,
+)
 from zentrix_cam.turning_tools import (
     TURNING_TOOL_LIBRARY, normalize_custom_turning_tools, turning_tool_to_record,
     validate_turning_tool_limits,
@@ -673,8 +675,16 @@ class MainWindow(QMainWindow):
         ]
         layout.addWidget(operation_group)
 
-        turning_group = QGroupBox("ТОЧЕНИЕ · НАРУЖНЫЙ ДИАМЕТР")
+        turning_group = QGroupBox("ТОКАРНЫЕ ОПЕРАЦИИ")
         turning_form = QFormLayout(turning_group)
+        self.turning_strategy_combo = QComboBox()
+        self.turning_strategy_combo.addItem("Наружное продольное точение OD", "turning_od")
+        self.turning_strategy_combo.addItem("Торцевание", "turning_facing")
+        self.turning_face_combo = QComboBox()
+        self.turning_face_combo.addItem("Передний торец (Z−)", "front")
+        self.turning_face_combo.addItem("Задний торец (Z+)", "back")
+        turning_form.addRow("Стратегия:", self.turning_strategy_combo)
+        turning_form.addRow("Торец:", self.turning_face_combo)
         self.turning_target_diameter = self.make_spin(0.01, 100000.0, 30.0, 0.5, 3, " мм")
         self.turning_radial_step = self.make_spin(0.01, 1000.0, 0.5, 0.1, 3, " мм")
         self.turning_feed = self.make_spin(1.0, 100000.0, 200.0, 25.0, 1, " мм/мин")
@@ -713,9 +723,14 @@ class MainWindow(QMainWindow):
         self.turning_capability_note.setWordWrap(True)
         turning_form.addRow(self.turning_capability_note)
         self.turning_controls = [
+            self.turning_strategy_combo, self.turning_face_combo,
             self.turning_target_diameter, self.turning_radial_step,
             self.turning_feed, self.turning_rpm, self.turning_clearance,
         ]
+        self.turning_strategy_combo.currentIndexChanged.connect(
+            self.update_turning_strategy_visibility
+        )
+        self.update_turning_strategy_visibility()
         layout.addWidget(turning_group)
         self.turning_operation_group = turning_group
 
@@ -1015,6 +1030,18 @@ class MainWindow(QMainWindow):
         combo.setCurrentIndex(index if index >= 0 else 0)
         combo.blockSignals(False)
         self.update_turning_tool_details()
+
+    def update_turning_strategy_visibility(self, *_args):
+        is_facing = self.turning_strategy_combo.currentData() == "turning_facing"
+        for widget in (self.turning_target_diameter, self.turning_radial_step):
+            widget.setVisible(not is_facing)
+            label = self.turning_operation_group.layout().labelForField(widget)
+            if label is not None:
+                label.setVisible(not is_facing)
+        self.turning_face_combo.setVisible(is_facing)
+        face_label = self.turning_operation_group.layout().labelForField(self.turning_face_combo)
+        if face_label is not None:
+            face_label.setVisible(is_facing)
 
     def update_turning_tool_details(self, *_args):
         if not hasattr(self, "turning_tool_details"):
@@ -1761,7 +1788,7 @@ class MainWindow(QMainWindow):
     def calculate_turning_preview(self, record_operation=True):
         """Build and optionally store a limited OD turning centreline preview."""
         if self.machine_type.currentData() != "lathe":
-            QMessageBox.warning(self, "Несовместимый режим", "OD-проход доступен только для токарного станка.")
+            QMessageBox.warning(self, "Несовместимый режим", "Токарные операции доступны только для токарного станка.")
             return
         if self.stock_result is None:
             QMessageBox.information(
@@ -1789,20 +1816,36 @@ class MainWindow(QMainWindow):
                 turning_tool, spindle_rpm=turning_rpm,
                 feed_rate_mm_min=turning_feed,
             )
-            self.toolpath_result = generate_od_roughing_preview(
-                self.stock_result,
-                target_diameter_mm=self.turning_target_diameter.value(),
-                radial_depth_per_pass_mm=self.turning_radial_step.value(),
-                feed_rate_mm_min=self.turning_feed.value(),
-                rapid_rate_mm_min=machine.rapid_rate_mm_min,
-                safe_clearance_mm=self.turning_clearance.value(),
-                max_feed_mm_min=min(machine.max_feed_mm_min, turning_tool.max_feed_mm_min),
-                spindle_rpm=turning_rpm,
-                max_spindle_rpm=min(machine.max_spindle_rpm, turning_tool.max_rpm),
-            )
+            strategy_combo = getattr(self, "turning_strategy_combo", None)
+            operation_type = (
+                strategy_combo.currentData() if strategy_combo is not None else "turning_od"
+            ) or "turning_od"
+            common_limits = {
+                "feed_rate_mm_min": turning_feed,
+                "rapid_rate_mm_min": machine.rapid_rate_mm_min,
+                "safe_clearance_mm": self.turning_clearance.value(),
+                "max_feed_mm_min": min(machine.max_feed_mm_min, turning_tool.max_feed_mm_min),
+                "spindle_rpm": turning_rpm,
+                "max_spindle_rpm": min(machine.max_spindle_rpm, turning_tool.max_rpm),
+            }
+            if operation_type == "turning_facing":
+                face_combo = getattr(self, "turning_face_combo", None)
+                face = face_combo.currentData() if face_combo is not None else "front"
+                self.toolpath_result = generate_facing_turning_preview(
+                    self.stock_result, face=face, **common_limits,
+                )
+            elif operation_type == "turning_od":
+                self.toolpath_result = generate_od_roughing_preview(
+                    self.stock_result,
+                    target_diameter_mm=self.turning_target_diameter.value(),
+                    radial_depth_per_pass_mm=self.turning_radial_step.value(),
+                    **common_limits,
+                )
+            else:
+                raise ValueError(f"Неподдерживаемая токарная стратегия: {operation_type}")
             self.stock_simulation_result = None
             if any(
-                record.get("operation_type") != "turning_od"
+                record.get("operation_type") not in {"turning_od", "turning_facing"}
                 for record in self.operation_records
             ):
                 raise ValueError(
@@ -1815,7 +1858,7 @@ class MainWindow(QMainWindow):
                 turning_parameters = dict(self.capture_operation_parameters())
                 turning_parameters["turning_tool_id"] = turning_tool_id
                 record = make_operation_record(
-                    operation_type="turning_od",
+                    operation_type=operation_type,
                     parameters=turning_parameters,
                     tool_id=turning_tool_id,
                     name=result.name,
@@ -1835,14 +1878,18 @@ class MainWindow(QMainWindow):
             )
             self.stock_summary.setText(
                 f"{result.name}\n"
-                f"Радиальные проходы: {result.lane_count}\n"
-                f"Диаметр: {self.turning_target_diameter.value():.3f} мм\n"
+                f"Проходы: {result.lane_count}\n"
+                + (
+                    f"Диаметр: {self.turning_target_diameter.value():.3f} мм\n"
+                    if operation_type == "turning_od" else
+                    f"Сторона: {self.turning_face_combo.currentText()}\n"
+                )
                 f"Длина резания: {cut_length:.1f} мм\n"
                 f"Оценка времени: {result.estimated_time_seconds / 60.0:.2f} мин\n\n"
                 + "\n".join(result.warnings)
             )
             self.file_label.setText(
-                "Построен геометрический preview наружного точения. NC-код не сформирован."
+                "Построен геометрический preview токарной операции. NC-код не сформирован."
             )
             self.refresh_project_tree()
         except Exception as exc:
@@ -2029,10 +2076,10 @@ class MainWindow(QMainWindow):
             )
             return
         record = self.operation_records[index]
-        if record.get("operation_type") != "turning_od":
+        if record.get("operation_type") not in {"turning_od", "turning_facing"}:
             QMessageBox.warning(
                 self, "Неподдерживаемая операция",
-                "Токарный FANUC preview пока поддерживает только наружное продольное точение OD.",
+                "Токарный FANUC preview поддерживает только OD и торцевание.",
             )
             return
         path = self.operation_toolpaths.get(record["id"])
@@ -2067,6 +2114,7 @@ class MainWindow(QMainWindow):
                 self.stock_result,
                 origin,
                 FanucTurningPostConfig(
+                    operation_mode=record["operation_type"],
                     program_number=int(self.nc_program_number.value()),
                     tool_number=int(self.nc_tool_number.value()),
                     geometry_offset_number=int(self.turning_offset_number.value()),
@@ -2094,7 +2142,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self,
                 "Токарный NC — только предварительный просмотр",
-                "Создан общий FANUC 2-осевой preview для одной OD-операции. "
+                "Создан общий FANUC 2-осевой preview для одной токарной операции. "
                 "X выведен в диаметрах, Z — относительно G54.\n\n"
                 "Код НЕ проверен на конкретном станке и не разрешён для запуска. "
                 f"Инструмент: {turning_tool.name}; ориентация {turning_tool.orientation_code}; "
@@ -2323,6 +2371,16 @@ class MainWindow(QMainWindow):
                 "feed_rate_mm_min": self.turning_feed.value(),
                 "spindle_rpm": int(self.turning_rpm.value()),
                 "safe_clearance_mm": self.turning_clearance.value(),
+                "turning_strategy": (
+                    self.turning_strategy_combo.currentData()
+                    if getattr(self, "turning_strategy_combo", None) is not None
+                    else "turning_od"
+                ),
+                "turning_face": (
+                    self.turning_face_combo.currentData()
+                    if getattr(self, "turning_face_combo", None) is not None
+                    else "front"
+                ),
                 "turning_tool_id": (
                     self.turning_form_tool_combo.currentData()
                     if getattr(self, "turning_form_tool_combo", None) is not None
@@ -2356,7 +2414,7 @@ class MainWindow(QMainWindow):
     def apply_operation_parameters(self, operation):
         """Restore strategy, tool and parameter values from a saved record."""
         operation_type = operation["operation_type"]
-        if operation_type == "turning_od":
+        if operation_type in {"turning_od", "turning_facing"}:
             parameters = operation.get("parameters", {})
             controls = {
                 "target_diameter_mm": self.turning_target_diameter,
@@ -2368,6 +2426,16 @@ class MainWindow(QMainWindow):
             for key, control in controls.items():
                 if key in parameters:
                     control.setValue(parameters[key])
+            strategy_combo = getattr(self, "turning_strategy_combo", None)
+            if strategy_combo is not None:
+                strategy_index = strategy_combo.findData(operation_type)
+                if strategy_index >= 0:
+                    strategy_combo.setCurrentIndex(strategy_index)
+            face_combo = getattr(self, "turning_face_combo", None)
+            if face_combo is not None:
+                face_index = face_combo.findData(parameters.get("turning_face", "front"))
+                if face_index >= 0:
+                    face_combo.setCurrentIndex(face_index)
             turning_tool_id = operation.get("tool_id") or parameters.get("turning_tool_id")
             if turning_tool_id == TURNING_PREVIEW_TOOL_ID:
                 turning_tool_id = "turn_cnmg_right"

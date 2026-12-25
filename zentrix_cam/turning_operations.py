@@ -119,3 +119,85 @@ def generate_od_roughing_preview(
             "NC-экспорт для точения отключён; траектория не допущена к производственному использованию.",
         ),
     )
+
+
+def generate_facing_turning_preview(
+    stock,
+    *,
+    feed_rate_mm_min: float,
+    rapid_rate_mm_min: float,
+    safe_clearance_mm: float,
+    max_feed_mm_min: float,
+    spindle_rpm: int,
+    max_spindle_rpm: int,
+    face: str = "front",
+    center_clearance_mm: float = 0.25,
+) -> ToolpathResult:
+    """Create a single-pass radial facing preview at a CAD end face.
+
+    X is a radius from the spindle centreline. The cut stops short of the
+    centreline; insert nose geometry and machine orientation are not modeled.
+    """
+    if stock is None or stock.kind != "cylinder":
+        raise ValueError("Для торцевания нужна цилиндрическая заготовка.")
+    if face not in {"front", "back"}:
+        raise ValueError("Сторона торцевания должна быть front или back.")
+    values = (feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm,
+              max_feed_mm_min, center_clearance_mm)
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+        raise ValueError("Параметры торцевания должны быть числовыми значениями.")
+    if not all(math.isfinite(float(value)) for value in values):
+        raise ValueError("Параметры торцевания должны быть конечными числами.")
+    if min(feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm,
+           max_feed_mm_min, center_clearance_mm) <= 0:
+        raise ValueError("Подача, быстрый ход, зазор и центрирующий отступ должны быть больше нуля.")
+    if feed_rate_mm_min > max_feed_mm_min:
+        raise ValueError(f"Подача превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
+    if not isinstance(spindle_rpm, int) or isinstance(spindle_rpm, bool):
+        raise ValueError("Обороты должны быть целым числом.")
+    if not isinstance(max_spindle_rpm, int) or isinstance(max_spindle_rpm, bool):
+        raise ValueError("Предел оборотов должен быть целым числом.")
+    if not 1 <= spindle_rpm <= max_spindle_rpm:
+        raise ValueError(f"Обороты превышают ограничение станка ({max_spindle_rpm} об/мин).")
+    try:
+        stock_radius = float(stock.dimensions[0]) / 2.0
+        center_x, center_y = float(stock.center[0]), float(stock.center[1])
+        model_zmin, model_zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("Геометрия цилиндрической заготовки повреждена.") from None
+    if not all(math.isfinite(value) for value in (stock_radius, center_x, center_y, model_zmin, model_zmax)):
+        raise ValueError("Геометрия заготовки содержит некорректные значения.")
+    if stock_radius <= center_clearance_mm or model_zmax <= model_zmin:
+        raise ValueError("Размеры заготовки не подходят для торцевания.")
+    face_z = model_zmin if face == "front" else model_zmax
+    approach_z = face_z - safe_clearance_mm if face == "front" else face_z + safe_clearance_mm
+    outer_radius = stock_radius + safe_clearance_mm
+    inner_radius = center_clearance_mm
+    current = (center_x + outer_radius, center_y, approach_z)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(value) for value in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    add((center_x + outer_radius, center_y, face_z), "rapid")
+    add((center_x + inner_radius, center_y, face_z), "cut", feed_rate_mm_min)
+    add((center_x + outer_radius, center_y, face_z), "rapid")
+    add((center_x + outer_radius, center_y, approach_z), "rapid")
+    cut_length = outer_radius - inner_radius
+    rapid_length = 2.0 * safe_clearance_mm + cut_length
+    estimated = cut_length / feed_rate_mm_min * 60.0 + rapid_length / rapid_rate_mm_min * 60.0
+    return ToolpathResult(
+        name=("Торцевание переднего торца" if face == "front" else "Торцевание заднего торца")
+             + " — геометрический preview",
+        moves=tuple(moves), pass_levels_mm=(face_z,), lane_count=1,
+        stepover_mm=cut_length, estimated_time_seconds=estimated,
+        warnings=(
+            "Это ограниченный однопроходный preview торцевания по радиусу X.",
+            "Положение пластины и её радиус вершины не компенсируются.",
+            "Патрон, кулачки, задняя бабка, державка и кинематика станка не моделируются.",
+            "Проверьте подход, отвод и направление резания в симуляторе конкретного ЧПУ.",
+        ),
+    )

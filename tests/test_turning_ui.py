@@ -31,6 +31,14 @@ def make_lathe_controls():
         control.setRange(0.0, 100000.0)
         control.setValue(value)
         controls[name] = control
+    strategy = QComboBox()
+    strategy.addItem("OD", "turning_od")
+    strategy.addItem("Facing", "turning_facing")
+    face = QComboBox()
+    face.addItem("Front", "front")
+    face.addItem("Back", "back")
+    controls["turning_strategy_combo"] = strategy
+    controls["turning_face_combo"] = face
     return machine, controls
 
 
@@ -54,6 +62,8 @@ def test_capture_turning_operation_parameters(qapp):
         "feed_rate_mm_min": 180.0,
         "spindle_rpm": 900,
         "safe_clearance_mm": 5.0,
+        "turning_strategy": "turning_od",
+        "turning_face": "front",
         "turning_tool_id": "turn_cnmg_right",
     }
 
@@ -209,3 +219,17 @@ def test_update_selected_turning_operation_keeps_type_and_identity(qapp):
         "turning_tool_id": "turn_cnmg_right",
     }
     assert "turn-update" not in instance.operation_toolpaths
+
+
+def test_apply_turning_facing_operation_restores_face_selection(qapp):
+    machine, controls = make_lathe_controls()
+    instance = SimpleNamespace(**controls)
+    operation = make_operation_record(
+        "turning_facing",
+        {"feed_rate_mm_min": 180.0, "spindle_rpm": 900,
+         "safe_clearance_mm": 5.0, "turning_face": "back"},
+        "turn_cnmg_right",
+    )
+    MainWindow.apply_operation_parameters(instance, operation)
+    assert instance.turning_strategy_combo.currentData() == "turning_facing"
+    assert instance.turning_face_combo.currentData() == "back"
