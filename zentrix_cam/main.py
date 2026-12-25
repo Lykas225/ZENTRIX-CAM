@@ -580,7 +580,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(nc_group)
 
         operation_group = QGroupBox("ОПЕРАЦИЯ 2.5D")
-        operation_form = QFormLayout(operation_group)
+        self.operation_form = QFormLayout(operation_group)
+        operation_form = self.operation_form
 
         self.operation_strategy = QComboBox()
         self.operation_strategy.addItem("Торцевание", "facing")
@@ -721,6 +722,10 @@ class MainWindow(QMainWindow):
         self.tool_combo.currentIndexChanged.connect(self.update_tool_description)
         self.tool_combo.currentIndexChanged.connect(self.update_cutting_estimate)
         self.operation_strategy.currentIndexChanged.connect(self.update_strategy_tool)
+        self.operation_strategy.currentIndexChanged.connect(
+            self.update_operation_parameter_visibility
+        )
+        self.update_operation_parameter_visibility()
         self.material.currentIndexChanged.connect(self.update_tool_description)
         self.wcs_mode.currentIndexChanged.connect(self.update_wcs)
         self.update_tool_description()
@@ -1306,6 +1311,31 @@ class MainWindow(QMainWindow):
         index = self.tool_combo.findData(target_tool)
         if index >= 0:
             self.tool_combo.setCurrentIndex(index)
+
+    def update_operation_parameter_visibility(self, *_args):
+        """Show only parameters that apply to the selected 2.5D strategy."""
+        strategy = self.operation_strategy.currentData()
+        visibility = {
+            self.stepover: strategy in {"facing", "pocket", "circular_pocket"},
+            self.depth_per_pass: strategy != "drilling",
+            self.feature_center_x: strategy in {"pocket", "circular_pocket", "contour"},
+            self.feature_center_y: strategy in {"pocket", "circular_pocket", "contour"},
+            self.pocket_width: strategy in {"pocket", "contour"},
+            self.pocket_height: strategy in {"pocket", "contour"},
+            self.circular_pocket_diameter: strategy == "circular_pocket",
+            self.contour_mode: strategy == "contour",
+            self.contour_corner_radius: strategy == "contour",
+            self.slot_start_x: strategy in {"slot", "drilling"},
+            self.slot_start_y: strategy in {"slot", "drilling"},
+            self.slot_end_x: strategy == "slot",
+            self.slot_end_y: strategy == "slot",
+            self.drill_columns: strategy == "drilling",
+            self.drill_rows: strategy == "drilling",
+            self.drill_spacing_x: strategy == "drilling",
+            self.drill_spacing_y: strategy == "drilling",
+        }
+        for widget, visible in visibility.items():
+            self.operation_form.setRowVisible(widget, visible)
 
     def update_tool_description(self):
         tool = self.current_tool()
