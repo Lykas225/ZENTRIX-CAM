@@ -55,7 +55,7 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
 
 @pytest.mark.parametrize("machine_type", ["lathe", "mill_turn"])
 def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
-    from PySide6.QtWidgets import QLabel, QPushButton
+    from PySide6.QtWidgets import QLabel, QPushButton, QGroupBox
 
     machine = QComboBox()
     machine.addItem(machine_type, machine_type)
@@ -65,24 +65,32 @@ def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
     path_button = QPushButton()
     export_button = QPushButton()
     note = QLabel()
+    stock_type = QComboBox()
+    stock_type.addItem("Прямоугольная", "block")
+    stock_type.addItem("Цилиндрическая", "cylinder")
     instance = SimpleNamespace(
         machine_type=machine,
         milling_operation_controls=controls,
         path_button=path_button,
         export_nc_button=export_button,
         operation_capability_note=note,
+        turning_operation_group=QGroupBox(),
+        stock_type=stock_type,
     )
 
     MainWindow.update_machine_capability_ui(instance)
 
     assert all(not control.isEnabled() for control in controls)
-    assert not path_button.isEnabled()
+    assert path_button.isEnabled() is (machine_type == "lathe")
     assert not export_button.isEnabled()
+    assert instance.turning_operation_group.isEnabled() is (machine_type == "lathe")
+    assert stock_type.isEnabled() is (machine_type != "lathe")
+    assert stock_type.currentData() == ("cylinder" if machine_type == "lathe" else "block")
     assert note.text()
 
 
 def test_milling_machine_enables_2p5d_controls(qapp):
-    from PySide6.QtWidgets import QLabel, QPushButton
+    from PySide6.QtWidgets import QLabel, QPushButton, QGroupBox
 
     machine = QComboBox()
     machine.addItem("Фрезерный", "mill")
@@ -90,12 +98,17 @@ def test_milling_machine_enables_2p5d_controls(qapp):
     path_button = QPushButton()
     export_button = QPushButton()
     note = QLabel()
+    stock_type = QComboBox()
+    stock_type.addItem("Прямоугольная", "block")
+    stock_type.addItem("Цилиндрическая", "cylinder")
     instance = SimpleNamespace(
         machine_type=machine,
         milling_operation_controls=controls,
         path_button=path_button,
         export_nc_button=export_button,
         operation_capability_note=note,
+        turning_operation_group=QGroupBox(),
+        stock_type=stock_type,
     )
 
     MainWindow.update_machine_capability_ui(instance)
@@ -106,14 +119,13 @@ def test_milling_machine_enables_2p5d_controls(qapp):
     assert "2.5D" in note.text()
 
 
-@pytest.mark.parametrize("machine_type", ["lathe", "mill_turn"])
-def test_calculate_toolpath_rejects_non_milling_machine(
-    qapp, monkeypatch, machine_type
+def test_calculate_toolpath_rejects_unsupported_mill_turn_machine(
+    qapp, monkeypatch
 ):
     from PySide6.QtWidgets import QMessageBox
 
     machine = QComboBox()
-    machine.addItem(machine_type, machine_type)
+    machine.addItem("Токарно-фрезерный", "mill_turn")
     messages = []
     monkeypatch.setattr(
         QMessageBox, "warning", lambda *args: messages.append(args)
@@ -132,3 +144,17 @@ def test_calculate_toolpath_rejects_non_milling_machine(
     assert instance.stock_simulation_result is None
     assert messages
     assert "2.5D" in messages[0][2]
+
+
+def test_calculate_toolpath_routes_lathe_to_od_preview(qapp):
+    machine = QComboBox()
+    machine.addItem("Токарный", "lathe")
+    calls = []
+    instance = SimpleNamespace(
+        machine_type=machine,
+        calculate_turning_preview=lambda: calls.append("turning"),
+    )
+
+    MainWindow.calculate_toolpath(instance)
+
+    assert calls == ["turning"]

@@ -1,0 +1,121 @@
+"""Conservative OD turning preview for cylindrical stock, without NC output."""
+from __future__ import annotations
+
+import math
+
+from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
+
+
+def generate_od_roughing_preview(
+    stock,
+    *,
+    target_diameter_mm: float,
+    radial_depth_per_pass_mm: float,
+    feed_rate_mm_min: float,
+    rapid_rate_mm_min: float,
+    safe_clearance_mm: float,
+    max_feed_mm_min: float,
+    spindle_rpm: int,
+    max_spindle_rpm: int,
+    minimum_skin_mm: float = 0.5,
+) -> ToolpathResult:
+    """Create an X-radius/Z-axis OD roughing centreline preview.
+
+    X stores the radial distance from the cylinder axis in the neutral preview.
+    This function deliberately does not generate NC code or model insert geometry.
+    """
+    if stock is None or stock.kind != "cylinder":
+        raise ValueError("Для продольного точения нужна цилиндрическая заготовка.")
+    values = (
+        target_diameter_mm, radial_depth_per_pass_mm, feed_rate_mm_min,
+        rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min,
+        minimum_skin_mm,
+    )
+    if not all(math.isfinite(float(value)) for value in values):
+        raise ValueError("Параметры точения должны быть конечными числами.")
+    if target_diameter_mm <= 0 or radial_depth_per_pass_mm <= 0:
+        raise ValueError("Диаметр и глубина резания за проход должны быть больше нуля.")
+    if feed_rate_mm_min <= 0 or rapid_rate_mm_min <= 0 or safe_clearance_mm <= 0:
+        raise ValueError("Подача, быстрый ход и безопасный зазор должны быть больше нуля.")
+    if max_feed_mm_min <= 0 or minimum_skin_mm < 0:
+        raise ValueError("Предел подачи должен быть положительным, защитный слой — неотрицательным.")
+    if feed_rate_mm_min > max_feed_mm_min:
+        raise ValueError(f"Подача превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
+    if not isinstance(spindle_rpm, int) or isinstance(spindle_rpm, bool):
+        raise ValueError("Обороты должны быть целым числом.")
+    if not 1 <= spindle_rpm <= int(max_spindle_rpm):
+        raise ValueError(f"Обороты превышают ограничение станка ({int(max_spindle_rpm)} об/мин).")
+
+    try:
+        stock_radius = float(stock.dimensions[0]) / 2.0
+        center_x, center_y = float(stock.center[0]), float(stock.center[1])
+        zmin, zmax = float(stock.bounds[4]), float(stock.bounds[5])
+        allowance = float(stock.allowance)
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("Геометрия цилиндрической заготовки повреждена.") from None
+    if not all(math.isfinite(v) for v in (stock_radius, center_x, center_y, zmin, zmax, allowance)):
+        raise ValueError("Геометрия заготовки содержит некорректные значения.")
+    if stock_radius <= 0 or zmax <= zmin or allowance < 0:
+        raise ValueError("Геометрия цилиндрической заготовки некорректна.")
+
+    protected_radius = stock_radius - allowance + minimum_skin_mm
+    target_radius = float(target_diameter_mm) / 2.0
+    if target_radius < protected_radius - 1e-9:
+        raise ValueError(
+            f"Диаметр меньше защитной границы CAD-габарита. "
+            f"Минимум с защитным слоем: {2.0 * protected_radius:.3f} мм."
+        )
+    if target_radius >= stock_radius - 1e-9:
+        raise ValueError("Чистовой диаметр должен быть меньше диаметра заготовки.")
+
+    radial_depth = stock_radius - target_radius
+    pass_count = max(1, int(math.ceil(radial_depth / radial_depth_per_pass_mm)))
+    if pass_count > 10000:
+        raise ValueError("Слишком много радиальных проходов: уменьшите число проходов или увеличьте глубину за проход.")
+    radii = tuple(
+        stock_radius - radial_depth * index / pass_count
+        for index in range(1, pass_count + 1)
+    )
+    z_start = zmin - safe_clearance_mm
+    z_end = zmax + safe_clearance_mm
+    clearance_radius = stock_radius + safe_clearance_mm
+    current = (center_x + clearance_radius, center_y, z_start)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(value) for value in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    for radius in radii:
+        add((center_x + radius, center_y, z_start), "rapid")
+        add((center_x + radius, center_y, z_end), "cut", feed_rate_mm_min)
+        add((center_x + clearance_radius, center_y, z_end), "rapid")
+        add((center_x + clearance_radius, center_y, z_start), "rapid")
+
+    cut_length = sum(
+        math.dist(move.start, move.end) for move in moves if move.motion == "cut"
+    )
+    rapid_length = sum(
+        math.dist(move.start, move.end) for move in moves if move.motion == "rapid"
+    )
+    estimated = (
+        cut_length / feed_rate_mm_min * 60.0
+        + rapid_length / rapid_rate_mm_min * 60.0
+    )
+    return ToolpathResult(
+        name="Наружное продольное точение — геометрический preview",
+        moves=tuple(moves),
+        pass_levels_mm=radii,
+        lane_count=len(radii),
+        stepover_mm=radial_depth / pass_count,
+        estimated_time_seconds=estimated,
+        warnings=(
+            "Это только геометрический preview продольного наружного точения по оси Z.",
+            "X в preview задан как радиус; диаметр и формат оси X для ЧПУ здесь не формируются.",
+            "Радиус вершины и ориентация резца, державка, револьвер и коррекция инструмента не моделируются.",
+            "Не моделируются патрон, кулачки, задняя бабка, отрезная зона и кинематика станка.",
+            "NC-экспорт для точения отключён; траектория не допущена к производственному использованию.",
+        ),
+    )

@@ -1,0 +1,125 @@
+from types import SimpleNamespace
+import math
+
+import pytest
+
+from zentrix_cam.cam_setup import create_stock
+from zentrix_cam.turning_operations import generate_od_roughing_preview
+
+
+def cylindrical_stock():
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+    )
+    return create_stock(model, kind="cylinder", allowance=2.0)
+
+
+def make_preview(**overrides):
+    options = {
+        "target_diameter_mm": 30.0,
+        "radial_depth_per_pass_mm": 0.5,
+        "feed_rate_mm_min": 180.0,
+        "rapid_rate_mm_min": 6000.0,
+        "safe_clearance_mm": 5.0,
+        "max_feed_mm_min": 3000.0,
+        "spindle_rpm": 900,
+        "max_spindle_rpm": 4000,
+    }
+    options.update(overrides)
+    return generate_od_roughing_preview(cylindrical_stock(), **options)
+
+
+def test_od_preview_generates_connected_radial_passes_and_axial_cuts():
+    result = make_preview()
+
+    assert result.name.startswith("Наружное продольное точение")
+    assert result.lane_count == len(result.pass_levels_mm)
+    assert result.lane_count >= 2
+    assert result.estimated_time_seconds > 0
+    assert len([move for move in result.moves if move.motion == "cut"]) == result.lane_count
+    for previous, current in zip(result.moves, result.moves[1:]):
+        assert previous.end == pytest.approx(current.start)
+    for move in result.moves:
+        if move.motion == "cut":
+            assert move.start[0] == pytest.approx(move.end[0])
+            assert move.start[1] == pytest.approx(move.end[1])
+            assert move.end[2] > move.start[2]
+        else:
+            changed_axes = sum(
+                abs(move.end[i] - move.start[i]) > 1e-9 for i in range(3)
+            )
+            assert changed_axes <= 1
+
+
+def test_od_preview_keeps_radial_skin_over_conservative_cad_envelope():
+    stock = cylindrical_stock()
+    minimum_diameter = stock.dimensions[0] - 2.0 * stock.allowance + 1.0
+    result = generate_od_roughing_preview(
+        stock,
+        target_diameter_mm=minimum_diameter,
+        radial_depth_per_pass_mm=0.5,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    assert result.pass_levels_mm[-1] >= stock.dimensions[0] / 2 - stock.allowance + 0.5 - 1e-9
+
+
+def test_od_preview_rejects_diameter_that_crosses_protected_cad_envelope():
+    with pytest.raises(ValueError, match="защитной границы"):
+        make_preview(target_diameter_mm=28.0)
+
+
+def test_od_preview_rejects_target_diameter_not_smaller_than_stock():
+    stock = cylindrical_stock()
+    with pytest.raises(ValueError, match="меньше диаметра заготовки"):
+        generate_od_roughing_preview(
+            stock,
+            target_diameter_mm=stock.dimensions[0],
+            radial_depth_per_pass_mm=0.5,
+            feed_rate_mm_min=180.0,
+            rapid_rate_mm_min=6000.0,
+            safe_clearance_mm=5.0,
+            max_feed_mm_min=3000.0,
+            spindle_rpm=900,
+            max_spindle_rpm=4000,
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("feed_rate_mm_min", 3001.0, "превышает ограничение станка"),
+        ("spindle_rpm", 4001, "Обороты превышают"),
+        ("radial_depth_per_pass_mm", 0.0, "должны быть больше нуля"),
+        ("safe_clearance_mm", -1.0, "зазор"),
+        ("target_diameter_mm", math.nan, "конечными числами"),
+    ],
+)
+def test_od_preview_rejects_invalid_or_over_limit_parameters(field, value, message):
+    with pytest.raises(ValueError, match=message):
+        make_preview(**{field: value})
+
+
+def test_od_preview_rejects_rectangular_stock():
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+    )
+    block = create_stock(model, kind="block", allowance=2.0)
+    with pytest.raises(ValueError, match="цилиндрическая"):
+        generate_od_roughing_preview(
+            block,
+            target_diameter_mm=30.0,
+            radial_depth_per_pass_mm=0.5,
+            feed_rate_mm_min=180.0,
+            rapid_rate_mm_min=6000.0,
+            safe_clearance_mm=5.0,
+            max_feed_mm_min=3000.0,
+            spindle_rpm=900,
+            max_spindle_rpm=4000,
+        )

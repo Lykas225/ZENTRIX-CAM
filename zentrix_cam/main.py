@@ -72,6 +72,7 @@ from zentrix_cam.collision_validation import (
 )
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
+from zentrix_cam.turning_operations import generate_od_roughing_preview
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
@@ -660,6 +661,32 @@ class MainWindow(QMainWindow):
             self.cutting_estimate,
         ]
         layout.addWidget(operation_group)
+
+        turning_group = QGroupBox("ТОЧЕНИЕ · НАРУЖНЫЙ ДИАМЕТР")
+        turning_form = QFormLayout(turning_group)
+        self.turning_target_diameter = self.make_spin(0.01, 100000.0, 30.0, 0.5, 3, " мм")
+        self.turning_radial_step = self.make_spin(0.01, 1000.0, 0.5, 0.1, 3, " мм")
+        self.turning_feed = self.make_spin(1.0, 100000.0, 200.0, 25.0, 1, " мм/мин")
+        self.turning_rpm = self.make_spin(1, 100000, 1000, 100, 0, " об/мин")
+        self.turning_clearance = self.make_spin(0.1, 1000.0, 5.0, 1.0, 2, " мм")
+        turning_form.addRow("Чистовой диаметр X:", self.turning_target_diameter)
+        turning_form.addRow("Глубина резания за проход:", self.turning_radial_step)
+        turning_form.addRow("Подача:", self.turning_feed)
+        turning_form.addRow("Обороты шпинделя:", self.turning_rpm)
+        turning_form.addRow("Осевой/радиальный зазор:", self.turning_clearance)
+        self.turning_capability_note = QLabel(
+            "Предварительный OD-проход по оси Z. Радиус вершины, ориентация резца, "
+            "патрон и кинематика станка не моделируются. NC-экспорт для точения отключён."
+        )
+        self.turning_capability_note.setObjectName("muted")
+        self.turning_capability_note.setWordWrap(True)
+        turning_form.addRow(self.turning_capability_note)
+        self.turning_controls = [
+            self.turning_target_diameter, self.turning_radial_step,
+            self.turning_feed, self.turning_rpm, self.turning_clearance,
+        ]
+        layout.addWidget(turning_group)
+        self.turning_operation_group = turning_group
 
         self.stock_button = QPushButton("РАССЧИТАТЬ ЗАГОТОВКУ")
         self.stock_button.setMinimumHeight(38)
@@ -1334,15 +1361,26 @@ class MainWindow(QMainWindow):
         """Lock 2.5D milling controls unless a milling machine is selected."""
         machine_type = self.machine_type.currentData()
         milling_enabled = machine_type == "mill"
+        turning_enabled = machine_type == "lathe"
         for control in self.milling_operation_controls:
             control.setEnabled(milling_enabled)
-        self.path_button.setEnabled(milling_enabled)
+        self.turning_operation_group.setEnabled(turning_enabled)
+        self.turning_operation_group.setVisible(turning_enabled)
+        stock_index = self.stock_type.findData("cylinder")
+        if turning_enabled and stock_index >= 0:
+            self.stock_type.setCurrentIndex(stock_index)
+        self.stock_type.setEnabled(not turning_enabled)
+        self.path_button.setEnabled(milling_enabled or turning_enabled)
+        self.path_button.setText(
+            "РАССЧИТАТЬ OD-ПРОХОД" if turning_enabled
+            else "РАССЧИТАТЬ ТРАЕКТОРИЮ"
+        )
         self.export_nc_button.setEnabled(milling_enabled)
 
         if machine_type == "lathe":
             message = (
-                "Токарные стратегии ещё не реализованы. Выберите фрезерный "
-                "станок для доступных операций 2.5D."
+                "Доступен только предварительный продольный OD-проход. "
+                "Торцевание, канавки, резьба и расточка ещё не реализованы."
             )
         elif machine_type == "mill_turn":
             message = (
@@ -1497,9 +1535,13 @@ class MainWindow(QMainWindow):
             return
 
         try:
+            stock_kind = (
+                "cylinder" if self.machine_type.currentData() == "lathe"
+                else self.stock_type.currentData()
+            )
             self.stock_result = create_stock(
                 self.mesh,
-                kind=self.stock_type.currentData(),
+                kind=stock_kind,
                 allowance=self.allowance.value(),
             )
             self.wcs_origin = get_wcs_origin(
@@ -1513,6 +1555,9 @@ class MainWindow(QMainWindow):
 
             dx, dy, dz = self.stock_result.dimensions
             x, y, z = self.wcs_origin
+            if self.machine_type.currentData() == "lathe":
+                minimum_diameter = max(0.01, dx - 2.0 * self.stock_result.allowance + 1.0)
+                self.turning_target_diameter.setValue(minimum_diameter)
             self.stock_summary.setText(
                 f"Заготовка: {self.stock_type.currentText()}\n"
                 f"X: {dx:.3f} мм\nY: {dy:.3f} мм\nZ: {dz:.3f} мм\n\n"
@@ -1529,6 +1574,8 @@ class MainWindow(QMainWindow):
     def refresh_stock_simulation_sequence(self):
         """Rebuild the remaining-stock preview from every operation in project order."""
         self.stock_simulation_result = None
+        if self.machine_type.currentData() != "mill":
+            return
         if self.stock_result is None or not self.operation_records:
             return
         if any(record["id"] not in self.operation_toolpaths for record in self.operation_records):
@@ -1554,7 +1601,54 @@ class MainWindow(QMainWindow):
                 f"{simulation_error}"
             )
 
+    def calculate_turning_preview(self):
+        """Build a limited OD turning centreline preview; no NC output is enabled."""
+        if self.stock_result is None:
+            QMessageBox.information(
+                self, "Нет заготовки", "Сначала рассчитайте цилиндрическую заготовку."
+            )
+            return
+        try:
+            machine = self.current_machine()
+            self.toolpath_result = generate_od_roughing_preview(
+                self.stock_result,
+                target_diameter_mm=self.turning_target_diameter.value(),
+                radial_depth_per_pass_mm=self.turning_radial_step.value(),
+                feed_rate_mm_min=self.turning_feed.value(),
+                rapid_rate_mm_min=machine.rapid_rate_mm_min,
+                safe_clearance_mm=self.turning_clearance.value(),
+                max_feed_mm_min=machine.max_feed_mm_min,
+                spindle_rpm=int(self.turning_rpm.value()),
+                max_spindle_rpm=machine.max_spindle_rpm,
+            )
+            self.stock_simulation_result = None
+            self.refresh_scene(reset_camera=False)
+            result = self.toolpath_result
+            cut_length = sum(
+                math.dist(move.start, move.end)
+                for move in result.moves if move.motion == "cut"
+            )
+            self.stock_summary.setText(
+                f"{result.name}\n"
+                f"Радиальные проходы: {result.lane_count}\n"
+                f"Диаметр: {self.turning_target_diameter.value():.3f} мм\n"
+                f"Длина резания: {cut_length:.1f} мм\n"
+                f"Оценка времени: {result.estimated_time_seconds / 60.0:.2f} мин\n\n"
+                + "\n".join(result.warnings)
+            )
+            self.file_label.setText(
+                "Построен геометрический preview наружного точения. NC-код не сформирован."
+            )
+            self.refresh_project_tree()
+        except Exception as exc:
+            self.toolpath_result = None
+            self.refresh_scene(reset_camera=False)
+            QMessageBox.warning(self, "Ошибка расчёта точения", str(exc))
+
     def calculate_toolpath(self, record_operation=True):
+        if self.machine_type.currentData() == "lathe":
+            self.calculate_turning_preview()
+            return
         if self.stock_result is None:
             QMessageBox.information(
                 self, "Нет заготовки", "Сначала рассчитайте заготовку."
