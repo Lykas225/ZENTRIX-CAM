@@ -110,8 +110,12 @@ def generate_fanuc_turning_program(
                 if dz > 1e-6 or dx <= 1e-6 or end[0] >= start[0]:
                     raise ValueError("Торцевание должно идти радиально к оси при постоянном Z.")
                 face_z = start[2]
-                if not float(stock.model_bounds[4]) - 1e-6 <= face_z <= float(stock.model_bounds[5]) + 1e-6:
+                model_zmin = float(stock.model_bounds[4])
+                model_zmax = float(stock.model_bounds[5])
+                if min(abs(face_z - model_zmin), abs(face_z - model_zmax)) > 1e-6:
                     raise ValueError("Плоскость торцевания должна совпадать с передним или задним торцом CAD-модели.")
+                if start_radius <= stock_radius:
+                    raise ValueError("Торцевание должно начинаться снаружи радиального габарита заготовки.")
             feed = float(move.feed_rate_mm_min)
             if not math.isfinite(feed) or feed <= 0 or feed > machine.max_feed_mm_min:
                 raise ValueError("Подача траектории превышает ограничение токарного станка.")
@@ -127,9 +131,12 @@ def generate_fanuc_turning_program(
             and last[0] - center_x > stock_radius and last[2] < zmin
         )
     else:
-        cut_faces = [move.start[2] for move in moves if move.motion == "cut"]
+        cut_faces = [float(move.start[2]) for move in moves if move.motion == "cut"]
         face_z = cut_faces[0] if cut_faces else math.nan
+        same_face = bool(cut_faces) and all(abs(value - face_z) <= 1e-6 for value in cut_faces)
         outside_stock = (
+            same_face
+            and
             first[0] - center_x > stock_radius
             and last[0] - center_x > stock_radius
             and abs(first[2] - face_z) > 1e-6

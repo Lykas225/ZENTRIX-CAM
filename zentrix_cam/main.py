@@ -716,8 +716,8 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Параметры:", self.turning_tool_details)
         turning_form.addRow("Осевой/радиальный зазор:", self.turning_clearance)
         self.turning_capability_note = QLabel(
-            "Предварительный OD-проход по оси Z. Радиус вершины, ориентация резца, "
-            "патрон и кинематика станка не моделируются. Доступен только ограниченный FANUC NC preview."
+            "Доступны ограниченные OD-продольный проход и торцевание. Радиус вершины, "
+            "ориентация резца, патрон и кинематика станка не моделируются. FANUC NC preview ограничен."
         )
         self.turning_capability_note.setObjectName("muted")
         self.turning_capability_note.setWordWrap(True)
@@ -2080,7 +2080,7 @@ class MainWindow(QMainWindow):
         if index is None:
             QMessageBox.information(
                 self, "Операция не выбрана",
-                "Выберите рассчитанную OD-операцию в истории.",
+                "Выберите рассчитанную токарную операцию в истории.",
             )
             return
         record = self.operation_records[index]
@@ -2094,7 +2094,7 @@ class MainWindow(QMainWindow):
         if path is None:
             QMessageBox.information(
                 self, "Нет траектории",
-                "Сначала рассчитайте выбранную OD-операцию.",
+                "Сначала рассчитайте выбранную токарную операцию.",
             )
             return
 

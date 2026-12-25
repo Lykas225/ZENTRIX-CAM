@@ -23,7 +23,7 @@ Autodesk CPS files and is not a port of an Autodesk post.
 
 - Only the fanuc_milling profile is accepted for NC export.
 - The milling writer accepts only milling mode and supported 2.5D milling paths.
-- A separate restricted turning writer accepts one OD longitudinal turning operation; it does not support facing, boring, grooving, parting or threading.
+- A separate restricted turning writer accepts one OD longitudinal turning or one end-facing operation; it does not support boring, grooving, parting or threading.
 - Mill-turn remains blocked.
 - G54 is the only supported work offset.
 - Rapid moves that combine Z with X/Y are rejected.
@@ -52,7 +52,7 @@ procedures before any physical run. A successful software build does not
 validate machine compatibility.
 
 A separate generic two-axis FANUC turning preview writer is available for one
-OD roughing operation. It emits diameter X and G54-relative Z, configurable
+OD roughing or end-facing operation. It emits diameter X and G54-relative Z, configurable
 tool/geometry offset numbers and a mandatory operator stop. It does not apply
 insert nose-radius compensation or machine-specific turret orientation and
 must not be treated as production code.
