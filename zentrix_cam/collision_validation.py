@@ -262,9 +262,18 @@ def _validated_obstacle_mesh(obstacle: MeshObstacle):
 
 def _mesh_intersects(first, second) -> bool:
     """Use VTK's triangle-cell collision filter for two closed surface meshes."""
+    from vtkmodules.vtkCommonTransforms import vtkTransform
     from vtkmodules.vtkFiltersModeling import vtkCollisionDetectionFilter
 
     collision = vtkCollisionDetectionFilter()
+    # VTK requires an explicit transform (or matrix) for each input.
+    # Identity transforms keep both meshes in the shared CAM coordinate frame.
+    first_transform = vtkTransform()
+    first_transform.Identity()
+    second_transform = vtkTransform()
+    second_transform.Identity()
+    collision.SetTransform(0, first_transform)
+    collision.SetTransform(1, second_transform)
     collision.SetInputData(0, first)
     collision.SetInputData(1, second)
     collision.SetCollisionModeToAllContacts()
