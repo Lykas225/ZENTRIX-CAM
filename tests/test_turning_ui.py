@@ -54,6 +54,7 @@ def test_capture_turning_operation_parameters(qapp):
         "feed_rate_mm_min": 180.0,
         "spindle_rpm": 900,
         "safe_clearance_mm": 5.0,
+        "turning_tool_id": "turn_cnmg_right",
     }
 
 

@@ -901,10 +901,15 @@ class MainWindow(QMainWindow):
             if old_record["operation_type"] == "turning_od":
                 if self.machine_type.currentData() != "lathe":
                     raise ValueError("Для изменения токарной операции выберите токарный станок.")
+                turning_combo = getattr(self, "turning_form_tool_combo", None)
+                turning_tool_id = (
+                    turning_combo.currentData() if turning_combo is not None
+                    else old_record.get("tool_id")
+                ) or old_record.get("parameters", {}).get("turning_tool_id") or "turn_cnmg_right"
                 updated = make_operation_record(
                     operation_type="turning_od",
                     parameters=self.capture_operation_parameters(),
-                    tool_id=self.turning_form_tool_combo.currentData(),
+                    tool_id=turning_tool_id,
                     name=old_record["name"],
                     operation_id=old_record["id"],
                 )
@@ -1782,10 +1787,15 @@ class MainWindow(QMainWindow):
                 )
             result = self.toolpath_result
             if record_operation:
+                turning_combo = getattr(self, "turning_form_tool_combo", None)
+                turning_tool_id = (
+                    turning_combo.currentData() if turning_combo is not None
+                    else None
+                ) or "turn_cnmg_right"
                 record = make_operation_record(
                     operation_type="turning_od",
                     parameters=self.capture_operation_parameters(),
-                    tool_id=self.turning_form_tool_combo.currentData(),
+                    tool_id=turning_tool_id,
                     name=result.name,
                 )
                 self.operation_records.append(record)
@@ -2282,7 +2292,11 @@ class MainWindow(QMainWindow):
                 "feed_rate_mm_min": self.turning_feed.value(),
                 "spindle_rpm": int(self.turning_rpm.value()),
                 "safe_clearance_mm": self.turning_clearance.value(),
-                "turning_tool_id": self.turning_form_tool_combo.currentData(),
+                "turning_tool_id": (
+                    self.turning_form_tool_combo.currentData()
+                    if getattr(self, "turning_form_tool_combo", None) is not None
+                    else "turn_cnmg_right"
+                ),
             }
         return {
             "stepover_percent": self.stepover.value(),
@@ -2326,7 +2340,9 @@ class MainWindow(QMainWindow):
             turning_tool_id = operation.get("tool_id") or parameters.get("turning_tool_id")
             if turning_tool_id == TURNING_PREVIEW_TOOL_ID:
                 turning_tool_id = "turn_cnmg_right"
-            self.refresh_turning_tool_combo(turning_tool_id)
+            refresh_turning_tools = getattr(self, "refresh_turning_tool_combo", None)
+            if callable(refresh_turning_tools):
+                refresh_turning_tools(turning_tool_id)
             return
         strategy_index = self.operation_strategy.findData(operation_type)
         if strategy_index >= 0:
