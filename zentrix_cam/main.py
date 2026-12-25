@@ -69,7 +69,7 @@ from zentrix_cam.toolpath_engine import (
 from zentrix_cam.toolpath_validation import validate_toolpath_result
 from zentrix_cam.collision_validation import (
     FixtureBox, MeshObstacle, check_fixture_collisions, check_mesh_collisions,
-    make_mesh_obstacle,
+    check_turning_fixture_collisions, make_mesh_obstacle,
 )
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
@@ -1316,6 +1316,25 @@ class MainWindow(QMainWindow):
         self.refresh_scene(reset_camera=False)
 
     def run_mesh_collision_check(self):
+        selected_record = next(
+            (
+                item for item in self.operation_records
+                if item["id"] == self.selected_operation_id
+            ),
+            None,
+        )
+        if selected_record and selected_record.get("operation_type") in {
+            "turning_od", "turning_facing", "turning_id"
+        }:
+            QMessageBox.information(
+                self,
+                "Токарная 3D-проверка недоступна",
+                "Текущая 3D-проверка использует геометрию фрезерного инструмента. "
+                "Для токарной операции она отключена, чтобы не выдавать "
+                "неверный результат. Доступна консервативная проверка "
+                "огибающей токарного инструмента по прямоугольным зажимам.",
+            )
+            return
         if self.toolpath_result is None:
             QMessageBox.information(self, "Нет траектории", "Сначала рассчитайте активную траекторию.")
             return
@@ -1412,15 +1431,39 @@ class MainWindow(QMainWindow):
             )
             return
         try:
-            report = check_fixture_collisions(
-                self.toolpath_result,
-                self.current_tool(),
-                self.stock_result,
-                self.fixture_boxes,
-                holder_diameter_mm=self.holder_diameter.value(),
-                holder_length_mm=self.holder_length.value(),
-                clearance_mm=self.collision_clearance.value(),
+            selected_record = next(
+                (
+                    item for item in self.operation_records
+                    if item["id"] == self.selected_operation_id
+                ),
+                None,
             )
+            if selected_record and selected_record.get("operation_type") in {
+                "turning_od", "turning_facing", "turning_id"
+            }:
+                turning_tool = self.available_turning_tools().get(
+                    selected_record.get("tool_id")
+                )
+                if turning_tool is None:
+                    raise ValueError(
+                        "Токарный инструмент выбранной операции отсутствует в библиотеке."
+                    )
+                report = check_turning_fixture_collisions(
+                    self.toolpath_result,
+                    turning_tool,
+                    self.fixture_boxes,
+                    clearance_mm=self.collision_clearance.value(),
+                )
+            else:
+                report = check_fixture_collisions(
+                    self.toolpath_result,
+                    self.current_tool(),
+                    self.stock_result,
+                    self.fixture_boxes,
+                    holder_diameter_mm=self.holder_diameter.value(),
+                    holder_length_mm=self.holder_length.value(),
+                    clearance_mm=self.collision_clearance.value(),
+                )
             self.collision_report = report
             if report.issues:
                 issue_lines = [
