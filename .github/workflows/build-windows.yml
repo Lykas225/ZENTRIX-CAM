@@ -71,17 +71,36 @@ jobs:
 
           Write-Host "Portable ZIP verified: $fileCount files; executable $($exeInfo.Length) bytes."
 
-
       - name: Smoke-test packaged application startup
         shell: pwsh
         run: |
           $extract = Join-Path $env:RUNNER_TEMP "zentrix-cam-portable-check"
           $exe = Join-Path $extract "ZENTRIX_CAM.exe"
+          $startedAt = Get-Date
           $process = Start-Process -FilePath $exe -WorkingDirectory $extract -PassThru
           try {
             Start-Sleep -Seconds 15
             $process.Refresh()
             if ($process.HasExited) {
+              Start-Sleep -Seconds 2
+              Write-Host "Application exit code: $($process.ExitCode)"
+              $events = Get-WinEvent -FilterHashtable @{
+                LogName = "Application"
+                StartTime = $startedAt.AddSeconds(-2)
+              } -ErrorAction SilentlyContinue |
+                Where-Object {
+                  $_.Id -in 1000, 1001 -and
+                  ($_.Message -match "ZENTRIX_CAM.exe" -or $_.Message -match "ZENTRIX_CAM")
+                } |
+                Select-Object -First 5
+              if ($events) {
+                foreach ($event in $events) {
+                  Write-Host "=== Windows crash diagnostic: event $($event.Id) ==="
+                  Write-Host $event.Message
+                }
+              } else {
+                Write-Host "No matching Windows Application Error or WER event was recorded."
+              }
               throw "Portable application exited during startup with code $($process.ExitCode)."
             }
             Write-Host "Portable application remained running for 15 seconds after launch."
