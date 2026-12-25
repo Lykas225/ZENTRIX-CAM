@@ -228,3 +228,164 @@ def check_fixture_collisions(
             "Кинематика, столкновения со шпинделем, столом, корпусом станка и приспособлениями вне списка зажимов не проверяются.",
         ),
     )
+
+
+@dataclass(frozen=True)
+class MeshObstacle:
+    """Closed triangle surface used as an imported fixture/obstacle mesh."""
+
+    obstacle_id: str
+    name: str
+    geometry: object
+
+
+def _validated_obstacle_mesh(obstacle: MeshObstacle):
+    """Return a clean, triangulated closed PolyData obstacle surface."""
+    import pyvista as pv
+
+    if not obstacle.obstacle_id.strip() or not obstacle.name.strip():
+        raise ValueError("3D-препятствие должно иметь ID и название.")
+    if not isinstance(obstacle.geometry, pv.DataSet) or obstacle.geometry.n_points < 4:
+        raise ValueError(f"3D-препятствие «{obstacle.name}»: отсутствует геометрия.")
+    mesh = obstacle.geometry.extract_surface().triangulate().clean()
+    if mesh.n_points < 4 or mesh.n_cells < 4:
+        raise ValueError(f"3D-препятствие «{obstacle.name}»: недостаточно треугольников.")
+    if not all(math.isfinite(float(v)) for v in mesh.bounds):
+        raise ValueError(f"3D-препятствие «{obstacle.name}»: некорректные координаты.")
+    if mesh.n_open_edges:
+        raise ValueError(
+            f"3D-препятствие «{obstacle.name}» не является замкнутой поверхностью. "
+            "Закройте отверстия в CAD/mesh-редакторе и импортируйте снова."
+        )
+    return mesh
+
+
+def _mesh_intersects(first, second) -> bool:
+    """Use VTK's triangle-cell collision filter for two closed surface meshes."""
+    from vtkmodules.vtkFiltersModeling import vtkCollisionDetectionFilter
+
+    collision = vtkCollisionDetectionFilter()
+    collision.SetInputData(0, first)
+    collision.SetInputData(1, second)
+    collision.SetCollisionModeToAllContacts()
+    collision.SetBoxTolerance(0.0)
+    collision.SetCellTolerance(0.0)
+    collision.SetNumberOfCellsPerNode(2)
+    collision.Update()
+    return collision.GetNumberOfContacts() > 0
+
+
+def check_mesh_collisions(
+    toolpath: ToolpathResult,
+    tool: ToolDefinition,
+    obstacles: Sequence[MeshObstacle],
+    *,
+    holder_diameter_mm: float,
+    holder_length_mm: float,
+    max_sample_step_mm: float = 0.5,
+    clearance_mm: float = 0.0,
+) -> CollisionReport:
+    """Check sampled cutter/holder poses against imported closed triangle meshes.
+
+    VTK tests triangle-surface intersections at regularly spaced poses along
+    each linear move. The result is substantially more geometry-aware than an
+    AABB check, but it is not continuous swept-volume detection: collisions
+    narrower than the sampling interval may be missed. Tool and holder are
+    represented by cylindrical meshes aligned with the machine Z axis.
+    """
+    import pyvista as pv
+
+    tool.validate()
+    holder_diameter = float(holder_diameter_mm)
+    holder_length = float(holder_length_mm)
+    sample_step = float(max_sample_step_mm)
+    clearance = float(clearance_mm)
+    if not all(math.isfinite(v) for v in (holder_diameter, holder_length, sample_step, clearance)):
+        raise ValueError("Размеры инструмента, шаг проверки и зазор должны быть конечными числами.")
+    if holder_diameter <= 0 or holder_length <= 0 or sample_step <= 0 or clearance < 0:
+        raise ValueError("Диаметр, длина и шаг должны быть положительными, зазор — неотрицательным.")
+    if not toolpath.moves:
+        raise ValueError("Траектория пуста.")
+
+    obstacle_list = tuple(obstacles)
+    ids = set()
+    prepared = []
+    for obstacle in obstacle_list:
+        if obstacle.obstacle_id in ids:
+            raise ValueError(f"Повторяется ID 3D-препятствия: {obstacle.obstacle_id}.")
+        ids.add(obstacle.obstacle_id)
+        prepared.append((obstacle, _validated_obstacle_mesh(obstacle)))
+
+    cutter_radius = float(tool.diameter_mm) / 2.0 + clearance
+    holder_radius = holder_diameter / 2.0 + clearance
+    stickout = float(tool.stickout_mm)
+    cutter_unit = pv.Cylinder(
+        center=(0.0, 0.0, stickout / 2.0),
+        direction=(0.0, 0.0, 1.0),
+        radius=cutter_radius,
+        height=max(stickout, 1e-4),
+        resolution=32,
+        capping=True,
+    ).triangulate()
+    holder_unit = pv.Cylinder(
+        center=(0.0, 0.0, holder_length / 2.0),
+        direction=(0.0, 0.0, 1.0),
+        radius=holder_radius,
+        height=holder_length,
+        resolution=32,
+        capping=True,
+    ).triangulate()
+
+    issues = []
+    checked_poses = 0
+    for move_index, move in enumerate(toolpath.moves, start=1):
+        try:
+            start = tuple(float(v) for v in move.start)
+            end = tuple(float(v) for v in move.end)
+        except (TypeError, ValueError):
+            raise ValueError(f"Движение {move_index}: некорректные координаты.") from None
+        if len(start) != 3 or len(end) != 3 or not all(
+            math.isfinite(v) for v in (*start, *end)
+        ):
+            raise ValueError(f"Движение {move_index}: нужны конечные координаты XYZ.")
+
+        distance = math.dist(start, end)
+        sample_count = max(1, int(math.ceil(distance / sample_step)))
+        move_reported = set()
+        for sample_index in range(sample_count + 1):
+            t = sample_index / sample_count
+            x = start[0] + (end[0] - start[0]) * t
+            y = start[1] + (end[1] - start[1]) * t
+            z = start[2] + (end[2] - start[2]) * t
+            cutter = cutter_unit.copy(deep=True).translate((x, y, z), inplace=False)
+            holder = holder_unit.copy(deep=True).translate(
+                (x, y, z + stickout), inplace=False
+            )
+            checked_poses += 1
+
+            for obstacle, obstacle_mesh in prepared:
+                for component, component_mesh in (("cutter", cutter), ("holder", holder)):
+                    key = (obstacle.obstacle_id, component)
+                    if key in move_reported:
+                        continue
+                    if _mesh_intersects(component_mesh, obstacle_mesh):
+                        move_reported.add(key)
+                        label = "режущей части" if component == "cutter" else "державки"
+                        issues.append(CollisionIssue(
+                            move_index,
+                            component,
+                            obstacle.obstacle_id,
+                            obstacle.name,
+                            f"Движение {move_index}: 3D-геометрия {label} пересекает «{obstacle.name}».",
+                        ))
+
+    return CollisionReport(
+        checked_moves=len(toolpath.moves),
+        issues=tuple(issues),
+        warnings=(
+            f"Проверено {checked_poses} дискретных положений инструмента/державки по треугольным поверхностям VTK.",
+            "Проверка точная для пересечения поверхностей в проверяемых положениях, но перемещение между положениями дискретизировано; очень узкое столкновение может быть пропущено.",
+            "Инструмент и держатель представлены цилиндрами вдоль оси Z; реальный профиль фрезы, цанги, переходники и наклонные оси не моделируются.",
+            "Проверяются только переданные замкнутые mesh-препятствия. Заготовка, CAD-деталь, шпиндель, стол, корпус станка и кинематика проверяются только при отдельном моделировании.",
+        ),
+    )
