@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
 )
 
 from zentrix_cam.cam_library import (
-    CuttingData,
     MachinePreset,
     MaterialPreset,
     ToolDefinition,
