@@ -31,37 +31,14 @@ jobs:
         run: |
           python -m pytest -q
 
-      - name: Smoke-test source application startup
+      - name: Diagnose Windows GUI startup boundaries
         shell: pwsh
         run: |
-          $startedAt = Get-Date
-          $process = Start-Process -FilePath python -ArgumentList "-m", "zentrix_cam.main" -WorkingDirectory $PWD -PassThru
-          try {
-            Start-Sleep -Seconds 15
-            $process.Refresh()
-            if ($process.HasExited) {
-              Start-Sleep -Seconds 2
-              Write-Host "Source application exit code: $($process.ExitCode)"
-              $events = Get-WinEvent -FilterHashtable @{
-                LogName = "Application"
-                StartTime = $startedAt.AddSeconds(-2)
-              } -ErrorAction SilentlyContinue |
-                Where-Object {
-                  $_.Id -in 1000, 1001 -and
-                  ($_.Message -match "python.exe" -or $_.Message -match "python")
-                } |
-                Select-Object -First 5
-              foreach ($event in $events) {
-                Write-Host "=== Source startup Windows diagnostic: event $($event.Id) ==="
-                Write-Host $event.Message
-              }
-              throw "Source application exited during startup with code $($process.ExitCode)."
-            }
-            Write-Host "Source application remained running for 15 seconds after launch."
-          }
-          finally {
-            if (!$process.HasExited) {
-              Stop-Process -Id $process.Id -Force
+          foreach ($stage in @("imports", "vtk", "qt", "window")) {
+            Write-Host "===== Running startup probe: $stage ====="
+            python tests/windows_startup_probe.py $stage
+            if ($LASTEXITCODE -ne 0) {
+              throw "Windows startup probe '$stage' failed with exit code $LASTEXITCODE."
             }
           }
 
