@@ -438,3 +438,97 @@ def check_mesh_collisions(
             "Проверяются только переданные замкнутые mesh-препятствия. Заготовка, CAD-деталь, шпиндель, стол, корпус станка и кинематика проверяются только при отдельном моделировании.",
         ),
     )
+
+
+def _segment_intersects_expanded_box(start, end, bounds, expansion):
+    """Conservative segment/AABB test using a uniformly expanded fixture."""
+    expanded = (
+        bounds[0] - expansion, bounds[1] + expansion,
+        bounds[2] - expansion, bounds[3] + expansion,
+        bounds[4] - expansion, bounds[5] + expansion,
+    )
+    t_min, t_max = 0.0, 1.0
+    for axis in range(3):
+        lower, upper = expanded[axis * 2], expanded[axis * 2 + 1]
+        origin = start[axis]
+        delta = end[axis] - origin
+        if abs(delta) <= _TOL:
+            if origin < lower - _TOL or origin > upper + _TOL:
+                return False
+            continue
+        first = (lower - origin) / delta
+        second = (upper - origin) / delta
+        if first > second:
+            first, second = second, first
+        t_min = max(t_min, first)
+        t_max = min(t_max, second)
+        if t_min > t_max + _TOL:
+            return False
+    return True
+
+
+def check_turning_fixture_collisions(
+    toolpath,
+    tool,
+    fixtures: Sequence[FixtureBox],
+    *,
+    clearance_mm: float = 0.0,
+) -> CollisionReport:
+    """Check a turning tool's conservative envelope against fixture boxes.
+
+    Turning preview coordinates are radial X, centreline Y and axial Z. The
+    current tool definition does not contain a complete orientation transform,
+    so its conservative envelope is treated as a sphere around the tool tip.
+    This intentionally errs on the safe side and is not machine-kinematics
+    simulation or a substitute for checking the real turret and chuck.
+    """
+    tool.validate()
+    clearance = float(clearance_mm)
+    if not math.isfinite(clearance) or clearance < 0:
+        raise ValueError("Зазор должен быть конечным неотрицательным числом.")
+    if not toolpath.moves:
+        raise ValueError("Траектория пуста.")
+
+    fixtures = tuple(fixtures)
+    ids = set()
+    for fixture in fixtures:
+        fixture.validate()
+        if fixture.fixture_id in ids:
+            raise ValueError(f"Повторяется ID зажима: {fixture.fixture_id}.")
+        ids.add(fixture.fixture_id)
+
+    envelope_radius = tool.conservative_envelope_radius_mm + clearance
+    issues = []
+    for move_index, move in enumerate(toolpath.moves, start=1):
+        try:
+            start = tuple(float(value) for value in move.start)
+            end = tuple(float(value) for value in move.end)
+        except (TypeError, ValueError):
+            raise ValueError(f"Движение {move_index}: некорректные координаты.") from None
+        if (
+            len(start) != 3 or len(end) != 3
+            or not all(math.isfinite(value) for value in (*start, *end))
+        ):
+            raise ValueError(f"Движение {move_index}: нужны конечные координаты X/Y/Z.")
+
+        for fixture in fixtures:
+            if _segment_intersects_expanded_box(
+                start, end, fixture.bounds, envelope_radius
+            ):
+                issues.append(CollisionIssue(
+                    move_index,
+                    "turning-tool-envelope",
+                    fixture.fixture_id,
+                    fixture.name,
+                    f"Движение {move_index}: консервативная огибающая токарного инструмента может задеть «{fixture.name}».",
+                ))
+
+    return CollisionReport(
+        checked_moves=len(toolpath.moves),
+        issues=tuple(issues),
+        warnings=(
+            "Токарный инструмент представлен сферической огибающей по консервативному радиусу; возможны ложные предупреждения.",
+            "Ориентация резца, реальная форма державки, револьвер, патрон, кулачки, задняя бабка и кинематика станка не моделируются.",
+            "Проверка охватывает только добавленные пользователем прямоугольные зажимы и не является полной проверкой столкновений.",
+        ),
+    )
