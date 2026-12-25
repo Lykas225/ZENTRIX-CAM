@@ -1,0 +1,184 @@
+"""Turning insert and holder definitions with conservative geometry checks.
+
+The model is descriptive only: it does not calculate nose-radius compensation,
+tool orientation transforms, or machine-specific collision geometry.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import math
+
+
+INSERT_SHAPES = {
+    "CNMG": "Ромб 80°",
+    "DNMG": "Ромб 55°",
+    "VNMG": "Ромб 35°",
+    "TNMG": "Треугольник 60°",
+    "WNMG": "Тригон 80°",
+    "SNMG": "Квадрат 90°",
+    "CCMT": "Ромб 80° позитивная",
+    "DCMT": "Ромб 55° позитивная",
+    "VCMT": "Ромб 35° позитивная",
+}
+TOOL_HANDS = {"right", "left", "neutral"}
+
+
+@dataclass(frozen=True)
+class TurningToolDefinition:
+    tool_id: str
+    name: str
+    insert_code: str
+    insert_shape: str
+    hand: str
+    nose_radius_mm: float
+    inscribed_circle_mm: float
+    insert_thickness_mm: float
+    clearance_angle_deg: float
+    holder_width_mm: float
+    holder_height_mm: float
+    holder_length_mm: float
+    orientation_code: int
+    max_rpm: int
+    max_feed_mm_min: float
+    holder_model: str = ""
+
+    def validate(self) -> None:
+        for field in ("tool_id", "name", "insert_code", "insert_shape"):
+            if not isinstance(getattr(self, field), str) or not getattr(self, field).strip():
+                raise ValueError(f"Поле {field} должно быть заполнено.")
+        if self.hand not in TOOL_HANDS:
+            raise ValueError("Направление резца должно быть right, left или neutral.")
+        if self.insert_shape not in INSERT_SHAPES:
+            raise ValueError("Неизвестная форма токарной пластины.")
+        numeric = (
+            self.nose_radius_mm,
+            self.inscribed_circle_mm,
+            self.insert_thickness_mm,
+            self.clearance_angle_deg,
+            self.holder_width_mm,
+            self.holder_height_mm,
+            self.holder_length_mm,
+            self.max_feed_mm_min,
+        )
+        if not all(math.isfinite(float(value)) for value in numeric):
+            raise ValueError("Геометрия и ограничения резца должны быть конечными числами.")
+        if self.nose_radius_mm <= 0:
+            raise ValueError("Радиус вершины пластины должен быть больше нуля.")
+        if self.inscribed_circle_mm <= 0 or self.insert_thickness_mm <= 0:
+            raise ValueError("Размер и толщина пластины должны быть больше нуля.")
+        if self.nose_radius_mm * 2 > self.inscribed_circle_mm:
+            raise ValueError("Радиус вершины не может превышать половину вписанной окружности.")
+        if not 0 <= self.clearance_angle_deg < 45:
+            raise ValueError("Угол задней поверхности должен быть в диапазоне 0–45°.")
+        if min(self.holder_width_mm, self.holder_height_mm, self.holder_length_mm) <= 0:
+            raise ValueError("Габариты державки должны быть больше нуля.")
+        if not isinstance(self.orientation_code, int) or isinstance(self.orientation_code, bool):
+            raise ValueError("Код ориентации резца должен быть целым числом.")
+        if not 1 <= self.orientation_code <= 9:
+            raise ValueError("Код ориентации резца должен быть от 1 до 9.")
+        if not isinstance(self.max_rpm, int) or isinstance(self.max_rpm, bool) or self.max_rpm < 1:
+            raise ValueError("Максимальные обороты должны быть положительным целым числом.")
+        if self.max_feed_mm_min <= 0:
+            raise ValueError("Максимальная подача должна быть больше нуля.")
+
+    @property
+    def conservative_envelope_radius_mm(self) -> float:
+        """Conservative local 2D envelope radius; not a collision test."""
+        self.validate()
+        reach = self.holder_length_mm + self.inscribed_circle_mm
+        half_width = self.holder_width_mm / 2 + self.insert_thickness_mm
+        return math.hypot(reach, half_width)
+
+    @property
+    def geometry_warnings(self) -> tuple[str, ...]:
+        return (
+            "Радиус вершины хранится как параметр; компенсация G41/G42 или геометрическая коррекция траектории не рассчитывается.",
+            "Код ориентации 1–9 сохраняется, но преобразование в координаты конкретной револьверной головки не выполняется.",
+            "Габарит державки представлен консервативной локальной оценкой, а не 3D-моделью.",
+            "Проверка столкновений резца, державки, револьвера и заготовки пока не выполняется.",
+        )
+
+
+def turning_tool_to_record(tool: TurningToolDefinition) -> dict:
+    """Serialize a validated turning tool definition."""
+    tool.validate()
+    return asdict(tool)
+
+
+def turning_tool_from_record(record: dict) -> TurningToolDefinition:
+    """Restore a turning tool record and validate all fields."""
+    if not isinstance(record, dict):
+        raise ValueError("Запись токарного инструмента должна быть объектом.")
+    required = {
+        "tool_id", "name", "insert_code", "insert_shape", "hand",
+        "nose_radius_mm", "inscribed_circle_mm", "insert_thickness_mm",
+        "clearance_angle_deg", "holder_width_mm", "holder_height_mm",
+        "holder_length_mm", "orientation_code", "max_rpm",
+        "max_feed_mm_min",
+    }
+    missing = required.difference(record)
+    if missing:
+        raise ValueError(f"В записи токарного инструмента отсутствуют поля: {', '.join(sorted(missing))}.")
+    try:
+        tool = TurningToolDefinition(
+            tool_id=str(record["tool_id"]),
+            name=str(record["name"]),
+            insert_code=str(record["insert_code"]),
+            insert_shape=str(record["insert_shape"]),
+            hand=str(record["hand"]),
+            nose_radius_mm=float(record["nose_radius_mm"]),
+            inscribed_circle_mm=float(record["inscribed_circle_mm"]),
+            insert_thickness_mm=float(record["insert_thickness_mm"]),
+            clearance_angle_deg=float(record["clearance_angle_deg"]),
+            holder_width_mm=float(record["holder_width_mm"]),
+            holder_height_mm=float(record["holder_height_mm"]),
+            holder_length_mm=float(record["holder_length_mm"]),
+            orientation_code=int(record["orientation_code"]),
+            max_rpm=int(record["max_rpm"]),
+            max_feed_mm_min=float(record["max_feed_mm_min"]),
+            holder_model=str(record.get("holder_model", "")),
+        )
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"Некорректная запись токарного инструмента: {exc}") from exc
+    tool.validate()
+    return tool
+
+
+TURNING_TOOL_LIBRARY = {
+    "turn_cnmg_right": TurningToolDefinition(
+        tool_id="turn_cnmg_right",
+        name="OD-резец CNMG · правый",
+        insert_code="CNMG 120408",
+        insert_shape="CNMG",
+        hand="right",
+        nose_radius_mm=0.8,
+        inscribed_circle_mm=12.7,
+        insert_thickness_mm=4.76,
+        clearance_angle_deg=0.0,
+        holder_width_mm=25.0,
+        holder_height_mm=25.0,
+        holder_length_mm=150.0,
+        orientation_code=3,
+        max_rpm=4000,
+        max_feed_mm_min=3000.0,
+        holder_model="PCLNR 2525",
+    ),
+    "turn_dnmg_right": TurningToolDefinition(
+        tool_id="turn_dnmg_right",
+        name="OD-резец DNMG · правый",
+        insert_code="DNMG 150408",
+        insert_shape="DNMG",
+        hand="right",
+        nose_radius_mm=0.8,
+        inscribed_circle_mm=12.7,
+        insert_thickness_mm=4.76,
+        clearance_angle_deg=0.0,
+        holder_width_mm=25.0,
+        holder_height_mm=25.0,
+        holder_length_mm=150.0,
+        orientation_code=3,
+        max_rpm=4000,
+        max_feed_mm_min=3000.0,
+        holder_model="PDJNR 2525",
+    ),
+}

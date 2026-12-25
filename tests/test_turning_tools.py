@@ -1,0 +1,63 @@
+import pytest
+
+from zentrix_cam.turning_tools import (
+    INSERT_SHAPES,
+    TURNING_TOOL_LIBRARY,
+    TurningToolDefinition,
+    turning_tool_from_record,
+    turning_tool_to_record,
+)
+
+
+def test_builtin_turning_tools_are_valid_and_have_conservative_envelopes():
+    for tool in TURNING_TOOL_LIBRARY.values():
+        tool.validate()
+        assert tool.conservative_envelope_radius_mm > tool.holder_length_mm
+        assert tool.geometry_warnings
+
+
+def test_turning_tool_round_trip_preserves_geometry_and_orientation():
+    original = TURNING_TOOL_LIBRARY["turn_cnmg_right"]
+    restored = turning_tool_from_record(turning_tool_to_record(original))
+    assert restored == original
+    assert restored.nose_radius_mm == pytest.approx(0.8)
+    assert restored.orientation_code == 3
+    assert restored.hand == "right"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("nose_radius_mm", 0.0, "Радиус вершины"),
+        ("nose_radius_mm", 7.0, "половину вписанной окружности"),
+        ("insert_shape", "UNKNOWN", "Неизвестная форма"),
+        ("hand", "up", "Направление резца"),
+        ("clearance_angle_deg", 50.0, "Угол задней поверхности"),
+        ("holder_length_mm", -1.0, "Габариты державки"),
+        ("orientation_code", 10, "Код ориентации"),
+        ("max_rpm", 0, "Максимальные обороты"),
+        ("max_feed_mm_min", 0.0, "Максимальная подача"),
+    ],
+)
+def test_turning_tool_rejects_invalid_geometry_and_limits(field, value, message):
+    from dataclasses import replace
+
+    tool = replace(TURNING_TOOL_LIBRARY["turn_cnmg_right"], **{field: value})
+    with pytest.raises(ValueError, match=message):
+        tool.validate()
+
+
+def test_turning_tool_record_requires_core_fields():
+    with pytest.raises(ValueError, match="отсутствуют поля"):
+        turning_tool_from_record({"tool_id": "x"})
+
+
+def test_turning_tool_rejects_non_object_record():
+    with pytest.raises(ValueError, match="должна быть объектом"):
+        turning_tool_from_record([])
+
+
+def test_turning_tool_catalog_has_supported_insert_shapes():
+    assert "CNMG" in INSERT_SHAPES
+    assert "VNMG" in INSERT_SHAPES
+    assert len(TURNING_TOOL_LIBRARY) >= 2
