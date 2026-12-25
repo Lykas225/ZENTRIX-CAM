@@ -51,3 +51,84 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
 
     for name, control in controls.items():
         assert form.isRowVisible(control) is (name in visible_fields)
+
+
+@pytest.mark.parametrize("machine_type", ["lathe", "mill_turn"])
+def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    machine = QComboBox()
+    machine.addItem(machine_type, machine_type)
+    profile = QComboBox()
+    profile.addItem("FANUC Milling", "fanuc_milling")
+    controls = [QDoubleSpinBox(), QDoubleSpinBox()]
+    path_button = QPushButton()
+    export_button = QPushButton()
+    note = QLabel()
+    instance = SimpleNamespace(
+        machine_type=machine,
+        milling_operation_controls=controls,
+        path_button=path_button,
+        export_nc_button=export_button,
+        operation_capability_note=note,
+    )
+
+    MainWindow.update_machine_capability_ui(instance)
+
+    assert all(not control.isEnabled() for control in controls)
+    assert not path_button.isEnabled()
+    assert not export_button.isEnabled()
+    assert note.text()
+
+
+def test_milling_machine_enables_2p5d_controls(qapp):
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    machine = QComboBox()
+    machine.addItem("Фрезерный", "mill")
+    controls = [QDoubleSpinBox(), QDoubleSpinBox()]
+    path_button = QPushButton()
+    export_button = QPushButton()
+    note = QLabel()
+    instance = SimpleNamespace(
+        machine_type=machine,
+        milling_operation_controls=controls,
+        path_button=path_button,
+        export_nc_button=export_button,
+        operation_capability_note=note,
+    )
+
+    MainWindow.update_machine_capability_ui(instance)
+
+    assert all(control.isEnabled() for control in controls)
+    assert path_button.isEnabled()
+    assert export_button.isEnabled()
+    assert "2.5D" in note.text()
+
+
+@pytest.mark.parametrize("machine_type", ["lathe", "mill_turn"])
+def test_calculate_toolpath_rejects_non_milling_machine(
+    qapp, monkeypatch, machine_type
+):
+    from PySide6.QtWidgets import QMessageBox
+
+    machine = QComboBox()
+    machine.addItem(machine_type, machine_type)
+    messages = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *args: messages.append(args)
+    )
+    instance = SimpleNamespace(
+        stock_result=object(),
+        toolpath_result=object(),
+        stock_simulation_result=object(),
+        refresh_scene=lambda **_kwargs: None,
+        machine_type=machine,
+    )
+
+    MainWindow.calculate_toolpath(instance)
+
+    assert instance.toolpath_result is None
+    assert instance.stock_simulation_result is None
+    assert messages
+    assert "2.5D" in messages[0][2]

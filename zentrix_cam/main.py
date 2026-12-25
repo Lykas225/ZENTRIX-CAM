@@ -592,6 +592,11 @@ class MainWindow(QMainWindow):
         self.operation_strategy.addItem("Сверление: прямоугольный массив", "drilling")
         operation_form.addRow("Стратегия:", self.operation_strategy)
 
+        self.operation_capability_note = QLabel()
+        self.operation_capability_note.setObjectName("muted")
+        self.operation_capability_note.setWordWrap(True)
+        operation_form.addRow(self.operation_capability_note)
+
         self.stepover = self.make_spin(10.0, 80.0, 40.0, 5.0, 1, " %")
         self.total_depth = self.make_spin(0.01, 100000.0, 0.5, 0.25, 3, " мм")
         self.depth_per_pass = self.make_spin(0.01, 100000.0, 0.5, 0.25, 3, " мм")
@@ -643,6 +648,17 @@ class MainWindow(QMainWindow):
         self.cutting_estimate.setObjectName("muted")
         self.cutting_estimate.setWordWrap(True)
         operation_form.addRow("Расчёт режимов:", self.cutting_estimate)
+        self.milling_operation_controls = [
+            self.operation_strategy, self.stepover, self.total_depth,
+            self.depth_per_pass, self.safe_clearance, self.spindle_rpm,
+            self.feed_rate, self.feature_center_x, self.feature_center_y,
+            self.pocket_width, self.pocket_height,
+            self.circular_pocket_diameter, self.contour_corner_radius,
+            self.contour_mode, self.slot_start_x, self.slot_start_y,
+            self.slot_end_x, self.slot_end_y, self.drill_columns,
+            self.drill_rows, self.drill_spacing_x, self.drill_spacing_y,
+            self.cutting_estimate,
+        ]
         layout.addWidget(operation_group)
 
         self.stock_button = QPushButton("РАССЧИТАТЬ ЗАГОТОВКУ")
@@ -712,6 +728,7 @@ class MainWindow(QMainWindow):
         layout.addStretch(1)
 
         self.machine_type.currentIndexChanged.connect(self.update_cutting_estimate)
+        self.machine_type.currentIndexChanged.connect(self.update_machine_capability_ui)
         self.machine_type.currentIndexChanged.connect(
             lambda _index: self.update_post_profiles()
         )
@@ -731,6 +748,7 @@ class MainWindow(QMainWindow):
         self.update_tool_description()
         self.update_cutting_estimate()
         self.update_post_profiles()
+        self.update_machine_capability_ui()
         return panel
 
     def on_operation_selection_changed(self, row):
@@ -1312,6 +1330,33 @@ class MainWindow(QMainWindow):
         if index >= 0:
             self.tool_combo.setCurrentIndex(index)
 
+    def update_machine_capability_ui(self, *_args):
+        """Lock 2.5D milling controls unless a milling machine is selected."""
+        machine_type = self.machine_type.currentData()
+        milling_enabled = machine_type == "mill"
+        for control in self.milling_operation_controls:
+            control.setEnabled(milling_enabled)
+        self.path_button.setEnabled(milling_enabled)
+        self.export_nc_button.setEnabled(milling_enabled)
+
+        if machine_type == "lathe":
+            message = (
+                "Токарные стратегии ещё не реализованы. Выберите фрезерный "
+                "станок для доступных операций 2.5D."
+            )
+        elif machine_type == "mill_turn":
+            message = (
+                "Режим Mill/Turn пока не поддерживается: нет стратегий "
+                "приводного инструмента, оси C и синхронизации шпинделей. "
+                "Операции 2.5D заблокированы до реализации кинематики."
+            )
+        else:
+            message = (
+                "Доступны только ограниченные 2.5D фрезерные стратегии. "
+                "Проверьте установку, оснастку и траекторию отдельно."
+            )
+        self.operation_capability_note.setText(message)
+
     def update_operation_parameter_visibility(self, *_args):
         """Show only parameters that apply to the selected 2.5D strategy."""
         strategy = self.operation_strategy.currentData()
@@ -1518,12 +1563,18 @@ class MainWindow(QMainWindow):
         self.toolpath_result = None
         self.stock_simulation_result = None
         self.refresh_scene(reset_camera=False)
-        if self.machine_type.currentData() == "lathe":
+        if self.machine_type.currentData() != "mill":
+            machine_label = (
+                "токарного станка"
+                if self.machine_type.currentData() == "lathe"
+                else "станка Mill/Turn"
+            )
             QMessageBox.warning(
                 self,
                 "Несовместимая операция",
-                "Торцевание фрезой недоступно для выбранной конфигурации "
-                "токарного станка. Токарные стратегии добавляются отдельным модулем.",
+                f"2.5D фрезерные стратегии пока недоступны для {machine_label}. "
+                "Выберите фрезерный станок. Токарные и Mill/Turn стратегии "
+                "будут добавлены отдельными модулями.",
             )
             return
 
