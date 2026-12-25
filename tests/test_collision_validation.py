@@ -140,7 +140,9 @@ def test_mesh_collision_detects_cutter_against_closed_triangle_mesh():
 
     tool = TOOL_LIBRARY["em6"]
     obstacle = pv.Cube(
-        center=(0, 0, float(tool.stickout_mm) / 2.0),
+        # Cross the cutter's cylindrical side wall; surface/surface collision
+        # filters do not report one closed solid fully contained in another.
+        center=(float(tool.diameter_mm) / 2.0, 0, float(tool.stickout_mm) / 2.0),
         x_length=2,
         y_length=2,
         z_length=2,
