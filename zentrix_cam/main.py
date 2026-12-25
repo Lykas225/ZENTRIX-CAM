@@ -46,6 +46,7 @@ from zentrix_cam.cam_project import (
     save_cam_project,
 )
 from zentrix_cam.cam_operations import (
+    TURNING_PREVIEW_TOOL_ID,
     duplicate_operation_record,
     make_operation_record,
     move_operation_record,
@@ -866,13 +867,24 @@ class MainWindow(QMainWindow):
             return
         old_record = self.operation_records[index]
         try:
-            updated = make_operation_record(
-                operation_type=self.operation_strategy.currentData(),
-                parameters=self.capture_operation_parameters(),
-                tool_id=self.tool_combo.currentData(),
-                name=old_record["name"],
-                operation_id=old_record["id"],
-            )
+            if old_record["operation_type"] == "turning_od":
+                if self.machine_type.currentData() != "lathe":
+                    raise ValueError("Для изменения токарной операции выберите токарный станок.")
+                updated = make_operation_record(
+                    operation_type="turning_od",
+                    parameters=self.capture_operation_parameters(),
+                    tool_id=TURNING_PREVIEW_TOOL_ID,
+                    name=old_record["name"],
+                    operation_id=old_record["id"],
+                )
+            else:
+                updated = make_operation_record(
+                    operation_type=self.operation_strategy.currentData(),
+                    parameters=self.capture_operation_parameters(),
+                    tool_id=self.tool_combo.currentData(),
+                    name=old_record["name"],
+                    operation_id=old_record["id"],
+                )
             self.operation_records[index] = updated
             self.operation_toolpaths.pop(updated["id"], None)
             self.toolpath_result = None
@@ -1366,6 +1378,8 @@ class MainWindow(QMainWindow):
             control.setEnabled(milling_enabled)
         self.turning_operation_group.setEnabled(turning_enabled)
         self.turning_operation_group.setVisible(turning_enabled)
+        self.check_collisions_button.setEnabled(milling_enabled)
+        self.check_mesh_collisions_button.setEnabled(milling_enabled)
         stock_index = self.stock_type.findData("cylinder")
         if turning_enabled and stock_index >= 0:
             self.stock_type.setCurrentIndex(stock_index)
@@ -1601,8 +1615,11 @@ class MainWindow(QMainWindow):
                 f"{simulation_error}"
             )
 
-    def calculate_turning_preview(self):
-        """Build a limited OD turning centreline preview; no NC output is enabled."""
+    def calculate_turning_preview(self, record_operation=True):
+        """Build and optionally store a limited OD turning centreline preview."""
+        if self.machine_type.currentData() != "lathe":
+            QMessageBox.warning(self, "Несовместимый режим", "OD-проход доступен только для токарного станка.")
+            return
         if self.stock_result is None:
             QMessageBox.information(
                 self, "Нет заготовки", "Сначала рассчитайте цилиндрическую заготовку."
@@ -1622,8 +1639,31 @@ class MainWindow(QMainWindow):
                 max_spindle_rpm=machine.max_spindle_rpm,
             )
             self.stock_simulation_result = None
-            self.refresh_scene(reset_camera=False)
+            if any(
+                record.get("operation_type") != "turning_od"
+                for record in self.operation_records
+            ):
+                raise ValueError(
+                    "В проекте уже есть фрезерные операции. Смешанный проект "
+                    "Mill/Lathe пока не поддерживается; создайте отдельный проект для точения."
+                )
             result = self.toolpath_result
+            if record_operation:
+                record = make_operation_record(
+                    operation_type="turning_od",
+                    parameters=self.capture_operation_parameters(),
+                    tool_id=TURNING_PREVIEW_TOOL_ID,
+                    name=result.name,
+                )
+                self.operation_records.append(record)
+                self.operation_count = len(self.operation_records)
+                self.operation_toolpaths[record["id"]] = result
+                self.refresh_operation_list(selected_id=record["id"])
+            elif self.selected_operation_id in {
+                item["id"] for item in self.operation_records
+            }:
+                self.operation_toolpaths[self.selected_operation_id] = result
+            self.refresh_scene(reset_camera=False)
             cut_length = sum(
                 math.dist(move.start, move.end)
                 for move in result.moves if move.motion == "cut"
@@ -1647,7 +1687,7 @@ class MainWindow(QMainWindow):
 
     def calculate_toolpath(self, record_operation=True):
         if self.machine_type.currentData() == "lathe":
-            self.calculate_turning_preview()
+            self.calculate_turning_preview(record_operation=record_operation)
             return
         if self.stock_result is None:
             QMessageBox.information(
@@ -2010,6 +2050,14 @@ class MainWindow(QMainWindow):
 
     def capture_operation_parameters(self):
         """Capture every UI parameter needed to restore one CAM operation."""
+        if self.machine_type.currentData() == "lathe":
+            return {
+                "target_diameter_mm": self.turning_target_diameter.value(),
+                "radial_depth_per_pass_mm": self.turning_radial_step.value(),
+                "feed_rate_mm_min": self.turning_feed.value(),
+                "spindle_rpm": int(self.turning_rpm.value()),
+                "safe_clearance_mm": self.turning_clearance.value(),
+            }
         return {
             "stepover_percent": self.stepover.value(),
             "total_depth_mm": self.total_depth.value(),
@@ -2037,6 +2085,19 @@ class MainWindow(QMainWindow):
     def apply_operation_parameters(self, operation):
         """Restore strategy, tool and parameter values from a saved record."""
         operation_type = operation["operation_type"]
+        if operation_type == "turning_od":
+            parameters = operation.get("parameters", {})
+            controls = {
+                "target_diameter_mm": self.turning_target_diameter,
+                "radial_depth_per_pass_mm": self.turning_radial_step,
+                "feed_rate_mm_min": self.turning_feed,
+                "spindle_rpm": self.turning_rpm,
+                "safe_clearance_mm": self.turning_clearance,
+            }
+            for key, control in controls.items():
+                if key in parameters:
+                    control.setValue(parameters[key])
+            return
         strategy_index = self.operation_strategy.findData(operation_type)
         if strategy_index >= 0:
             self.operation_strategy.setCurrentIndex(strategy_index)

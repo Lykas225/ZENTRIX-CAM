@@ -1,0 +1,205 @@
+from types import SimpleNamespace
+
+import pytest
+from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLabel
+
+from zentrix_cam.cam_library import MACHINE_LIBRARY
+from zentrix_cam.cam_operations import make_operation_record, TURNING_PREVIEW_TOOL_ID
+from zentrix_cam.cam_setup import create_stock
+from zentrix_cam.main import MainWindow
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+def make_lathe_controls():
+    machine = QComboBox()
+    machine.addItem("Токарный", "lathe")
+    values = {
+        "turning_target_diameter": 30.0,
+        "turning_radial_step": 0.5,
+        "turning_feed": 180.0,
+        "turning_rpm": 900.0,
+        "turning_clearance": 5.0,
+    }
+    controls = {}
+    for name, value in values.items():
+        control = QDoubleSpinBox()
+        control.setRange(0.0, 100000.0)
+        control.setValue(value)
+        controls[name] = control
+    return machine, controls
+
+
+def cylindrical_stock():
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+    )
+    return create_stock(model, kind="cylinder", allowance=2.0)
+
+
+def test_capture_turning_operation_parameters(qapp):
+    machine, controls = make_lathe_controls()
+    instance = SimpleNamespace(machine_type=machine, **controls)
+
+    result = MainWindow.capture_operation_parameters(instance)
+
+    assert result == {
+        "target_diameter_mm": 30.0,
+        "radial_depth_per_pass_mm": 0.5,
+        "feed_rate_mm_min": 180.0,
+        "spindle_rpm": 900,
+        "safe_clearance_mm": 5.0,
+    }
+
+
+def test_apply_turning_operation_parameters(qapp):
+    _machine, controls = make_lathe_controls()
+    instance = SimpleNamespace(**controls)
+    operation = make_operation_record(
+        "turning_od",
+        {
+            "target_diameter_mm": 32.25,
+            "radial_depth_per_pass_mm": 0.35,
+            "feed_rate_mm_min": 210.0,
+            "spindle_rpm": 1200,
+            "safe_clearance_mm": 7.0,
+        },
+        TURNING_PREVIEW_TOOL_ID,
+    )
+
+    MainWindow.apply_operation_parameters(instance, operation)
+
+    assert instance.turning_target_diameter.value() == pytest.approx(32.25)
+    assert instance.turning_radial_step.value() == pytest.approx(0.35)
+    assert instance.turning_feed.value() == pytest.approx(210.0)
+    assert instance.turning_rpm.value() == pytest.approx(1200)
+    assert instance.turning_clearance.value() == pytest.approx(7.0)
+
+
+def test_calculate_turning_preview_saves_operation_and_toolpath(qapp):
+    machine, controls = make_lathe_controls()
+    summary, status = QLabel(), QLabel()
+    parameters = {
+        "target_diameter_mm": controls["turning_target_diameter"].value(),
+        "radial_depth_per_pass_mm": controls["turning_radial_step"].value(),
+        "feed_rate_mm_min": controls["turning_feed"].value(),
+        "spindle_rpm": int(controls["turning_rpm"].value()),
+        "safe_clearance_mm": controls["turning_clearance"].value(),
+    }
+    instance = SimpleNamespace(
+        stock_result=cylindrical_stock(),
+        current_machine=lambda: MACHINE_LIBRARY["lathe"],
+        stock_simulation_result=None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=summary,
+        file_label=status,
+        refresh_project_tree=lambda: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        operation_records=[],
+        operation_count=0,
+        operation_toolpaths={},
+        selected_operation_id=None,
+        capture_operation_parameters=lambda: parameters,
+        machine_type=machine,
+        **controls,
+    )
+
+    MainWindow.calculate_turning_preview(instance)
+
+    assert len(instance.operation_records) == 1
+    record = instance.operation_records[0]
+    assert record["operation_type"] == "turning_od"
+    assert record["tool_id"] == TURNING_PREVIEW_TOOL_ID
+    assert record["id"] in instance.operation_toolpaths
+    assert instance.toolpath_result is instance.operation_toolpaths[record["id"]]
+    assert "NC-код не сформирован" in status.text()
+
+
+def test_calculate_turning_preview_restores_existing_operation_without_duplicate(qapp):
+    machine, controls = make_lathe_controls()
+    record = make_operation_record(
+        "turning_od",
+        {
+            "target_diameter_mm": 30.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+        },
+        TURNING_PREVIEW_TOOL_ID,
+        operation_id="turn-restore",
+    )
+    instance = SimpleNamespace(
+        stock_result=cylindrical_stock(),
+        current_machine=lambda: MACHINE_LIBRARY["lathe"],
+        stock_simulation_result=None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=QLabel(),
+        file_label=QLabel(),
+        refresh_project_tree=lambda: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        operation_records=[record],
+        operation_count=1,
+        operation_toolpaths={},
+        selected_operation_id="turn-restore",
+        capture_operation_parameters=lambda: record["parameters"],
+        machine_type=machine,
+        **controls,
+    )
+
+    MainWindow.calculate_turning_preview(instance, record_operation=False)
+
+    assert len(instance.operation_records) == 1
+    assert "turn-restore" in instance.operation_toolpaths
+
+
+def test_update_selected_turning_operation_keeps_type_and_identity(qapp):
+    machine, controls = make_lathe_controls()
+    original = make_operation_record(
+        "turning_od",
+        {
+            "target_diameter_mm": 30.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+        },
+        TURNING_PREVIEW_TOOL_ID,
+        "OD черновая",
+        "turn-update",
+    )
+    new_parameters = {
+        "target_diameter_mm": 31.0,
+        "radial_depth_per_pass_mm": 0.4,
+        "feed_rate_mm_min": 200.0,
+        "spindle_rpm": 1000,
+        "safe_clearance_mm": 6.0,
+    }
+    instance = SimpleNamespace(
+        selected_operation_index=lambda: 0,
+        operation_records=[original],
+        operation_toolpaths={"turn-update": object()},
+        toolpath_result=object(),
+        stock_simulation_result=object(),
+        capture_operation_parameters=lambda: new_parameters,
+        refresh_scene=lambda **_kwargs: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        refresh_project_tree=lambda: None,
+        file_label=QLabel(),
+        machine_type=machine,
+        **controls,
+    )
+
+    MainWindow.update_selected_operation(instance)
+
+    updated = instance.operation_records[0]
+    assert updated["id"] == "turn-update"
+    assert updated["operation_type"] == "turning_od"
+    assert updated["tool_id"] == TURNING_PREVIEW_TOOL_ID
+    assert updated["parameters"] == new_parameters
+    assert "turn-update" not in instance.operation_toolpaths

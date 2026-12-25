@@ -42,3 +42,28 @@ def test_duplicate_operation_record_copies_parameters_with_new_identity():
     assert duplicate["parameters"] == original["parameters"]
     duplicate["parameters"]["depth"] = 99
     assert original["parameters"]["depth"] == 2.0
+
+
+def test_turning_od_operation_record_is_serializable_and_duplicateable():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    original = make_operation_record(
+        "turning_od",
+        {
+            "target_diameter_mm": 24.5,
+            "radial_depth_per_pass_mm": 0.4,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+        },
+        "turning_preview_insert",
+        "OD черновая",
+        "turn-1",
+    )
+    assert original["strategy"] == "od_roughing"
+    restored = normalize_operation_records([original])
+    assert restored == [original]
+    duplicate = duplicate_operation_record(original)
+    assert duplicate["id"] != original["id"]
+    assert duplicate["operation_type"] == "turning_od"
+    assert duplicate["parameters"] == original["parameters"]

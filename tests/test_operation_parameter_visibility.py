@@ -76,6 +76,8 @@ def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
         operation_capability_note=note,
         turning_operation_group=QGroupBox(),
         stock_type=stock_type,
+        check_collisions_button=QPushButton(),
+        check_mesh_collisions_button=QPushButton(),
     )
 
     MainWindow.update_machine_capability_ui(instance)
@@ -84,6 +86,8 @@ def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
     assert path_button.isEnabled() is (machine_type == "lathe")
     assert not export_button.isEnabled()
     assert instance.turning_operation_group.isEnabled() is (machine_type == "lathe")
+    assert not instance.check_collisions_button.isEnabled()
+    assert not instance.check_mesh_collisions_button.isEnabled()
     assert stock_type.isEnabled() is (machine_type != "lathe")
     assert stock_type.currentData() == ("cylinder" if machine_type == "lathe" else "block")
     assert note.text()
@@ -109,6 +113,8 @@ def test_milling_machine_enables_2p5d_controls(qapp):
         operation_capability_note=note,
         turning_operation_group=QGroupBox(),
         stock_type=stock_type,
+        check_collisions_button=QPushButton(),
+        check_mesh_collisions_button=QPushButton(),
     )
 
     MainWindow.update_machine_capability_ui(instance)
@@ -116,6 +122,8 @@ def test_milling_machine_enables_2p5d_controls(qapp):
     assert all(control.isEnabled() for control in controls)
     assert path_button.isEnabled()
     assert export_button.isEnabled()
+    assert instance.check_collisions_button.isEnabled()
+    assert instance.check_mesh_collisions_button.isEnabled()
     assert "2.5D" in note.text()
 
 
@@ -152,7 +160,7 @@ def test_calculate_toolpath_routes_lathe_to_od_preview(qapp):
     calls = []
     instance = SimpleNamespace(
         machine_type=machine,
-        calculate_turning_preview=lambda: calls.append("turning"),
+        calculate_turning_preview=lambda **_kwargs: calls.append("turning"),
     )
 
     MainWindow.calculate_toolpath(instance)

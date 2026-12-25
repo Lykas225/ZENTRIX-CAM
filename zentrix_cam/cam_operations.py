@@ -6,7 +6,11 @@ import uuid
 from typing import Any
 
 
+TURNING_PREVIEW_TOOL_ID = "turning_preview_insert"
+
+
 STRATEGY_IDS = {
+    "turning_od": "od_roughing",
     "facing": "face_raster",
     "pocket": "rectangular_pocket",
     "circular_pocket": "circular_pocket",
