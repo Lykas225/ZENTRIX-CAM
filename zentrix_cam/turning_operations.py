@@ -282,8 +282,11 @@ def generate_id_boring_preview(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
     for radius in radii:
-        add((center_x+radius, center_y, approach_z), "rapid")
-        add((center_x+radius, center_y, zmin), "rapid")
+        # Enter and leave the work only through the existing bore. Feed radially
+        # at the open front face before the axial cut; never rapid into the bore
+        # at a radius larger than the pre-existing hole.
+        add((center_x+start_radius, center_y, zmin), "rapid")
+        add((center_x+radius, center_y, zmin), "cut", feed_rate_mm_min)
         add((center_x+radius, center_y, end_z), "cut", feed_rate_mm_min)
         add((center_x+start_radius, center_y, end_z), "rapid")
         add((center_x+start_radius, center_y, approach_z), "rapid")

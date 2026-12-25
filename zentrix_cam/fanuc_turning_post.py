@@ -103,6 +103,30 @@ def generate_fanuc_turning_program(
         if move.motion == "rapid":
             if dx <= 1e-6 and dz <= 1e-6:
                 raise ValueError(f"Движение {index}: пустой быстрый ход.")
+            if config.operation_mode == "turning_od":
+                if dx > 1e-6 and not (
+                    end[2] <= zmin + 1e-6 or end[2] >= zmax - 1e-6
+                ):
+                    raise ValueError("OD-быстрый радиальный ход разрешён только за торцами заготовки.")
+                if dz > 1e-6 and min(start_radius, end_radius) < stock_radius - 1e-6:
+                    raise ValueError("OD-быстрый осевой ход внутри наружного габарита заготовки запрещён.")
+            elif config.operation_mode == "turning_facing":
+                if dz > 1e-6 and min(start_radius, end_radius) < stock_radius - 1e-6:
+                    raise ValueError("Быстрый осевой ход торцевания должен проходить снаружи заготовки.")
+            else:
+                initial_radius = float(config.initial_bore_diameter_mm)/2.0
+                if dz > 1e-6 and max(start_radius, end_radius) > initial_radius + 1e-6:
+                    raise ValueError("ID-быстрый осевой ход разрешён только внутри исходного отверстия.")
+                if dx > 1e-6:
+                    previous_move = moves[index - 2] if index > 1 else None
+                    follows_cut = (
+                        previous_move is not None
+                        and previous_move.motion == "cut"
+                        and abs(float(previous_move.start[0]) - float(previous_move.end[0])) <= 1e-6
+                        and abs(float(previous_move.end[2]) - start[2]) <= 1e-6
+                    )
+                    if not follows_cut or end_radius >= initial_radius:
+                        raise ValueError("ID-быстрый радиальный отвод разрешён только после осевого резания и внутрь отверстия.")
         elif move.motion == "cut":
             if config.operation_mode == "turning_od":
                 if dx > 1e-6 or dz <= 1e-6 or end[2] <= start[2]:
@@ -120,16 +144,22 @@ def generate_fanuc_turning_program(
                 if start_radius <= stock_radius:
                     raise ValueError("Торцевание должно начинаться снаружи радиального габарита заготовки.")
             else:
-                if dx > 1e-6 or dz <= 1e-6 or end[2] <= start[2]:
-                    raise ValueError("ID-растачивание должно идти только вдоль +Z при постоянном радиусе.")
                 model_zmin, model_zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
-                if abs(start[2]-model_zmin) > 1e-6 or end[2] > model_zmax+1e-6:
-                    raise ValueError("ID-проход должен начинаться на переднем торце и оставаться в длине CAD-модели.")
                 initial_radius = float(config.initial_bore_diameter_mm)/2.0
                 if not math.isfinite(initial_radius) or initial_radius <= 0:
                     raise ValueError("Исходный диаметр отверстия должен быть положительным и конечным.")
-                if end_radius <= initial_radius or end_radius >= stock_radius:
-                    raise ValueError("ID-проход должен увеличивать исходный диаметр и оставаться внутри наружного габарита.")
+                if dx > 1e-6:
+                    if dz > 1e-6 or abs(start[2]-model_zmin) > 1e-6:
+                        raise ValueError("ID-радиальный врез должен выполняться подачей на открытом переднем торце.")
+                    if start_radius >= initial_radius or end_radius <= initial_radius or end_radius >= stock_radius:
+                        raise ValueError("ID-радиальный врез должен выходить из существующего отверстия и оставаться внутри наружного габарита.")
+                else:
+                    if dz <= 1e-6 or end[2] <= start[2]:
+                        raise ValueError("ID-осевое растачивание должно идти вдоль +Z при постоянном радиусе.")
+                    if abs(start[2]-model_zmin) > 1e-6 or end[2] > model_zmax+1e-6:
+                        raise ValueError("ID-проход должен начинаться на переднем торце и оставаться в длине CAD-модели.")
+                    if start_radius <= initial_radius or start_radius >= stock_radius:
+                        raise ValueError("ID-осевой проход должен идти по радиусу, предварительно расширенному радиальным врезом.")
             feed = float(move.feed_rate_mm_min)
             if not math.isfinite(feed) or feed <= 0 or feed > machine.max_feed_mm_min:
                 raise ValueError("Подача траектории превышает ограничение токарного станка.")
@@ -202,7 +232,9 @@ def generate_fanuc_turning_program(
                 lines.append(f"G00 X{_fmt(x_diameter(end))}")
             if dz > 1e-6:
                 lines.append(f"G00 Z{_fmt(z_work(end))}")
-        elif config.operation_mode == "turning_facing":
+        elif config.operation_mode == "turning_facing" or (
+            config.operation_mode == "turning_id" and dx > 1e-6
+        ):
             lines.append(f"G01 X{_fmt(x_diameter(end))} F{_fmt(move.feed_rate_mm_min)}")
         else:
             lines.append(f"G01 Z{_fmt(z_work(end))} F{_fmt(move.feed_rate_mm_min)}")

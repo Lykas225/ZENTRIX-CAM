@@ -251,9 +251,28 @@ def test_turning_post_outputs_id_boring_and_requires_initial_bore():
     program = generate_fanuc_turning_program(path, MACHINE_LIBRARY["lathe"], stock, origin,
         FanucTurningPostConfig(operation_mode="turning_id", spindle_rpm=900,
             initial_bore_diameter_mm=8.0))
-    assert "G01 Z32" in program
-    assert "G01 X" not in program
+    assert "G01 Z30" in program
+    assert "G01 X12 F180" in program
+    assert "G01 Z32 F180" in program
     assert "X12" in program
+
+
+def test_turning_post_rejects_id_rapid_entry_at_cut_radius():
+    path, stock, origin = sample_id_boring()
+    moves = list(path.moves)
+    # A rapid entry at the enlarged cutting radius would traverse uncut material.
+    unsafe_entry = (moves[1].end[0], moves[0].end[1], moves[0].end[2])
+    moves[0] = replace(moves[0], end=unsafe_entry)
+    moves[1] = replace(moves[1], start=unsafe_entry)
+    bad_path = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="исходного отверстия"):
+        generate_fanuc_turning_program(
+            bad_path, MACHINE_LIBRARY["lathe"], stock, origin,
+            FanucTurningPostConfig(
+                operation_mode="turning_id", spindle_rpm=900,
+                initial_bore_diameter_mm=8.0,
+            ),
+        )
 
 
 def test_turning_post_rejects_id_cut_inside_initial_bore():
