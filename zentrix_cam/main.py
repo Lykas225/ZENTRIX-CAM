@@ -1875,6 +1875,7 @@ class MainWindow(QMainWindow):
                     target_bore_diameter_mm=self.turning_target_diameter.value(),
                     bore_depth_mm=self.turning_bore_depth.value(),
                     boring_bar_width_mm=max(turning_tool.holder_width_mm, turning_tool.holder_height_mm),
+                    radial_depth_per_pass_mm=self.turning_radial_step.value(),
                     **common_limits,
                 )
             elif operation_type == "turning_facing":

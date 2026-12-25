@@ -205,16 +205,17 @@ def generate_facing_turning_preview(
 
 def generate_id_boring_preview(
     stock, *, initial_bore_diameter_mm: float, target_bore_diameter_mm: float,
-    bore_depth_mm: float, boring_bar_width_mm: float, feed_rate_mm_min: float,
+    bore_depth_mm: float, boring_bar_width_mm: float, radial_depth_per_pass_mm: float = 0.5,
+    feed_rate_mm_min: float,
     rapid_rate_mm_min: float, safe_clearance_mm: float, max_feed_mm_min: float,
     spindle_rpm: int, max_spindle_rpm: int, minimum_wall_mm: float = 1.0,
 ) -> ToolpathResult:
-    """Single-pass ID boring preview for a manually specified pre-bored cylinder."""
+    """Multi-pass ID boring preview for a manually specified pre-bored cylinder."""
     if stock is None or stock.kind != "cylinder":
         raise ValueError("Для внутреннего растачивания нужна цилиндрическая заготовка.")
     values = (initial_bore_diameter_mm, target_bore_diameter_mm, bore_depth_mm,
-              boring_bar_width_mm, feed_rate_mm_min, rapid_rate_mm_min,
-              safe_clearance_mm, max_feed_mm_min, minimum_wall_mm)
+              boring_bar_width_mm, radial_depth_per_pass_mm, feed_rate_mm_min,
+              rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min, minimum_wall_mm)
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
         raise ValueError("Параметры растачивания должны быть числовыми значениями.")
     if not all(math.isfinite(float(v)) for v in values):
@@ -252,6 +253,14 @@ def generate_id_boring_preview(
         raise ValueError(f"Недостаточная толщина стенки. Максимальный диаметр отверстия: {2*max_radius:.3f} мм.")
     if bore_depth_mm > zmax-zmin + 1e-9:
         raise ValueError(f"Глубина растачивания превышает длину модели ({zmax-zmin:.3f} мм).")
+    radial_depth = target_radius - initial_radius
+    pass_count = max(1, int(math.ceil(radial_depth / radial_depth_per_pass_mm)))
+    if pass_count > 10000:
+        raise ValueError("Слишком много проходов растачивания: увеличьте глубину за проход.")
+    radii = tuple(
+        initial_radius + radial_depth * index / pass_count
+        for index in range(1, pass_count + 1)
+    )
     approach_z = zmin - safe_clearance_mm
     end_z = zmin + bore_depth_mm
     start_radius = min(initial_radius*0.5, initial_radius-0.5)
@@ -264,20 +273,22 @@ def generate_id_boring_preview(
         target = tuple(float(v) for v in end)
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
-    add((center_x+target_radius, center_y, approach_z), "rapid")
-    add((center_x+target_radius, center_y, zmin), "rapid")
-    add((center_x+target_radius, center_y, end_z), "cut", feed_rate_mm_min)
-    add((center_x+start_radius, center_y, end_z), "rapid")
-    add((center_x+start_radius, center_y, approach_z), "rapid")
-    rapid_length = 2*abs(target_radius-start_radius)+bore_depth_mm+2*safe_clearance_mm
-    estimated = bore_depth_mm/feed_rate_mm_min*60.0 + rapid_length/rapid_rate_mm_min*60.0
+    for radius in radii:
+        add((center_x+radius, center_y, approach_z), "rapid")
+        add((center_x+radius, center_y, zmin), "rapid")
+        add((center_x+radius, center_y, end_z), "cut", feed_rate_mm_min)
+        add((center_x+start_radius, center_y, end_z), "rapid")
+        add((center_x+start_radius, center_y, approach_z), "rapid")
+    cut_length = sum(math.dist(move.start, move.end) for move in moves if move.motion == "cut")
+    rapid_length = sum(math.dist(move.start, move.end) for move in moves if move.motion == "rapid")
+    estimated = cut_length/feed_rate_mm_min*60.0 + rapid_length/rapid_rate_mm_min*60.0
     return ToolpathResult(
-        name="Внутреннее растачивание ID — геометрический preview",
-        moves=tuple(moves), pass_levels_mm=(target_radius,), lane_count=1,
-        stepover_mm=target_radius-initial_radius, estimated_time_seconds=estimated,
+        name="Внутреннее растачивание ID — многопроходный геометрический preview",
+        moves=tuple(moves), pass_levels_mm=radii, lane_count=len(radii),
+        stepover_mm=radial_depth/pass_count, estimated_time_seconds=estimated,
         warnings=(
             "Предполагается предварительно выполненное отверстие заданного диаметра; распознавание отверстия по CAD не выполняется.",
-            "Это один продольный проход, а не многопроходная черновая/чистовая стратегия.",
+            "Это многопроходный геометрический preview без отдельного чистового припуска и чистового прохода.",
             "Габарит державки проверяется только по простой ширине; 3D-геометрия расточной оправки не моделируется.",
             "Радиус вершины, компенсация, отвод от уступа и столкновения с дном/стенкой отверстия не рассчитываются.",
             "Траектория является предварительным preview и требует проверки в независимом симуляторе.",
