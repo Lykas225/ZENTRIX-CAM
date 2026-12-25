@@ -905,7 +905,7 @@ class MainWindow(QMainWindow):
         finally:
             self.check_mesh_collisions_button.setEnabled(True)
 
-    def add_fixture_box):
+    def add_fixture_box(self):
         name, accepted = QInputDialog.getText(
             self, "Новый зажим", "Название зажима:"
         )
