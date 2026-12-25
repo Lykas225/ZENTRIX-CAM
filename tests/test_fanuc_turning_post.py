@@ -251,7 +251,8 @@ def test_turning_post_outputs_id_boring_and_requires_initial_bore():
     program = generate_fanuc_turning_program(path, MACHINE_LIBRARY["lathe"], stock, origin,
         FanucTurningPostConfig(operation_mode="turning_id", spindle_rpm=900,
             initial_bore_diameter_mm=8.0))
-    assert "G01 Z30" in program
+    # G54 is placed at the stock-envelope bottom (Z=-2), so the CAD
+    # front face at Z=0 is output as Z2 and the 30 mm cut ends at Z32.
     assert "G01 X12 F180" in program
     assert "G01 Z32 F180" in program
     assert "X12" in program
