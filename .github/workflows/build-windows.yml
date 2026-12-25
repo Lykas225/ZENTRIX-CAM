@@ -40,6 +40,37 @@ jobs:
         run: |
           Compress-Archive -Path "dist/ZENTRIX_CAM/*" -DestinationPath "ZENTRIX_CAM_Windows11_Portable.zip" -Force
 
+      - name: Verify portable archive
+        shell: pwsh
+        run: |
+          $archive = "ZENTRIX_CAM_Windows11_Portable.zip"
+          if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+            throw "Portable ZIP was not created."
+          }
+
+          $extract = Join-Path $env:RUNNER_TEMP "zentrix-cam-portable-check"
+          if (Test-Path -LiteralPath $extract) {
+            Remove-Item -LiteralPath $extract -Recurse -Force
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+
+          $exe = Join-Path $extract "ZENTRIX_CAM.exe"
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "ZENTRIX_CAM.exe is missing from the portable ZIP."
+          }
+
+          $exeInfo = Get-Item -LiteralPath $exe
+          if ($exeInfo.Length -lt 1MB) {
+            throw "ZENTRIX_CAM.exe is unexpectedly small ($($exeInfo.Length) bytes)."
+          }
+
+          $fileCount = (Get-ChildItem -LiteralPath $extract -File -Recurse | Measure-Object).Count
+          if ($fileCount -lt 10) {
+            throw "Portable ZIP contains too few files ($fileCount)."
+          }
+
+          Write-Host "Portable ZIP verified: $fileCount files; executable $($exeInfo.Length) bytes."
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
