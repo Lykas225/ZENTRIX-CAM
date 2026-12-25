@@ -427,3 +427,44 @@ def test_cam_project_keeps_missing_external_dependency_reference(tmp_path):
     assert stored["part"]["path"] == str(missing)
     loaded = load_cam_project(destination)
     assert loaded["part"]["path"] == str(missing)
+
+
+
+def test_find_missing_project_files_reports_all_dependency_types(tmp_path):
+    from zentrix_cam.cam_project import find_missing_project_files
+
+    data = {
+        "part": {"path": str(tmp_path / "missing.step")},
+        "mesh_obstacles": [{
+            "name": "left clamp",
+            "path": str(tmp_path / "missing.stl"),
+        }],
+        "postprocessor": {
+            "name": "FANUC custom",
+            "path": str(tmp_path / "missing.cps"),
+        },
+    }
+
+    missing = find_missing_project_files(data)
+    assert [item["kind"] for item in missing] == [
+        "CAD-модель", "3D-препятствие", "постпроцессор"
+    ]
+    assert [item["name"] for item in missing] == [
+        "missing.step", "left clamp", "FANUC custom"
+    ]
+
+
+def test_find_missing_project_files_ignores_available_dependencies(tmp_path):
+    from zentrix_cam.cam_project import find_missing_project_files
+
+    model = tmp_path / "part.step"
+    obstacle = tmp_path / "clamp.stl"
+    post = tmp_path / "fanuc.cps"
+    for path in (model, obstacle, post):
+        path.write_text("available", encoding="utf-8")
+
+    assert find_missing_project_files({
+        "part": {"path": str(model)},
+        "mesh_obstacles": [{"name": "clamp", "path": str(obstacle)}],
+        "postprocessor": {"path": str(post)},
+    }) == []

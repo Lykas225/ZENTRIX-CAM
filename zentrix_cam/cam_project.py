@@ -205,3 +205,38 @@ def load_cam_project(filename: str | Path) -> dict[str, Any]:
 
     _validate_project_data(data)
     return _rewrite_known_paths(data, source.parent, for_save=False)
+
+
+
+def find_missing_project_files(project_data: dict[str, Any]) -> list[dict[str, str]]:
+    """Return missing CAD, obstacle, and postprocessor dependencies."""
+    missing: list[dict[str, str]] = []
+
+    part = project_data.get("part")
+    if isinstance(part, dict) and part.get("path"):
+        path = Path(part["path"]).expanduser()
+        if not path.is_file():
+            missing.append({"kind": "CAD-модель", "name": path.name, "path": str(path)})
+
+    for obstacle in project_data.get("mesh_obstacles", []):
+        if not isinstance(obstacle, dict) or not obstacle.get("path"):
+            continue
+        path = Path(obstacle["path"]).expanduser()
+        if not path.is_file():
+            missing.append({
+                "kind": "3D-препятствие",
+                "name": str(obstacle.get("name") or path.name),
+                "path": str(path),
+            })
+
+    postprocessor = project_data.get("postprocessor")
+    if isinstance(postprocessor, dict) and postprocessor.get("path"):
+        path = Path(postprocessor["path"]).expanduser()
+        if not path.is_file():
+            missing.append({
+                "kind": "постпроцессор",
+                "name": str(postprocessor.get("name") or path.name),
+                "path": str(path),
+            })
+
+    return missing

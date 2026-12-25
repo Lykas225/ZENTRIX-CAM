@@ -34,7 +34,11 @@ from zentrix_cam.cam_library import (
     TOOL_LIBRARY,
     calculate_cutting_data,
 )
-from zentrix_cam.cam_project import load_cam_project, save_cam_project
+from zentrix_cam.cam_project import (
+    find_missing_project_files,
+    load_cam_project,
+    save_cam_project,
+)
 from zentrix_cam.cam_operations import make_operation_record, normalize_operation_records
 from zentrix_cam.fanuc_post import (
     FanucPostConfig,
@@ -1799,6 +1803,7 @@ class MainWindow(QMainWindow):
             return
         try:
             data = load_cam_project(filename)
+            missing_project_files = find_missing_project_files(data)
             self.mesh = None
             self.part_path = None
             self.stock_result = None
@@ -1884,7 +1889,15 @@ class MainWindow(QMainWindow):
                 obstacle_path = Path(item.get("path", ""))
                 if not obstacle_path.is_file():
                     continue
-                obstacle_geometry = load_cad(str(obstacle_path))
+                try:
+                    obstacle_geometry = load_cad(str(obstacle_path))
+                except Exception as obstacle_error:
+                    missing_project_files.append({
+                        "kind": "ошибка чтения 3D-препятствия",
+                        "name": str(item.get("name") or obstacle_path.name),
+                        "path": f"{obstacle_path} ({obstacle_error})",
+                    })
+                    continue
                 scale = float(item.get("scale_to_mm", 1.0))
                 if scale != 1.0:
                     obstacle_geometry.points = obstacle_geometry.points * scale
@@ -1933,6 +1946,17 @@ class MainWindow(QMainWindow):
 
             self.refresh_project_tree()
             self.file_label.setText(f"CAM-проект открыт: {Path(filename).name}")
+            if missing_project_files:
+                details = "\\n".join(
+                    f"• {item['kind']}: {item['name']}\\n  {item['path']}"
+                    for item in missing_project_files
+                )
+                QMessageBox.warning(
+                    self,
+                    "CAM-проект открыт не полностью",
+                    "Проект загружен, но некоторые связанные файлы недоступны "
+                    "или не читаются:\\n\\n" + details,
+                )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка открытия проекта", str(exc))
 
