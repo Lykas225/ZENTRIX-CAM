@@ -730,9 +730,9 @@ class MainWindow(QMainWindow):
         self.turning_strategy_combo.currentIndexChanged.connect(
             self.update_turning_strategy_visibility
         )
-        self.update_turning_strategy_visibility()
         layout.addWidget(turning_group)
         self.turning_operation_group = turning_group
+        self.update_turning_strategy_visibility()
 
         self.stock_button = QPushButton("РАССЧИТАТЬ ЗАГОТОВКУ")
         self.stock_button.setMinimumHeight(38)
@@ -914,7 +914,7 @@ class MainWindow(QMainWindow):
             return
         old_record = self.operation_records[index]
         try:
-            if old_record["operation_type"] == "turning_od":
+            if old_record["operation_type"] in {"turning_od", "turning_facing"}:
                 if self.machine_type.currentData() != "lathe":
                     raise ValueError("Для изменения токарной операции выберите токарный станок.")
                 turning_combo = getattr(self, "turning_form_tool_combo", None)
@@ -924,10 +924,17 @@ class MainWindow(QMainWindow):
                 ) or old_record.get("parameters", {}).get("turning_tool_id") or "turn_cnmg_right"
                 if turning_tool_id == TURNING_PREVIEW_TOOL_ID:
                     turning_tool_id = "turn_cnmg_right"
+                strategy_combo = getattr(self, "turning_strategy_combo", None)
+                turning_operation_type = (
+                    strategy_combo.currentData() if strategy_combo is not None
+                    else old_record["operation_type"]
+                ) or old_record["operation_type"]
+                if turning_operation_type not in {"turning_od", "turning_facing"}:
+                    raise ValueError("Выберите поддерживаемую токарную стратегию.")
                 turning_parameters = dict(self.capture_operation_parameters())
                 turning_parameters["turning_tool_id"] = turning_tool_id
                 updated = make_operation_record(
-                    operation_type="turning_od",
+                    operation_type=turning_operation_type,
                     parameters=turning_parameters,
                     tool_id=turning_tool_id,
                     name=old_record["name"],
