@@ -1,6 +1,6 @@
 import pyvista as pv
 import pytest
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from zentrix_cam.collision_validation import FixtureBox, check_fixture_collisions
 from zentrix_cam.cam_project import load_cam_project, save_cam_project
@@ -94,7 +94,7 @@ def test_milling_import_toolpath_collision_nc_and_project_roundtrip(
         qapp.processEvents()
 
 
-def test_turning_import_toolpath_and_fanuc_nc(qapp, tmp_path):
+def test_turning_import_toolpath_and_fanuc_nc(qapp, tmp_path, monkeypatch):
     part_path = tmp_path / "turning_part.stl"
     pv.Cylinder(
         center=(0, 0, 20),
@@ -103,6 +103,13 @@ def test_turning_import_toolpath_and_fanuc_nc(qapp, tmp_path):
         height=40,
         resolution=64,
     ).save(part_path)
+
+    def unexpected_dialog(*args, **kwargs):
+        raise AssertionError(f"Unexpected modal dialog: {args[1:3]!r}")
+
+    monkeypatch.setattr(QMessageBox, "critical", unexpected_dialog)
+    monkeypatch.setattr(QMessageBox, "warning", unexpected_dialog)
+    monkeypatch.setattr(QMessageBox, "information", unexpected_dialog)
 
     window = MainWindow()
     try:
