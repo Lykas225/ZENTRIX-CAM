@@ -57,6 +57,7 @@ from zentrix_cam.toolpath_engine import (
 from zentrix_cam.toolpath_validation import validate_toolpath_result
 from zentrix_cam.collision_validation import (
     FixtureBox, MeshObstacle, check_fixture_collisions, check_mesh_collisions,
+    make_mesh_obstacle,
 )
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
@@ -834,14 +835,12 @@ class MainWindow(QMainWindow):
         try:
             geometry = load_cad(filename)
             scale = 25.4 if units.startswith("Дюймы") else 1.0
-            if scale != 1.0:
-                geometry.points = geometry.points * scale
             obstacle_id = f"mesh-obstacle-{len(self.mesh_obstacles) + 1:02d}"
             while any(item.obstacle_id == obstacle_id for item in self.mesh_obstacles):
                 obstacle_id = f"mesh-obstacle-{int(obstacle_id.split('-')[-1]) + 1:02d}"
-            obstacle = MeshObstacle(obstacle_id, Path(filename).stem, geometry)
-            from zentrix_cam.collision_validation import _validated_obstacle_mesh
-            _validated_obstacle_mesh(obstacle)
+            obstacle = make_mesh_obstacle(
+                obstacle_id, Path(filename).stem, geometry, scale_to_mm=scale
+            )
             self.mesh_obstacles.append(obstacle)
             self._mesh_obstacle_sources[obstacle_id] = {
                 "path": str(Path(filename).expanduser().resolve()),
@@ -1891,21 +1890,20 @@ class MainWindow(QMainWindow):
                     continue
                 try:
                     obstacle_geometry = load_cad(str(obstacle_path))
+                    scale = float(item.get("scale_to_mm", 1.0))
+                    obstacle = make_mesh_obstacle(
+                        str(item["obstacle_id"]),
+                        str(item["name"]),
+                        obstacle_geometry,
+                        scale_to_mm=scale,
+                    )
                 except Exception as obstacle_error:
                     missing_project_files.append({
-                        "kind": "ошибка чтения 3D-препятствия",
+                        "kind": "ошибка импорта или проверки 3D-препятствия",
                         "name": str(item.get("name") or obstacle_path.name),
                         "path": f"{obstacle_path} ({obstacle_error})",
                     })
                     continue
-                scale = float(item.get("scale_to_mm", 1.0))
-                if scale != 1.0:
-                    obstacle_geometry.points = obstacle_geometry.points * scale
-                obstacle = MeshObstacle(
-                    str(item["obstacle_id"]), str(item["name"]), obstacle_geometry
-                )
-                from zentrix_cam.collision_validation import _validated_obstacle_mesh
-                _validated_obstacle_mesh(obstacle)
                 self.mesh_obstacles.append(obstacle)
                 self._mesh_obstacle_sources[obstacle.obstacle_id] = {
                     "path": str(obstacle_path.resolve()), "scale_to_mm": scale

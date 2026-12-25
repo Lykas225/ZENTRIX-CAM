@@ -187,3 +187,30 @@ def test_mesh_collision_rejects_open_surface():
             holder_diameter_mm=20,
             holder_length_mm=30,
         )
+
+def test_make_mesh_obstacle_scales_a_copy_and_preserves_source_geometry():
+    import pyvista as pv
+    from zentrix_cam.collision_validation import make_mesh_obstacle
+
+    source = pv.Cube(center=(1, 2, 3))
+    original_bounds = source.bounds
+    obstacle = make_mesh_obstacle(
+        "scaled", "Масштабированный зажим", source, scale_to_mm=25.4
+    )
+    assert obstacle.geometry.bounds == pytest.approx(
+        tuple(value * 25.4 for value in original_bounds)
+    )
+    assert source.bounds == pytest.approx(original_bounds)
+
+
+def test_make_mesh_obstacle_rejects_open_surface_and_invalid_scale():
+    import pyvista as pv
+    from zentrix_cam.collision_validation import make_mesh_obstacle
+
+    with pytest.raises(ValueError, match="замкнутой поверхностью"):
+        make_mesh_obstacle(
+            "open", "Открытая поверхность",
+            pv.Plane(i_resolution=2, j_resolution=2),
+        )
+    with pytest.raises(ValueError, match="масштаб"):
+        make_mesh_obstacle("bad-scale", "Плохой масштаб", pv.Cube(), scale_to_mm=0)

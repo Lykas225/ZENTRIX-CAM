@@ -239,6 +239,28 @@ class MeshObstacle:
     geometry: object
 
 
+def make_mesh_obstacle(
+    obstacle_id: str,
+    name: str,
+    geometry,
+    *,
+    scale_to_mm: float = 1.0,
+) -> MeshObstacle:
+    """Copy, scale and validate an imported obstacle without mutating its source."""
+    scale = float(scale_to_mm)
+    if not math.isfinite(scale) or scale <= 0:
+        raise ValueError("Масштаб 3D-препятствия должен быть конечным и положительным.")
+    try:
+        scaled_geometry = geometry.copy(deep=True)
+    except Exception as exc:
+        raise ValueError(f"Не удалось скопировать геометрию 3D-препятствия: {exc}") from exc
+    if scale != 1.0:
+        scaled_geometry.points = scaled_geometry.points * scale
+    obstacle = MeshObstacle(str(obstacle_id), str(name), scaled_geometry)
+    _validated_obstacle_mesh(obstacle)
+    return obstacle
+
+
 def _validated_obstacle_mesh(obstacle: MeshObstacle):
     """Return a clean, triangulated closed PolyData obstacle surface."""
     import pyvista as pv
