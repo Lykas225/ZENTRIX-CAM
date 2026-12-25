@@ -7,6 +7,7 @@ from zentrix_cam.cam_library import MACHINE_LIBRARY
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.turning_operations import (
     generate_od_roughing_preview, generate_facing_turning_preview,
+    generate_id_boring_preview,
 )
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
@@ -229,3 +230,41 @@ def test_turning_post_rejects_facing_cut_inside_stock_or_wrong_face_plane():
             wrong_face, MACHINE_LIBRARY["lathe"], stock, origin,
             FanucTurningPostConfig(operation_mode="turning_facing", spindle_rpm=900),
         )
+
+
+def sample_id_boring():
+    model = SimpleNamespace(n_points=8, bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0))
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_id_boring_preview(
+        stock, initial_bore_diameter_mm=8.0, target_bore_diameter_mm=12.0,
+        bore_depth_mm=30.0, boring_bar_width_mm=6.0, feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0, max_feed_mm_min=3000.0,
+        spindle_rpm=900, max_spindle_rpm=4000)
+    return path, stock, get_wcs_origin(stock, mode="bottom_center")
+
+
+def test_turning_post_outputs_id_boring_and_requires_initial_bore():
+    path, stock, origin = sample_id_boring()
+    with pytest.raises(ValueError, match="исходный диаметр"):
+        generate_fanuc_turning_program(path, MACHINE_LIBRARY["lathe"], stock, origin,
+            FanucTurningPostConfig(operation_mode="turning_id", spindle_rpm=900))
+    program = generate_fanuc_turning_program(path, MACHINE_LIBRARY["lathe"], stock, origin,
+        FanucTurningPostConfig(operation_mode="turning_id", spindle_rpm=900,
+            initial_bore_diameter_mm=8.0))
+    assert "G01 Z30" in program
+    assert "G01 X" not in program
+    assert "X12" in program
+
+
+def test_turning_post_rejects_id_cut_inside_initial_bore():
+    path, stock, origin = sample_id_boring()
+    moves = list(path.moves)
+    index = next(i for i, move in enumerate(moves) if move.motion == "cut")
+    cut = moves[index]
+    moves[index] = replace(cut, start=(stock.center[0]+3.0, cut.start[1], cut.start[2]),
+                           end=(stock.center[0]+3.0, cut.end[1], cut.end[2]))
+    with pytest.raises(ValueError, match="увеличивать исходный"):
+        generate_fanuc_turning_program(replace(path, moves=tuple(moves)),
+            MACHINE_LIBRARY["lathe"], stock, origin,
+            FanucTurningPostConfig(operation_mode="turning_id", spindle_rpm=900,
+                initial_bore_diameter_mm=8.0))

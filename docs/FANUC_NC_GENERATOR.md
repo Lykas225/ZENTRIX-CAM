@@ -23,7 +23,7 @@ Autodesk CPS files and is not a port of an Autodesk post.
 
 - Only the fanuc_milling profile is accepted for NC export.
 - The milling writer accepts only milling mode and supported 2.5D milling paths.
-- A separate restricted turning writer accepts one OD longitudinal turning or one end-facing operation; it does not support boring, grooving, parting or threading.
+- A separate restricted turning writer accepts one OD longitudinal turning, one end-facing or one ID boring operation. ID boring requires a manually specified existing bore diameter; grooving, parting and threading remain unsupported.
 - Mill-turn remains blocked.
 - G54 is the only supported work offset.
 - Rapid moves that combine Z with X/Y are rejected.

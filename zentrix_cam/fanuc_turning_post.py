@@ -13,6 +13,7 @@ class FanucTurningPostConfig:
     geometry_offset_number: int = 1
     spindle_rpm: int = 1000
     work_offset: str = "G54"
+    initial_bore_diameter_mm: float | None = None
 
 
 def _fmt(value: float) -> str:
@@ -48,8 +49,10 @@ def generate_fanuc_turning_program(
         raise ValueError("Для токарного FANUC preview нужна цилиндрическая заготовка.")
     if not getattr(toolpath, "moves", None):
         raise ValueError("Траектория точения пуста.")
-    if config.operation_mode not in {"turning_od", "turning_facing"}:
-        raise ValueError("Токарный пост поддерживает только OD и торцевание.")
+    if config.operation_mode not in {"turning_od", "turning_facing", "turning_id"}:
+        raise ValueError("Токарный пост поддерживает OD, торцевание и ограниченное ID-растачивание.")
+    if config.operation_mode == "turning_id" and config.initial_bore_diameter_mm is None:
+        raise ValueError("Для ID-поста необходимо указать исходный диаметр отверстия.")
     if config.work_offset != "G54":
         raise ValueError("В первой версии токарного поста разрешена только G54.")
 
@@ -106,7 +109,7 @@ def generate_fanuc_turning_program(
                     raise ValueError("OD-резание должно идти только вдоль +Z при постоянном X.")
                 if start[2] > zmin + 1e-6 or end[2] < zmax - 1e-6:
                     raise ValueError("Каждый OD-проход должен полностью пересекать осевую длину заготовки.")
-            else:
+            elif config.operation_mode == "turning_facing":
                 if dz > 1e-6 or dx <= 1e-6 or end[0] >= start[0]:
                     raise ValueError("Торцевание должно идти радиально к оси при постоянном Z.")
                 face_z = start[2]
@@ -116,6 +119,17 @@ def generate_fanuc_turning_program(
                     raise ValueError("Плоскость торцевания должна совпадать с передним или задним торцом CAD-модели.")
                 if start_radius <= stock_radius:
                     raise ValueError("Торцевание должно начинаться снаружи радиального габарита заготовки.")
+            else:
+                if dx > 1e-6 or dz <= 1e-6 or end[2] <= start[2]:
+                    raise ValueError("ID-растачивание должно идти только вдоль +Z при постоянном радиусе.")
+                model_zmin, model_zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
+                if abs(start[2]-model_zmin) > 1e-6 or end[2] > model_zmax+1e-6:
+                    raise ValueError("ID-проход должен начинаться на переднем торце и оставаться в длине CAD-модели.")
+                initial_radius = float(config.initial_bore_diameter_mm)/2.0
+                if not math.isfinite(initial_radius) or initial_radius <= 0:
+                    raise ValueError("Исходный диаметр отверстия должен быть положительным и конечным.")
+                if end_radius <= initial_radius or end_radius >= stock_radius:
+                    raise ValueError("ID-проход должен увеличивать исходный диаметр и оставаться внутри наружного габарита.")
             feed = float(move.feed_rate_mm_min)
             if not math.isfinite(feed) or feed <= 0 or feed > machine.max_feed_mm_min:
                 raise ValueError("Подача траектории превышает ограничение токарного станка.")
@@ -130,7 +144,7 @@ def generate_fanuc_turning_program(
             first[0] - center_x > stock_radius and first[2] < zmin
             and last[0] - center_x > stock_radius and last[2] < zmin
         )
-    else:
+    elif config.operation_mode == "turning_facing":
         cut_faces = [float(move.start[2]) for move in moves if move.motion == "cut"]
         face_z = cut_faces[0] if cut_faces else math.nan
         same_face = bool(cut_faces) and all(abs(value - face_z) <= 1e-6 for value in cut_faces)
@@ -141,6 +155,13 @@ def generate_fanuc_turning_program(
             and last[0] - center_x > stock_radius
             and abs(first[2] - face_z) > 1e-6
             and abs(last[2] - face_z) > 1e-6
+        )
+    else:
+        model_zmin = float(stock.model_bounds[4])
+        initial_radius = float(config.initial_bore_diameter_mm)/2.0
+        outside_stock = (
+            first[0]-center_x < initial_radius and last[0]-center_x < initial_radius
+            and first[2] < model_zmin-1e-6 and last[2] < model_zmin-1e-6
         )
     if not outside_stock:
         raise ValueError("Траектория должна начинаться и завершаться вне цилиндрической заготовки.")

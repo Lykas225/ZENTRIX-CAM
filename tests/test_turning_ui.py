@@ -21,6 +21,8 @@ def make_lathe_controls():
     values = {
         "turning_target_diameter": 30.0,
         "turning_radial_step": 0.5,
+        "turning_initial_bore": 8.0,
+        "turning_bore_depth": 20.0,
         "turning_feed": 180.0,
         "turning_rpm": 900.0,
         "turning_clearance": 5.0,
@@ -59,6 +61,8 @@ def test_capture_turning_operation_parameters(qapp):
     assert result == {
         "target_diameter_mm": 30.0,
         "radial_depth_per_pass_mm": 0.5,
+        "initial_bore_diameter_mm": 8.0,
+        "bore_depth_mm": 20.0,
         "feed_rate_mm_min": 180.0,
         "spindle_rpm": 900,
         "safe_clearance_mm": 5.0,

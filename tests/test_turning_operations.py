@@ -4,7 +4,7 @@ import math
 import pytest
 
 from zentrix_cam.cam_setup import create_stock
-from zentrix_cam.turning_operations import generate_od_roughing_preview
+from zentrix_cam.turning_operations import generate_od_roughing_preview, generate_id_boring_preview
 
 
 def cylindrical_stock():
@@ -123,3 +123,37 @@ def test_od_preview_rejects_rectangular_stock():
             spindle_rpm=900,
             max_spindle_rpm=4000,
         )
+
+
+def make_id_boring(**overrides):
+    options = dict(initial_bore_diameter_mm=8.0, target_bore_diameter_mm=12.0,
+        bore_depth_mm=30.0, boring_bar_width_mm=6.0, feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0, max_feed_mm_min=3000.0,
+        spindle_rpm=900, max_spindle_rpm=4000)
+    options.update(overrides)
+    return generate_id_boring_preview(cylindrical_stock(), **options)
+
+
+def test_id_boring_preview_generates_connected_axial_cut_and_safe_approach():
+    result = make_id_boring()
+    assert result.name.startswith("Внутреннее растачивание ID")
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    assert len(cuts) == 1
+    assert cuts[0].start[0] == pytest.approx(cuts[0].end[0])
+    assert cuts[0].end[2] - cuts[0].start[2] == pytest.approx(30.0)
+    for previous, current in zip(result.moves, result.moves[1:]):
+        assert previous.end == pytest.approx(current.start)
+    assert result.moves[0].start[2] < 0 and result.moves[-1].end[2] < 0
+
+
+@pytest.mark.parametrize(("field", "value", "message"), [
+    ("initial_bore_diameter_mm", 5.0, "слишком мало"),
+    ("target_bore_diameter_mm", 7.0, "больше исходного"),
+    ("target_bore_diameter_mm", 20.0, "толщина стенки"),
+    ("bore_depth_mm", 50.0, "превышает длину"),
+    ("feed_rate_mm_min", 3001.0, "превышает ограничение"),
+    ("initial_bore_diameter_mm", math.nan, "конечными числами"),
+])
+def test_id_boring_preview_rejects_unsafe_dimensions_and_limits(field, value, message):
+    with pytest.raises(ValueError, match=message):
+        make_id_boring(**{field: value})
