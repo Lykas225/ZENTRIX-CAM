@@ -4,7 +4,7 @@ import pytest
 
 from zentrix_cam.cam_library import TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock
-from zentrix_cam.collision_validation import FixtureBox, check_fixture_collisions
+from zentrix_cam.collision_validation import (\n    FixtureBox, MeshObstacle, check_fixture_collisions, check_mesh_collisions,\n)
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 
 
@@ -131,3 +131,55 @@ def test_detects_holder_clearance_violation_against_imported_part_bounds():
         holder_diameter_mm=30, holder_length_mm=40,
     )
     assert any(issue.component == "part-clearance" for issue in report.issues)
+
+
+def test_mesh_collision_detects_cutter_against_closed_triangle_mesh():
+    import pyvista as pv
+
+    tool = TOOL_LIBRARY["em6"]
+    obstacle = pv.Cube(
+        center=(0, 0, float(tool.stickout_mm) / 2.0),
+        x_length=2,
+        y_length=2,
+        z_length=2,
+    )
+    report = check_mesh_collisions(
+        make_path(start=(-5, 0, 0), end=(5, 0, 0)),
+        tool,
+        [MeshObstacle("mesh-clamp", "3D зажим", obstacle)],
+        holder_diameter_mm=20,
+        holder_length_mm=30,
+        max_sample_step_mm=0.25,
+    )
+    assert not report.is_clear
+    assert any(issue.component == "cutter" for issue in report.issues)
+    assert report.checked_moves == 1
+    assert any("треугольным поверхностям" in warning for warning in report.warnings)
+
+
+def test_mesh_collision_ignores_distant_closed_mesh():
+    import pyvista as pv
+
+    report = check_mesh_collisions(
+        make_path(start=(-5, 0, 0), end=(5, 0, 0)),
+        TOOL_LIBRARY["em6"],
+        [MeshObstacle("far", "Далёкий зажим", pv.Cube(center=(100, 100, 100)))],
+        holder_diameter_mm=20,
+        holder_length_mm=30,
+        max_sample_step_mm=0.5,
+    )
+    assert report.is_clear
+
+
+def test_mesh_collision_rejects_open_surface():
+    import pyvista as pv
+
+    open_surface = pv.Plane(i_resolution=2, j_resolution=2)
+    with pytest.raises(ValueError, match="замкнутой поверхностью"):
+        check_mesh_collisions(
+            make_path(),
+            TOOL_LIBRARY["em6"],
+            [MeshObstacle("open", "Открытая поверхность", open_surface)],
+            holder_diameter_mm=20,
+            holder_length_mm=30,
+        )
