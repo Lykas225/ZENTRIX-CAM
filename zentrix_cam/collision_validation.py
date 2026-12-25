@@ -281,7 +281,21 @@ def _mesh_intersects(first, second) -> bool:
     collision.SetCellTolerance(0.0)
     collision.SetNumberOfCellsPerNode(2)
     collision.Update()
-    return collision.GetNumberOfContacts() > 0
+    if collision.GetNumberOfContacts() > 0:
+        return True
+
+    # Surface intersection alone misses full containment (for example, a
+    # small clamp fully inside the cutter envelope). Check vertices in both
+    # directions using VTK's closed-surface point classifier.
+    first_inside_second = first.select_enclosed_points(
+        second, tolerance=1e-8, check_surface=True
+    )["SelectedPoints"]
+    if any(bool(value) for value in first_inside_second):
+        return True
+    second_inside_first = second.select_enclosed_points(
+        first, tolerance=1e-8, check_surface=True
+    )["SelectedPoints"]
+    return any(bool(value) for value in second_inside_first)
 
 
 def check_mesh_collisions(
