@@ -2650,13 +2650,6 @@ class MainWindow(QMainWindow):
             self.operation_records = normalize_operation_records(
                 data.get("operations", [])
             )
-            for operation in self.operation_records:
-                if (
-                    operation.get("operation_type") == "turning_od"
-                    and operation.get("tool_id") == TURNING_PREVIEW_TOOL_ID
-                ):
-                    operation["tool_id"] = "turn_cnmg_right"
-                    operation.setdefault("parameters", {})["turning_tool_id"] = "turn_cnmg_right"
             self.operation_toolpaths = {}
             self.operation_count = len(self.operation_records)
             self.refresh_operation_list()

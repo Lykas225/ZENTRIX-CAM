@@ -62,8 +62,10 @@ def test_turning_od_operation_record_is_serializable_and_duplicateable():
     )
     assert original["strategy"] == "od_roughing"
     restored = normalize_operation_records([original])
-    assert restored == [original]
-    duplicate = duplicate_operation_record(original)
+    assert restored[0]["tool_id"] == "turn_cnmg_right"
+    assert restored[0]["parameters"]["turning_tool_id"] == "turn_cnmg_right"
+    duplicate = duplicate_operation_record(restored[0])
     assert duplicate["id"] != original["id"]
     assert duplicate["operation_type"] == "turning_od"
-    assert duplicate["parameters"] == original["parameters"]
+    assert duplicate["tool_id"] == "turn_cnmg_right"
+    assert duplicate["parameters"] == restored[0]["parameters"]

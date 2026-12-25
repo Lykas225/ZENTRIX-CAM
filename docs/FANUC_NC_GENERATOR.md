@@ -22,8 +22,9 @@ Autodesk CPS files and is not a port of an Autodesk post.
 ## Deliberate restrictions
 
 - Only the fanuc_milling profile is accepted for NC export.
-- Only milling mode is accepted; turning and mill-turn are blocked.
-- Only the current 3-axis face-raster trajectory is accepted.
+- The milling writer accepts only milling mode and supported 2.5D milling paths.
+- A separate restricted turning writer accepts one OD longitudinal turning operation; it does not support facing, boring, grooving, parting or threading.
+- Mill-turn remains blocked.
 - G54 is the only supported work offset.
 - Rapid moves that combine Z with X/Y are rejected.
 - Broken trajectories, non-finite coordinates, excessive spindle speed and
@@ -49,6 +50,12 @@ are not known by the generic profile. The NC file must be checked in a
 machine-specific backplot/simulator and proven out using the machine builder's
 procedures before any physical run. A successful software build does not
 validate machine compatibility.
+
+A separate generic two-axis FANUC turning preview writer is available for one
+OD roughing operation. It emits diameter X and G54-relative Z, configurable
+tool/geometry offset numbers and a mandatory operator stop. It does not apply
+insert nose-radius compensation or machine-specific turret orientation and
+must not be treated as production code.
 
 Autodesk CPS execution remains a separate future integration. The local CPS
 reader continues to inspect metadata only.

@@ -7,6 +7,7 @@ from typing import Any
 
 
 TURNING_PREVIEW_TOOL_ID = "turning_preview_insert"
+DEFAULT_TURNING_TOOL_ID = "turn_cnmg_right"
 
 
 STRATEGY_IDS = {
@@ -110,11 +111,19 @@ def normalize_operation_records(operations: Any) -> list[dict[str, Any]]:
         if operation_id in seen_ids:
             raise ValueError(f"Повторяется ID операции: {operation_id}.")
         seen_ids.add(operation_id)
+        tool_id = item.get("tool_id", "em10")
+        if operation_type == "turning_od" and (
+            tool_id == TURNING_PREVIEW_TOOL_ID
+            or parameters.get("turning_tool_id") == TURNING_PREVIEW_TOOL_ID
+        ):
+            tool_id = DEFAULT_TURNING_TOOL_ID
+            parameters = dict(parameters)
+            parameters["turning_tool_id"] = DEFAULT_TURNING_TOOL_ID
         normalized.append(
             make_operation_record(
                 operation_type=operation_type,
                 parameters=parameters,
-                tool_id=item.get("tool_id", "em10"),
+                tool_id=tool_id,
                 name=item.get("name") or f"{index:02d} — {operation_type}",
                 operation_id=operation_id,
             )
