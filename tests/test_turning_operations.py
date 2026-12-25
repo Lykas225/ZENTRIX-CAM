@@ -146,6 +146,10 @@ def test_id_boring_preview_generates_connected_axial_cut_and_safe_approach():
     for previous, current in zip(result.moves, result.moves[1:]):
         assert previous.end == pytest.approx(current.start)
     assert result.moves[0].start[2] < 0 and result.moves[-1].end[2] < 0
+    # The insert tip and half-width of the boring bar must remain inside the
+    # initial bore with a 0.5 mm radial margin during approach/retract.
+    start_radius = result.moves[0].start[0] - cylindrical_stock().center[0]
+    assert start_radius + 6.0 / 2.0 + 0.5 <= 8.0 / 2.0 + 1e-9
 
 
 
