@@ -123,7 +123,8 @@ def test_cam_project_round_trip(tmp_path):
     save_cam_project(destination, data)
     loaded = load_cam_project(destination)
     assert loaded["schema_version"] == 1
-    assert loaded["part"] == data["part"]
+    assert loaded["part"]["path"] == str((tmp_path / "part.step").resolve())
+    assert loaded["part"]["source_units"] == data["part"]["source_units"]
     assert loaded["operations"] == data["operations"]
 
 
@@ -260,3 +261,94 @@ def test_operation_records_reject_duplicate_ids_and_non_json_values():
         normalize_operation_records([record, record])
     with pytest.raises(ValueError, match="не могут быть сохранены"):
         make_operation_record("facing", {"bad": float("nan")}, "em10")
+
+
+
+def test_cam_project_stores_internal_dependencies_as_relative_paths(tmp_path):
+    import json
+
+    project_dir = tmp_path / "portable-job"
+    project_dir.mkdir()
+    model = project_dir / "models" / "part.step"
+    obstacle = project_dir / "fixtures" / "clamp.stl"
+    post = project_dir / "posts" / "fanuc.cps"
+    for path in (model, obstacle, post):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture", encoding="utf-8")
+
+    destination = project_dir / "project.zcam"
+    data = {
+        "part": {"path": str(model), "source_units": "mm"},
+        "machine": {"type": "mill", "controller": "FANUC"},
+        "stock": {"kind": "block", "allowance_mm": 2.0},
+        "tool": {"tool_id": "em10"},
+        "operations": [],
+        "mesh_obstacles": [{
+            "obstacle_id": "obstacle-1",
+            "name": "clamp",
+            "path": str(obstacle),
+            "scale_to_mm": 1.0,
+        }],
+        "postprocessor": {"path": str(post), "name": "FANUC"},
+    }
+
+    save_cam_project(destination, data)
+    stored = json.loads(destination.read_text(encoding="utf-8"))
+    assert stored["part"]["path"] == "models/part.step"
+    assert stored["mesh_obstacles"][0]["path"] == "fixtures/clamp.stl"
+    assert stored["postprocessor"]["path"] == "posts/fanuc.cps"
+
+    loaded = load_cam_project(destination)
+    assert loaded["part"]["path"] == str(model.resolve())
+    assert loaded["mesh_obstacles"][0]["path"] == str(obstacle.resolve())
+    assert loaded["postprocessor"]["path"] == str(post.resolve())
+
+
+def test_cam_project_resolves_legacy_relative_paths_from_project_folder(tmp_path):
+    import json
+
+    project_dir = tmp_path / "legacy-job"
+    project_dir.mkdir()
+    model = project_dir / "part.step"
+    model.write_text("fixture", encoding="utf-8")
+    destination = project_dir / "legacy.zcam"
+    destination.write_text(json.dumps({
+        "schema_version": 1,
+        "part": {"path": "part.step"},
+        "machine": {"type": "mill"},
+        "stock": {"kind": "block"},
+        "tool": {"tool_id": "em10"},
+        "operations": [],
+    }), encoding="utf-8")
+
+    loaded = load_cam_project(destination)
+    assert loaded["part"]["path"] == str(model.resolve())
+
+
+def test_cam_project_rejects_invalid_section_types(tmp_path):
+    import json
+
+    destination = tmp_path / "invalid-section.zcam"
+    destination.write_text(json.dumps({
+        "schema_version": 1,
+        "part": [],
+        "machine": {},
+        "stock": {},
+        "tool": {},
+        "operations": [],
+    }), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Раздел 'part'"):
+        load_cam_project(destination)
+
+
+def test_cam_project_rejects_non_finite_json_constants(tmp_path):
+    destination = tmp_path / "non-finite.zcam"
+    destination.write_text(
+        '{"schema_version": 1, "part": {}, "machine": {}, "stock": {}, '
+        '"tool": {}, "operations": [], "extra": NaN}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="некорректные данные"):
+        load_cam_project(destination)
