@@ -478,9 +478,10 @@ def check_turning_fixture_collisions(
 
     Turning preview coordinates are radial X, centreline Y and axial Z. The
     current tool definition does not contain a complete orientation transform,
-    so its conservative envelope is treated as a sphere around the tool tip.
-    This intentionally errs on the safe side and is not machine-kinematics
-    simulation or a substitute for checking the real turret and chuck.
+    so its conservative envelope is a sphere around the tool tip, checked through
+    its enclosing axis-aligned box. This intentionally errs on the safe side
+    and is not machine-kinematics simulation or a substitute for checking the
+    real turret and chuck.
     """
     tool.validate()
     clearance = float(clearance_mm)
@@ -527,7 +528,7 @@ def check_turning_fixture_collisions(
         checked_moves=len(toolpath.moves),
         issues=tuple(issues),
         warnings=(
-            "Токарный инструмент представлен сферической огибающей по консервативному радиусу; возможны ложные предупреждения.",
+            "Сферическая огибающая инструмента проверяется через описывающий её расширенный AABB; возможны консервативные ложные предупреждения.",
             "Ориентация резца, реальная форма державки, револьвер, патрон, кулачки, задняя бабка и кинематика станка не моделируются.",
             "Проверка охватывает только добавленные пользователем прямоугольные зажимы и не является полной проверкой столкновений.",
         ),
