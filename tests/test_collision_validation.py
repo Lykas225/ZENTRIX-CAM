@@ -4,7 +4,9 @@ import pytest
 
 from zentrix_cam.cam_library import TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock
-from zentrix_cam.collision_validation import (\n    FixtureBox, MeshObstacle, check_fixture_collisions, check_mesh_collisions,\n)
+from zentrix_cam.collision_validation import (
+    FixtureBox, MeshObstacle, check_fixture_collisions, check_mesh_collisions,
+)
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 
 
