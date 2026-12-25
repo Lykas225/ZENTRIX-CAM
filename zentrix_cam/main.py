@@ -32,7 +32,10 @@ from zentrix_cam.cam_library import (
     MACHINE_LIBRARY,
     MATERIAL_LIBRARY,
     TOOL_LIBRARY,
+    ToolDefinition,
     calculate_cutting_data,
+    normalize_custom_tools,
+    tool_to_record,
 )
 from zentrix_cam.cam_project import (
     find_missing_project_files,
@@ -92,6 +95,7 @@ class MainWindow(QMainWindow):
         self.toolpath_result = None
         self.stock_simulation_result = None
         self.operation_count = 0
+        self.custom_tools = {}
         self.operation_records = []
         self.operation_toolpaths = {}
         self.selected_operation_id = None
@@ -438,6 +442,17 @@ class MainWindow(QMainWindow):
         self.tool_combo = QComboBox()
         for tool_id, tool in TOOL_LIBRARY.items():
             self.tool_combo.addItem(tool.name, tool_id)
+        tool_actions = QHBoxLayout()
+        self.add_tool_button = QPushButton("СОЗДАТЬ СВОЙ")
+        self.add_tool_button.clicked.connect(self.add_custom_tool)
+        self.edit_tool_button = QPushButton("ИЗМЕНИТЬ")
+        self.edit_tool_button.clicked.connect(self.edit_custom_tool)
+        self.remove_tool_button = QPushButton("УДАЛИТЬ СВОЙ")
+        self.remove_tool_button.clicked.connect(self.remove_custom_tool)
+        tool_actions.addWidget(self.add_tool_button)
+        tool_actions.addWidget(self.edit_tool_button)
+        tool_actions.addWidget(self.remove_tool_button)
+        tool_form.addRow("Библиотека:", tool_actions)
         self.tool_description = QLabel()
         self.tool_description.setWordWrap(True)
         self.tool_description.setObjectName("muted")
@@ -872,8 +887,162 @@ class MainWindow(QMainWindow):
     def current_machine(self):
         return MACHINE_LIBRARY[self.machine_type.currentData()]
 
+    def available_tools(self):
+        return {**TOOL_LIBRARY, **self.custom_tools}
+
     def current_tool(self):
-        return TOOL_LIBRARY[self.tool_combo.currentData()]
+        return self.available_tools()[self.tool_combo.currentData()]
+
+    def refresh_tool_combo(self, selected_id=None):
+        previous = selected_id or self.tool_combo.currentData()
+        self.tool_combo.blockSignals(True)
+        self.tool_combo.clear()
+        for tool_id, tool in self.available_tools().items():
+            self.tool_combo.addItem(tool.name, tool_id)
+        index = self.tool_combo.findData(previous)
+        self.tool_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.tool_combo.blockSignals(False)
+        self.update_tool_description()
+        self.update_cutting_estimate()
+        self.refresh_project_tree()
+
+    def prompt_custom_tool(self, existing=None):
+        existing = existing or {}
+        name, ok = QInputDialog.getText(
+            self, "Пользовательский инструмент", "Название:",
+            text=existing.get("name", "Моя фреза"),
+        )
+        if not ok:
+            return None
+        name = name.strip()
+        if not name:
+            raise ValueError("Укажите название инструмента.")
+        kinds = ["end_mill", "face_mill", "ball_end_mill", "drill"]
+        kind_labels = ["Концевая фреза", "Торцевая фреза", "Сферическая фреза", "Сверло"]
+        default_kind = existing.get("kind", "end_mill")
+        default_index = kinds.index(default_kind) if default_kind in kinds else 0
+        kind_label, ok = QInputDialog.getItem(
+            self, "Тип инструмента", "Тип:", kind_labels, default_index, False
+        )
+        if not ok:
+            return None
+        kind = kinds[kind_labels.index(kind_label)]
+        diameter, ok = QInputDialog.getDouble(
+            self, "Геометрия инструмента", "Диаметр (мм):",
+            float(existing.get("diameter_mm", 10.0)), 0.001, 1000.0, 3
+        )
+        if not ok:
+            return None
+        flutes, ok = QInputDialog.getInt(
+            self, "Геометрия инструмента", "Количество зубьев:",
+            int(existing.get("flute_count", 4)), 1, 100, 1
+        )
+        if not ok:
+            return None
+        rpm, ok = QInputDialog.getInt(
+            self, "Ограничения инструмента", "Максимальные обороты (об/мин):",
+            int(existing.get("max_rpm", 12000)), 1, 100000, 100
+        )
+        if not ok:
+            return None
+        feed, ok = QInputDialog.getDouble(
+            self, "Ограничения инструмента", "Максимальная подача (мм/мин):",
+            float(existing.get("max_feed_mm_min", 3000.0)), 0.001, 1000000.0, 1
+        )
+        if not ok:
+            return None
+        stickout, ok = QInputDialog.getDouble(
+            self, "Геометрия инструмента", "Вылет (мм):",
+            float(existing.get("stickout_mm", 30.0)), 0.001, 1000.0, 2
+        )
+        if not ok:
+            return None
+        holder, ok = QInputDialog.getText(
+            self, "Оснастка", "Держатель:",
+            text=existing.get("holder", "BT40 ER32"),
+        )
+        if not ok:
+            return None
+        description, ok = QInputDialog.getText(
+            self, "Описание", "Примечание:",
+            text=existing.get("description", "Пользовательский инструмент."),
+        )
+        if not ok:
+            return None
+        center_cutting, ok = QInputDialog.getItem(
+            self, "Осевое врезание", "Подтверждена возможность осевого врезания?",
+            ["Нет", "Да"], 1 if existing.get("center_cutting", True) else 0, False
+        )
+        if not ok:
+            return None
+        tool = ToolDefinition(
+            tool_id=existing.get("tool_id", f"custom_{__import__('uuid').uuid4().hex}"),
+            name=name, kind=kind, diameter_mm=diameter, flute_count=flutes,
+            max_rpm=rpm, max_feed_mm_min=feed, stickout_mm=stickout,
+            holder=holder.strip(), description=description.strip(),
+            center_cutting=center_cutting == "Да",
+        )
+        tool.validate()
+        if not tool.holder or not tool.description:
+            raise ValueError("Заполните держатель и описание инструмента.")
+        return tool
+
+    def add_custom_tool(self):
+        try:
+            tool = self.prompt_custom_tool()
+            if tool is None:
+                return
+            self.custom_tools[tool.tool_id] = tool
+            self.refresh_tool_combo(tool.tool_id)
+            self.file_label.setText(f"Добавлен пользовательский инструмент: {tool.name}")
+        except Exception as exc:
+            QMessageBox.warning(self, "Некорректный инструмент", str(exc))
+
+    def edit_custom_tool(self):
+        tool_id = self.tool_combo.currentData()
+        if tool_id not in self.custom_tools:
+            QMessageBox.information(self, "Библиотека инструментов", "Изменять можно только пользовательские инструменты.")
+            return
+        try:
+            updated = self.prompt_custom_tool(tool_to_record(self.custom_tools[tool_id]))
+            if updated is None:
+                return
+            self.custom_tools[tool_id] = updated
+            self.refresh_tool_combo(tool_id)
+            self.invalidate_tool_operations(tool_id)
+        except Exception as exc:
+            QMessageBox.warning(self, "Некорректный инструмент", str(exc))
+
+    def remove_custom_tool(self):
+        tool_id = self.tool_combo.currentData()
+        tool = self.custom_tools.get(tool_id)
+        if tool is None:
+            QMessageBox.information(self, "Библиотека инструментов", "Удалять можно только пользовательские инструменты.")
+            return
+        used = [record["name"] for record in self.operation_records if record.get("tool_id") == tool_id]
+        if used:
+            QMessageBox.warning(
+                self, "Инструмент используется",
+                "Нельзя удалить инструмент, пока он назначен операциям:\n" + "\n".join(used)
+            )
+            return
+        self.custom_tools.pop(tool_id)
+        self.refresh_tool_combo("em10")
+        self.file_label.setText(f"Удалён пользовательский инструмент: {tool.name}")
+
+    def invalidate_tool_operations(self, tool_id):
+        affected = [record["id"] for record in self.operation_records if record.get("tool_id") == tool_id]
+        for operation_id in affected:
+            self.operation_toolpaths.pop(operation_id, None)
+        if affected:
+            self.toolpath_result = None
+            self.stock_simulation_result = None
+            self.collision_report = None
+            self.refresh_operation_list()
+            self.refresh_scene(reset_camera=False)
+            self.file_label.setText(
+                "Параметры инструмента изменены. Пересчитайте связанные операции и повторите проверку столкновений."
+            )
 
     def refresh_fixture_list(self):
         self.fixture_list.clear()
@@ -1343,7 +1512,7 @@ class MainWindow(QMainWindow):
 
         steps = []
         for record in self.operation_records:
-            tool = TOOL_LIBRARY.get(record.get("tool_id"))
+            tool = self.available_tools().get(record.get("tool_id"))
             if tool is None:
                 self.file_label.setText(
                     "Последовательная визуализация недоступна: инструмент операции не найден."
@@ -1542,7 +1711,7 @@ class MainWindow(QMainWindow):
             next_tool_number = int(self.nc_tool_number.value())
             next_length_offset = int(self.nc_length_offset.value())
             for index, tool_id in enumerate(ordered_tool_ids):
-                tool = TOOL_LIBRARY.get(tool_id)
+                tool = self.available_tools().get(tool_id)
                 if tool is None:
                     raise ValueError(f"Инструмент {tool_id!r} отсутствует в библиотеке.")
                 tool_number, accepted = QInputDialog.getInt(
@@ -1572,7 +1741,7 @@ class MainWindow(QMainWindow):
             program = generate_fanuc_sequence_program(
                 self.operation_records,
                 self.operation_toolpaths,
-                TOOL_LIBRARY,
+                self.available_tools(),
                 self.current_machine(),
                 self.stock_result,
                 origin,
@@ -1817,6 +1986,9 @@ class MainWindow(QMainWindow):
                 "spindle_rpm": int(self.spindle_rpm.value()),
                 "feed_rate_mm_min": self.feed_rate.value(),
             },
+            "custom_tools": [
+                tool_to_record(tool) for tool in self.custom_tools.values()
+            ],
             "nc_settings": {
                 "program_number": int(self.nc_program_number.value()),
                 "tool_number": int(self.nc_tool_number.value()),
@@ -1910,6 +2082,8 @@ class MainWindow(QMainWindow):
             stock = data["stock"]
             machine = data["machine"]
             tool = data["tool"]
+            self.custom_tools = normalize_custom_tools(data.get("custom_tools", []))
+            self.refresh_tool_combo(tool.get("tool_id", "em10"))
             nc_settings = data.get("nc_settings", {})
 
             self.nc_program_number.setValue(

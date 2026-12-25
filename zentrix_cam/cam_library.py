@@ -161,3 +161,65 @@ def calculate_cutting_data(
         chipload_mm_tooth=round(chipload, 4),
         limited_by_machine=theoretical_rpm > rpm_limit or theoretical_feed > feed,
     )
+
+
+def tool_to_record(tool: ToolDefinition) -> dict:
+    """Serialize a custom tool definition for a portable CAM project."""
+    tool.validate()
+    return {
+        "tool_id": tool.tool_id,
+        "name": tool.name,
+        "kind": tool.kind,
+        "diameter_mm": float(tool.diameter_mm),
+        "flute_count": int(tool.flute_count),
+        "max_rpm": int(tool.max_rpm),
+        "max_feed_mm_min": float(tool.max_feed_mm_min),
+        "stickout_mm": float(tool.stickout_mm),
+        "holder": tool.holder,
+        "description": tool.description,
+        "center_cutting": bool(tool.center_cutting),
+    }
+
+
+def tool_from_record(record: dict) -> ToolDefinition:
+    """Validate and restore one custom tool definition."""
+    if not isinstance(record, dict):
+        raise ValueError("Запись пользовательского инструмента должна быть объектом.")
+    tool_id = record.get("tool_id")
+    if not isinstance(tool_id, str) or not tool_id.startswith("custom_"):
+        raise ValueError("ID пользовательского инструмента должен начинаться с custom_.")
+    for field in ("name", "kind", "holder", "description"):
+        if not isinstance(record.get(field), str) or not record[field].strip():
+            raise ValueError(f"Поле инструмента {field} должно быть непустой строкой.")
+    if not isinstance(record.get("center_cutting"), bool):
+        raise ValueError("Признак осевого врезания должен быть логическим.")
+    tool = ToolDefinition(
+        tool_id=tool_id,
+        name=record["name"].strip(),
+        kind=record["kind"],
+        diameter_mm=float(record["diameter_mm"]),
+        flute_count=int(record["flute_count"]),
+        max_rpm=int(record["max_rpm"]),
+        max_feed_mm_min=float(record["max_feed_mm_min"]),
+        stickout_mm=float(record["stickout_mm"]),
+        holder=record["holder"].strip(),
+        description=record["description"].strip(),
+        center_cutting=record["center_cutting"],
+    )
+    tool.validate()
+    if tool.kind not in {"end_mill", "face_mill", "ball_end_mill", "drill"}:
+        raise ValueError("Неизвестный тип пользовательского инструмента.")
+    return tool
+
+
+def normalize_custom_tools(records) -> dict[str, ToolDefinition]:
+    """Restore project custom tools and reject duplicate or builtin IDs."""
+    if not isinstance(records, list):
+        raise ValueError("Раздел custom_tools должен быть списком.")
+    restored = {}
+    for index, record in enumerate(records, start=1):
+        tool = tool_from_record(record)
+        if tool.tool_id in TOOL_LIBRARY or tool.tool_id in restored:
+            raise ValueError(f"Повторяется ID пользовательского инструмента: {tool.tool_id}.")
+        restored[tool.tool_id] = tool
+    return restored
