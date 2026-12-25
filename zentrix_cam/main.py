@@ -1947,15 +1947,15 @@ class MainWindow(QMainWindow):
             self.refresh_project_tree()
             self.file_label.setText(f"CAM-проект открыт: {Path(filename).name}")
             if missing_project_files:
-                details = "\\n".join(
-                    f"• {item['kind']}: {item['name']}\\n  {item['path']}"
+                details = "\n".join(
+                    f"• {item['kind']}: {item['name']}\n  {item['path']}"
                     for item in missing_project_files
                 )
                 QMessageBox.warning(
                     self,
                     "CAM-проект открыт не полностью",
                     "Проект загружен, но некоторые связанные файлы недоступны "
-                    "или не читаются:\\n\\n" + details,
+                    "или не читаются:\n\n" + details,
                 )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка открытия проекта", str(exc))
