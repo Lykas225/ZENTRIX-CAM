@@ -212,5 +212,5 @@ def test_make_mesh_obstacle_rejects_open_surface_and_invalid_scale():
             "open", "Открытая поверхность",
             pv.Plane(i_resolution=2, j_resolution=2),
         )
-    with pytest.raises(ValueError, match="масштаб"):
+    with pytest.raises(ValueError, match="(?i)масштаб"):
         make_mesh_obstacle("bad-scale", "Плохой масштаб", pv.Cube(), scale_to_mm=0)
