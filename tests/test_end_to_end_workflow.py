@@ -152,3 +152,22 @@ def test_turning_import_toolpath_and_fanuc_nc(qapp, tmp_path, monkeypatch):
     finally:
         window.close()
         qapp.processEvents()
+
+
+def test_step_cad_import_converts_ocp_solid_to_mesh(tmp_path):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.IFSelect import IFSelect_RetDone
+    from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+
+    from zentrix_cam.cad_import import load_cad
+
+    step_path = tmp_path / "import_probe.step"
+    writer = STEPControl_Writer()
+    writer.Transfer(BRepPrimAPI_MakeBox(10.0, 20.0, 5.0).Shape(), STEPControl_AsIs)
+    assert writer.Write(str(step_path)) == IFSelect_RetDone
+
+    mesh = load_cad(str(step_path))
+
+    assert mesh.n_points > 0
+    assert mesh.n_cells > 0
+    assert mesh.bounds == pytest.approx((0.0, 10.0, 0.0, 20.0, 0.0, 5.0), abs=0.25)
