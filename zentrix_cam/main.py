@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem,
     QWidget,
 )
-from pyvistaqt import QtInteractor
+from zentrix_cam.viewport import create_plotter
 
 from zentrix_cam.cam_library import (
     MACHINE_LIBRARY,
@@ -216,7 +216,7 @@ class MainWindow(QMainWindow):
         self.viewport_frame.setObjectName("viewport")
         viewport_layout = QVBoxLayout(self.viewport_frame)
         viewport_layout.setContentsMargins(2, 2, 2, 2)
-        self.plotter = QtInteractor(self.viewport_frame)
+        self.plotter = create_plotter(self.viewport_frame)
         self.plotter.set_background("#172333")
         viewport_layout.addWidget(self.plotter.interactor)
         work_area.addWidget(self.viewport_frame, 1)
@@ -245,7 +245,12 @@ class MainWindow(QMainWindow):
         root.addWidget(note)
 
         self.setCentralWidget(central)
-        self.statusBar().showMessage("Готово · ZENTRIX CAM · миллиметры")
+        if self.plotter.available:
+            self.statusBar().showMessage("Готово · ZENTRIX CAM · миллиметры")
+        else:
+            self.statusBar().showMessage(
+                "Готово · 3D-просмотр отключён: требуется OpenGL 3.2+ · CAM доступен"
+            )
         self.setStyleSheet("""
             QMainWindow, QWidget {
                 background: #0d1622; color: #e6edf7;
