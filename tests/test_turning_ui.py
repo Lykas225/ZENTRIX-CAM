@@ -204,5 +204,8 @@ def test_update_selected_turning_operation_keeps_type_and_identity(qapp):
     assert updated["operation_type"] == "turning_od"
     assert updated["tool_id"] == "turn_cnmg_right"
     assert updated["parameters"]["turning_tool_id"] == "turn_cnmg_right"
-    assert updated["parameters"] == new_parameters
+    assert updated["parameters"] == {
+        **new_parameters,
+        "turning_tool_id": "turn_cnmg_right",
+    }
     assert "turn-update" not in instance.operation_toolpaths
