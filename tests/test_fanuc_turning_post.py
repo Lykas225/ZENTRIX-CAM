@@ -261,12 +261,13 @@ def test_turning_post_outputs_id_boring_and_requires_initial_bore():
 def test_turning_post_rejects_id_rapid_entry_at_cut_radius():
     path, stock, origin = sample_id_boring()
     moves = list(path.moves)
-    # A rapid entry at the enlarged cutting radius would traverse uncut material.
-    unsafe_entry = (moves[1].end[0], moves[0].end[1], moves[0].end[2])
+    # A rapid radial move toward the enlarged cutting radius before feeding
+    # would carry the boring bar through uncut material.
+    unsafe_entry = (moves[1].end[0], moves[0].start[1], moves[0].start[2])
     moves[0] = replace(moves[0], end=unsafe_entry)
     moves[1] = replace(moves[1], start=unsafe_entry)
     bad_path = replace(path, moves=tuple(moves))
-    with pytest.raises(ValueError, match="исходного отверстия"):
+    with pytest.raises(ValueError, match="ID-быстрый радиальный отвод"):
         generate_fanuc_turning_program(
             bad_path, MACHINE_LIBRARY["lathe"], stock, origin,
             FanucTurningPostConfig(
@@ -278,7 +279,7 @@ def test_turning_post_rejects_id_rapid_entry_at_cut_radius():
 
 def test_turning_post_rejects_id_cut_inside_initial_bore():
     path, stock, origin = sample_id_boring()
-    with pytest.raises(ValueError, match="увеличивать исходный"):
+    with pytest.raises(ValueError, match="выходить из существующего отверстия"):
         generate_fanuc_turning_program(
             path, MACHINE_LIBRARY["lathe"], stock, origin,
             FanucTurningPostConfig(

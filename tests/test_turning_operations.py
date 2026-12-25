@@ -138,10 +138,13 @@ def test_id_boring_preview_generates_connected_axial_cut_and_safe_approach():
     result = make_id_boring()
     assert result.name.startswith("Внутреннее растачивание ID")
     cuts = [move for move in result.moves if move.motion == "cut"]
-    assert len(cuts) == result.lane_count == 4
-    assert tuple(move.start[0] for move in cuts) == pytest.approx(result.pass_levels_mm)
-    assert all(move.start[0] == pytest.approx(move.end[0]) for move in cuts)
-    assert all(move.end[2] - move.start[2] == pytest.approx(30.0) for move in cuts)
+    radial_cuts = [move for move in cuts if abs(move.end[0] - move.start[0]) > 1e-9]
+    axial_cuts = [move for move in cuts if abs(move.end[0] - move.start[0]) <= 1e-9]
+    assert len(cuts) == result.lane_count * 2 == 8
+    assert len(radial_cuts) == len(axial_cuts) == result.lane_count
+    assert tuple(move.start[0] for move in axial_cuts) == pytest.approx(result.pass_levels_mm)
+    assert all(move.end[2] - move.start[2] == pytest.approx(30.0) for move in axial_cuts)
+    assert all(move.start[2] == pytest.approx(0.0) for move in radial_cuts)
     assert tuple(sorted(result.pass_levels_mm)) == result.pass_levels_mm
     for previous, current in zip(result.moves, result.moves[1:]):
         assert previous.end == pytest.approx(current.start)
