@@ -84,7 +84,7 @@ def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
 
     assert all(not control.isEnabled() for control in controls)
     assert path_button.isEnabled() is (machine_type == "lathe")
-    assert not export_button.isEnabled()
+    assert export_button.isEnabled() is (machine_type == "lathe")
     assert instance.turning_operation_group.isEnabled() is (machine_type == "lathe")
     assert not instance.check_collisions_button.isEnabled()
     assert not instance.check_mesh_collisions_button.isEnabled()
@@ -166,3 +166,17 @@ def test_calculate_toolpath_routes_lathe_to_od_preview(qapp):
     MainWindow.calculate_toolpath(instance)
 
     assert calls == ["turning"]
+
+
+def test_fanuc_export_routes_lathe_to_turning_post(qapp):
+    machine = QComboBox()
+    machine.addItem("Токарный", "lathe")
+    calls = []
+    instance = SimpleNamespace(
+        machine_type=machine,
+        export_fanuc_turning_nc=lambda: calls.append("turning-post"),
+    )
+
+    MainWindow.export_fanuc_nc(instance)
+
+    assert calls == ["turning-post"]

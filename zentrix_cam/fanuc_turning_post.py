@@ -1,0 +1,162 @@
+"""Restricted FANUC 2-axis turning NC preview for OD roughing paths."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+
+@dataclass(frozen=True)
+class FanucTurningPostConfig:
+    program_number: int = 1000
+    tool_number: int = 1
+    geometry_offset_number: int = 1
+    spindle_rpm: int = 1000
+    work_offset: str = "G54"
+
+
+def _fmt(value: float) -> str:
+    text = f"{float(value):.3f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def _finite_point(point, label: str) -> tuple[float, float, float]:
+    try:
+        values = tuple(float(value) for value in point)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label}: координаты должны быть числовыми.") from None
+    if len(values) != 3 or not all(math.isfinite(value) for value in values):
+        raise ValueError(f"{label}: нужны три конечные координаты X/Y/Z.")
+    return values
+
+
+def generate_fanuc_turning_program(
+    toolpath,
+    machine,
+    stock,
+    wcs_origin,
+    config: FanucTurningPostConfig = FanucTurningPostConfig(),
+) -> str:
+    """Generate a guarded, generic FANUC lathe preview for one OD operation.
+
+    The neutral preview stores X as radius from the spindle centreline. The post
+    converts X to diameter. Only axis-aligned X/Z moves are accepted.
+    """
+    if getattr(machine, "machine_id", None) != "lathe":
+        raise ValueError("Токарный FANUC preview требует профиль токарного станка.")
+    if getattr(stock, "kind", None) != "cylinder":
+        raise ValueError("Для токарного FANUC preview нужна цилиндрическая заготовка.")
+    if not getattr(toolpath, "moves", None):
+        raise ValueError("Траектория точения пуста.")
+    if config.work_offset != "G54":
+        raise ValueError("В первой версии токарного поста разрешена только G54.")
+
+    integer_fields = (
+        ("program_number", config.program_number, 1, 9999),
+        ("tool_number", config.tool_number, 1, 99),
+        ("geometry_offset_number", config.geometry_offset_number, 1, 99),
+        ("spindle_rpm", config.spindle_rpm, 1, int(machine.max_spindle_rpm)),
+    )
+    for name, value, minimum, maximum in integer_fields:
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValueError(f"{name}: требуется целое число.")
+        if not minimum <= value <= maximum:
+            raise ValueError(f"{name}: допустимый диапазон {minimum}–{maximum}.")
+
+    try:
+        center_x = float(stock.center[0])
+        center_y = float(stock.center[1])
+        stock_radius = float(stock.dimensions[0]) / 2.0
+        zmin, zmax = float(stock.bounds[4]), float(stock.bounds[5])
+        origin = _finite_point(wcs_origin, "WCS")
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("Не удалось прочитать геометрию заготовки или WCS.") from None
+    if not all(math.isfinite(v) for v in (center_x, center_y, stock_radius, zmin, zmax)):
+        raise ValueError("Геометрия заготовки содержит некорректные значения.")
+    if stock_radius <= 0 or zmax <= zmin:
+        raise ValueError("Размеры цилиндрической заготовки некорректны.")
+    if abs(origin[0] - center_x) > 1e-6 or abs(origin[1] - center_y) > 1e-6:
+        raise ValueError("Для токарной программы X0/Y0 WCS должны совпадать с осью шпинделя.")
+
+    moves = list(toolpath.moves)
+    points = []
+    for index, move in enumerate(moves, start=1):
+        start = _finite_point(move.start, f"Движение {index}, начало")
+        end = _finite_point(move.end, f"Движение {index}, конец")
+        if index > 1 and math.dist(points[-1], start) > 1e-6:
+            raise ValueError(f"Движение {index}: траектория содержит разрыв.")
+        if abs(start[1] - center_y) > 1e-6 or abs(end[1] - center_y) > 1e-6:
+            raise ValueError("Токарный пост поддерживает только траекторию в плоскости XZ.")
+        start_radius, end_radius = start[0] - center_x, end[0] - center_x
+        if start_radius <= 0 or end_radius <= 0:
+            raise ValueError("Траектория не должна пересекать ось вращения.")
+        dx = abs(end[0] - start[0])
+        dy = abs(end[1] - start[1])
+        dz = abs(end[2] - start[2])
+        if dy > 1e-6 or (dx > 1e-6 and dz > 1e-6):
+            raise ValueError("Разрешены только отдельные осевые перемещения X или Z.")
+        if move.motion == "rapid":
+            if dx <= 1e-6 and dz <= 1e-6:
+                raise ValueError(f"Движение {index}: пустой быстрый ход.")
+        elif move.motion == "cut":
+            if dx > 1e-6 or dz <= 1e-6 or end[2] <= start[2]:
+                raise ValueError("Резание должно идти только вдоль +Z при постоянном X.")
+            feed = float(move.feed_rate_mm_min)
+            if not math.isfinite(feed) or feed <= 0 or feed > machine.max_feed_mm_min:
+                raise ValueError("Подача траектории превышает ограничение токарного станка.")
+            if start[2] > zmin + 1e-6 or end[2] < zmax - 1e-6:
+                raise ValueError("Каждый OD-проход должен полностью пересекать осевую длину заготовки.")
+        else:
+            raise ValueError(f"Движение {index}: неизвестный тип {move.motion!r}.")
+        points.append(end)
+
+    first = _finite_point(moves[0].start, "Начальная точка")
+    last = _finite_point(moves[-1].end, "Конечная точка")
+    if (
+        first[0] - center_x <= stock_radius
+        or first[2] >= zmin
+        or last[0] - center_x <= stock_radius
+        or last[2] >= zmin
+    ):
+        raise ValueError("Траектория должна начинаться и завершаться вне цилиндрической заготовки.")
+    if not any(move.motion == "cut" for move in moves):
+        raise ValueError("В траектории нет движений резания.")
+
+    def x_diameter(point) -> float:
+        return 2.0 * (float(point[0]) - center_x)
+
+    def z_work(point) -> float:
+        return float(point[2]) - origin[2]
+
+    lines = [
+        "%",
+        f"O{config.program_number:04d}",
+        "(ZENTRIX CAM - FANUC 2-AXIS TURNING PREVIEW)",
+        "(GENERIC DIALECT - NOT VERIFIED FOR A SPECIFIC MACHINE)",
+        "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)",
+        "(VERIFY CHUCK, JAWS, TOOL HAND, T/OFFSET AND SPINDLE DIRECTION)",
+        "G21 G18 G90 G40 G80 G98",
+        config.work_offset,
+        f"G50 S{int(machine.max_spindle_rpm)}",
+        f"T{config.tool_number:02d}{config.geometry_offset_number:02d}",
+        "(VERIFY TOOL AND GEOMETRY OFFSET BEFORE CONTINUING)",
+        "M00",
+        f"G97 S{config.spindle_rpm} M03",
+        f"G00 X{_fmt(x_diameter(first))}",
+        f"G00 Z{_fmt(z_work(first))}",
+    ]
+
+    for move in moves:
+        start = _finite_point(move.start, "Начало движения")
+        end = _finite_point(move.end, "Конец движения")
+        dx = abs(end[0] - start[0])
+        dz = abs(end[2] - start[2])
+        if move.motion == "rapid":
+            if dx > 1e-6:
+                lines.append(f"G00 X{_fmt(x_diameter(end))}")
+            if dz > 1e-6:
+                lines.append(f"G00 Z{_fmt(z_work(end))}")
+        else:
+            lines.append(f"G01 Z{_fmt(z_work(end))} F{_fmt(move.feed_rate_mm_min)}")
+
+    lines.extend(["M05", "M30", "%"])
+    return "\n".join(lines) + "\n"

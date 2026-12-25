@@ -74,6 +74,10 @@ from zentrix_cam.collision_validation import (
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
 from zentrix_cam.turning_operations import generate_od_roughing_preview
+from zentrix_cam.fanuc_turning_post import (
+    FanucTurningPostConfig,
+    generate_fanuc_turning_program,
+)
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
@@ -669,15 +673,17 @@ class MainWindow(QMainWindow):
         self.turning_radial_step = self.make_spin(0.01, 1000.0, 0.5, 0.1, 3, " мм")
         self.turning_feed = self.make_spin(1.0, 100000.0, 200.0, 25.0, 1, " мм/мин")
         self.turning_rpm = self.make_spin(1, 100000, 1000, 100, 0, " об/мин")
+        self.turning_offset_number = self.make_spin(1, 99, 1, 1, 0)
         self.turning_clearance = self.make_spin(0.1, 1000.0, 5.0, 1.0, 2, " мм")
         turning_form.addRow("Чистовой диаметр X:", self.turning_target_diameter)
         turning_form.addRow("Глубина резания за проход:", self.turning_radial_step)
         turning_form.addRow("Подача:", self.turning_feed)
         turning_form.addRow("Обороты шпинделя:", self.turning_rpm)
+        turning_form.addRow("Номер корректора T:", self.turning_offset_number)
         turning_form.addRow("Осевой/радиальный зазор:", self.turning_clearance)
         self.turning_capability_note = QLabel(
             "Предварительный OD-проход по оси Z. Радиус вершины, ориентация резца, "
-            "патрон и кинематика станка не моделируются. NC-экспорт для точения отключён."
+            "патрон и кинематика станка не моделируются. Доступен только ограниченный FANUC NC preview."
         )
         self.turning_capability_note.setObjectName("muted")
         self.turning_capability_note.setWordWrap(True)
@@ -1306,16 +1312,23 @@ class MainWindow(QMainWindow):
             if profile.output_extension
             else "не указано"
         )
-        export_status = (
-            "ZENTRIX: доступен ограниченный общий 3-осевой FANUC NC preview "
-            "для торцевания. Autodesk CPS не выполняется; совместимость "
-            "с конкретным станком не подтверждена."
-            if profile.profile_id == "fanuc_milling"
-            else
-            "ZENTRIX: профиль пока используется только как каталог метаданных. "
-            "NC preview доступен только для общего FANUC Milling. "
-            "Autodesk CPS не выполняется."
-        )
+        if profile.profile_id == "fanuc_milling":
+            export_status = (
+                "ZENTRIX: доступен ограниченный общий 3-осевой FANUC NC preview "
+                "для торцевания. Autodesk CPS не выполняется; совместимость "
+                "с конкретным станком не подтверждена."
+            )
+        elif profile.profile_id == "fanuc_turning":
+            export_status = (
+                "ZENTRIX: доступен ограниченный 2-осевой FANUC turning NC preview "
+                "только для сохранённой операции OD. X выводится в диаметральном формате. "
+                "Autodesk CPS не выполняется; станок не верифицирован."
+            )
+        else:
+            export_status = (
+                "ZENTRIX: профиль пока используется только как каталог метаданных. "
+                "Для него NC preview не реализован. Autodesk CPS не выполняется."
+            )
         self.post_profile_details.setText(
             f"Управление: {profile.controller} | Назначение: {profile.purpose}\n"
             f"Кинематический класс: {profile.axis_capability}\n"
@@ -1389,7 +1402,11 @@ class MainWindow(QMainWindow):
             "РАССЧИТАТЬ OD-ПРОХОД" if turning_enabled
             else "РАССЧИТАТЬ ТРАЕКТОРИЮ"
         )
-        self.export_nc_button.setEnabled(milling_enabled)
+        self.export_nc_button.setEnabled(milling_enabled or turning_enabled)
+        self.export_nc_button.setText(
+            "СФОРМИРОВАТЬ FANUC TURNING NC (PREVIEW)" if turning_enabled
+            else "СФОРМИРОВАТЬ FANUC NC (ПРЕДПРОСМОТР)"
+        )
 
         if machine_type == "lathe":
             message = (
@@ -1842,7 +1859,94 @@ class MainWindow(QMainWindow):
             self.refresh_scene(reset_camera=False)
             QMessageBox.critical(self, "Ошибка расчёта траектории", str(exc))
 
+    def export_fanuc_turning_nc(self):
+        if self.post_profile_combo.currentData() != "fanuc_turning":
+            QMessageBox.warning(
+                self,
+                "Профиль FANUC не выбран",
+                "Выберите профиль «FANUC — точение» для токарного NC preview.",
+            )
+            return
+        if self.stock_result is None or self.stock_result.kind != "cylinder":
+            QMessageBox.information(
+                self, "Нет цилиндрической заготовки",
+                "Сначала рассчитайте цилиндрическую заготовку для токарного станка.",
+            )
+            return
+        index = self.selected_operation_index()
+        if index is None:
+            QMessageBox.information(
+                self, "Операция не выбрана",
+                "Выберите рассчитанную OD-операцию в истории.",
+            )
+            return
+        record = self.operation_records[index]
+        if record.get("operation_type") != "turning_od":
+            QMessageBox.warning(
+                self, "Неподдерживаемая операция",
+                "Токарный FANUC preview пока поддерживает только наружное продольное точение OD.",
+            )
+            return
+        path = self.operation_toolpaths.get(record["id"])
+        if path is None:
+            QMessageBox.information(
+                self, "Нет траектории",
+                "Сначала рассчитайте выбранную OD-операцию.",
+            )
+            return
+
+        try:
+            origin = get_wcs_origin(
+                self.stock_result,
+                mode=self.wcs_mode.currentData(),
+            )
+            program = generate_fanuc_turning_program(
+                path,
+                self.current_machine(),
+                self.stock_result,
+                origin,
+                FanucTurningPostConfig(
+                    program_number=int(self.nc_program_number.value()),
+                    tool_number=int(self.nc_tool_number.value()),
+                    geometry_offset_number=int(self.turning_offset_number.value()),
+                    spindle_rpm=int(record["parameters"]["spindle_rpm"]),
+                    work_offset="G54",
+                ),
+            )
+            default_name = (
+                f"{Path(self.part_path).stem}_fanuc_turning_preview.nc"
+                if self.part_path
+                else "zentrix_fanuc_turning_preview.nc"
+            )
+            filename, _ = QFileDialog.getSaveFileName(
+                self,
+                "Сохранить FANUC Turning NC — предварительная программа",
+                str(Path.home() / default_name),
+                "FANUC NC (*.nc);;TAP (*.tap);;Text (*.txt)",
+            )
+            if not filename:
+                return
+            output = write_fanuc_program(filename, program)
+            self.file_label.setText(
+                f"Токарный NC preview сохранён: {output.name}"
+            )
+            QMessageBox.warning(
+                self,
+                "Токарный NC — только предварительный просмотр",
+                "Создан общий FANUC 2-осевой preview для одной OD-операции. "
+                "X выведен в диаметрах, Z — относительно G54.\n\n"
+                "Код НЕ проверен на конкретном станке и не разрешён для запуска. "
+                "Проверьте направление шпинделя, ориентацию резца, T/корректор, "
+                "патрон, кулачки, заднюю бабку, G54 и все безопасные перемещения "
+                "в симуляторе конкретного ЧПУ. В программе оставлена остановка M00.",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка токарного FANUC preview", str(exc))
+
     def export_fanuc_nc(self):
+        if self.machine_type.currentData() == "lathe":
+            self.export_fanuc_turning_nc()
+            return
         if self.machine_type.currentData() != "mill":
             QMessageBox.warning(
                 self,
@@ -2178,6 +2282,7 @@ class MainWindow(QMainWindow):
                 "program_number": int(self.nc_program_number.value()),
                 "tool_number": int(self.nc_tool_number.value()),
                 "length_offset_number": int(self.nc_length_offset.value()),
+                "turning_offset_number": int(self.turning_offset_number.value()),
             },
             "operations": list(self.operation_records),
             "fixtures": [
@@ -2279,6 +2384,9 @@ class MainWindow(QMainWindow):
             )
             self.nc_length_offset.setValue(
                 int(nc_settings.get("length_offset_number", 1))
+            )
+            self.turning_offset_number.setValue(
+                int(nc_settings.get("turning_offset_number", 1))
             )
 
             units_index = self.source_units.findData(part.get("source_units", "mm"))

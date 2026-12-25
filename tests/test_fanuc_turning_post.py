@@ -1,0 +1,134 @@
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from zentrix_cam.cam_library import MACHINE_LIBRARY
+from zentrix_cam.cam_setup import create_stock, get_wcs_origin
+from zentrix_cam.turning_operations import generate_od_roughing_preview
+from zentrix_cam.fanuc_turning_post import (
+    FanucTurningPostConfig,
+    generate_fanuc_turning_program,
+)
+
+
+def sample_turning():
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+    )
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_od_roughing_preview(
+        stock,
+        target_diameter_mm=30.0,
+        radial_depth_per_pass_mm=0.5,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    origin = get_wcs_origin(stock, mode="bottom_center")
+    return path, stock, origin
+
+
+def make_program(config=FanucTurningPostConfig(), *, machine=None, origin=None, path=None, stock=None):
+    sample_path, sample_stock, sample_origin = sample_turning()
+    return generate_fanuc_turning_program(
+        path or sample_path,
+        machine or MACHINE_LIBRARY["lathe"],
+        stock or sample_stock,
+        origin if origin is not None else sample_origin,
+        config,
+    )
+
+
+def test_turning_post_outputs_diameter_x_and_fanuc_lathe_modes():
+    program = make_program()
+    assert program.startswith("%\nO1000\n")
+    assert "G21 G18 G90 G40 G80 G98\nG54\n" in program
+    assert "G50 S4000" in program
+    assert "T0101" in program
+    assert "G97 S1000 M03" in program
+    assert "G01 Z" in program and "F180" in program
+    assert "X30" in program
+    assert "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)" in program
+    assert "M00" in program
+    assert program.endswith("M05\nM30\n%\n")
+    assert "G43" not in program and "G17" not in program and "G94" not in program
+
+
+def test_turning_post_uses_operation_rpm_and_configured_tool_offset():
+    program = make_program(
+        FanucTurningPostConfig(
+            program_number=4321,
+            tool_number=7,
+            geometry_offset_number=8,
+            spindle_rpm=1250,
+        )
+    )
+    assert "O4321" in program
+    assert "T0708" in program
+    assert "G97 S1250 M03" in program
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        FanucTurningPostConfig(program_number=0),
+        FanucTurningPostConfig(program_number=10000),
+        FanucTurningPostConfig(tool_number=0),
+        FanucTurningPostConfig(geometry_offset_number=100),
+        FanucTurningPostConfig(spindle_rpm=5000),
+        FanucTurningPostConfig(work_offset="G55"),
+    ],
+)
+def test_turning_post_rejects_invalid_post_configuration(config):
+    with pytest.raises(ValueError):
+        make_program(config)
+
+
+def test_turning_post_rejects_wrong_machine_and_stock():
+    path, stock, origin = sample_turning()
+    with pytest.raises(ValueError, match="токарного станка"):
+        make_program(machine=MACHINE_LIBRARY["mill"])
+    block = create_stock(
+        SimpleNamespace(n_points=8, bounds=(-10, 10, -10, 10, 0, 40)),
+        kind="block",
+        allowance=2.0,
+    )
+    with pytest.raises(ValueError, match="цилиндрическая"):
+        make_program(stock=block)
+
+
+def test_turning_post_requires_spindle_centre_wcs():
+    path, stock, origin = sample_turning()
+    with pytest.raises(ValueError, match="осью шпинделя"):
+        make_program(origin=(origin[0] + 1.0, origin[1], origin[2]))
+
+
+def test_turning_post_rejects_diagonal_rapid_and_disconnected_paths():
+    path, stock, origin = sample_turning()
+    first = path.moves[0]
+    diagonal = replace(first, end=(first.end[0] + 1.0, first.end[1], first.end[2] + 1.0))
+    broken = replace(path, moves=(diagonal, *path.moves[1:]))
+    with pytest.raises(ValueError, match="отдельные осевые"):
+        make_program(path=broken)
+
+    disconnected = replace(
+        path,
+        moves=(path.moves[0], replace(path.moves[1], start=(999.0, 0.0, 999.0)), *path.moves[2:]),
+    )
+    with pytest.raises(ValueError, match="разрыв"):
+        make_program(path=disconnected)
+
+
+def test_turning_post_rejects_feed_above_machine_limit():
+    path, stock, origin = sample_turning()
+    first_cut_index = next(i for i, move in enumerate(path.moves) if move.motion == "cut")
+    moves = list(path.moves)
+    moves[first_cut_index] = replace(moves[first_cut_index], feed_rate_mm_min=99999.0)
+    bad_path = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="ограничение токарного станка"):
+        make_program(path=bad_path)
