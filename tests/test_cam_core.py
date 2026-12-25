@@ -352,3 +352,78 @@ def test_cam_project_rejects_non_finite_json_constants(tmp_path):
 
     with pytest.raises(ValueError, match="некорректные данные"):
         load_cam_project(destination)
+
+
+
+def test_cam_project_copies_external_dependencies_into_assets_folder(tmp_path):
+    import json
+    from pathlib import Path
+
+    project_dir = tmp_path / "portable-job"
+    project_dir.mkdir()
+    external_dir = tmp_path / "external"
+    external_dir.mkdir()
+    model = external_dir / "part.step"
+    obstacle = external_dir / "clamp.stl"
+    post = external_dir / "fanuc.cps"
+    model.write_bytes(b"STEP geometry fixture")
+    obstacle.write_bytes(b"STL geometry fixture")
+    post.write_bytes(b"CPS metadata fixture")
+
+    destination = project_dir / "project.zcam"
+    data = {
+        "part": {"path": str(model), "source_units": "mm"},
+        "machine": {"type": "mill", "controller": "FANUC"},
+        "stock": {"kind": "block", "allowance_mm": 2.0},
+        "tool": {"tool_id": "em10"},
+        "operations": [],
+        "mesh_obstacles": [{
+            "obstacle_id": "obstacle-1",
+            "name": "clamp",
+            "path": str(obstacle),
+            "scale_to_mm": 1.0,
+        }],
+        "postprocessor": {"path": str(post), "name": "FANUC"},
+    }
+
+    save_cam_project(destination, data)
+    stored = json.loads(destination.read_text(encoding="utf-8"))
+    project_assets = project_dir / "project_assets"
+    assert stored["part"]["path"].startswith("project_assets/")
+    assert stored["mesh_obstacles"][0]["path"].startswith("project_assets/")
+    assert stored["postprocessor"]["path"].startswith("project_assets/")
+
+    for relative, original in (
+        (stored["part"]["path"], model),
+        (stored["mesh_obstacles"][0]["path"], obstacle),
+        (stored["postprocessor"]["path"], post),
+    ):
+        copied = project_dir / relative
+        assert copied.is_file()
+        assert copied.read_bytes() == original.read_bytes()
+
+    loaded = load_cam_project(destination)
+    assert Path(loaded["part"]["path"]).read_bytes() == model.read_bytes()
+    assert Path(loaded["mesh_obstacles"][0]["path"]).read_bytes() == obstacle.read_bytes()
+    assert Path(loaded["postprocessor"]["path"]).read_bytes() == post.read_bytes()
+
+
+def test_cam_project_keeps_missing_external_dependency_reference(tmp_path):
+    import json
+
+    project_dir = tmp_path / "job"
+    project_dir.mkdir()
+    missing = (tmp_path / "not-present" / "part.step").resolve()
+    destination = project_dir / "project.zcam"
+    save_cam_project(destination, {
+        "part": {"path": str(missing)},
+        "machine": {"type": "mill"},
+        "stock": {"kind": "block"},
+        "tool": {"tool_id": "em10"},
+        "operations": [],
+    })
+
+    stored = json.loads(destination.read_text(encoding="utf-8"))
+    assert stored["part"]["path"] == str(missing)
+    loaded = load_cam_project(destination)
+    assert loaded["part"]["path"] == str(missing)

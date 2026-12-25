@@ -1,5 +1,8 @@
+import hashlib
 import json
 import os
+import re
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -8,8 +11,14 @@ from typing import Any
 PROJECT_SCHEMA_VERSION = 1
 
 
-def _rewrite_project_path(value: Any, project_dir: Path, *, for_save: bool) -> Any:
-    """Store in-project files relatively and resolve relative references on load."""
+def _rewrite_project_path(
+    value: Any,
+    project_dir: Path,
+    *,
+    for_save: bool,
+    assets_dir: Path | None = None,
+) -> Any:
+    """Store local paths relatively and copy external dependencies into project assets."""
     if not isinstance(value, str) or not value.strip():
         return value
 
@@ -19,8 +28,32 @@ def _rewrite_project_path(value: Any, project_dir: Path, *, for_save: bool) -> A
         try:
             return resolved.relative_to(project_dir.resolve()).as_posix()
         except ValueError:
-            # Keep external dependencies absolute; moving only the project folder
-            # cannot make an unrelated file portable.
+            # Copy external files next to the project so the whole folder can move.
+            if assets_dir is not None and resolved.is_file():
+                digest = hashlib.sha256()
+                with resolved.open("rb") as source:
+                    for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", resolved.stem).strip("._")
+                safe_stem = safe_stem or "dependency"
+                asset_name = f"{safe_stem}-{digest.hexdigest()[:12]}{resolved.suffix}"
+                assets_dir.mkdir(parents=True, exist_ok=True)
+                destination = assets_dir / asset_name
+                if not destination.is_file():
+                    temporary_path = None
+                    try:
+                        with tempfile.NamedTemporaryFile(
+                            dir=assets_dir, prefix=f".{asset_name}.", suffix=".tmp",
+                            delete=False,
+                        ) as temporary:
+                            temporary_path = Path(temporary.name)
+                        shutil.copy2(resolved, temporary_path)
+                        temporary_path.replace(destination)
+                    finally:
+                        if temporary_path is not None and temporary_path.exists():
+                            temporary_path.unlink()
+                return (Path(assets_dir.name) / asset_name).as_posix()
+            # Preserve a missing external path so the application can report it.
             return str(resolved)
 
     if candidate.is_absolute():
@@ -28,7 +61,13 @@ def _rewrite_project_path(value: Any, project_dir: Path, *, for_save: bool) -> A
     return str((project_dir / candidate).resolve())
 
 
-def _rewrite_known_paths(payload: dict[str, Any], project_dir: Path, *, for_save: bool) -> dict[str, Any]:
+def _rewrite_known_paths(
+    payload: dict[str, Any],
+    project_dir: Path,
+    *,
+    for_save: bool,
+    assets_dir: Path | None = None,
+) -> dict[str, Any]:
     """Copy the project tree and rewrite supported file references."""
     result = dict(payload)
 
@@ -36,7 +75,7 @@ def _rewrite_known_paths(payload: dict[str, Any], project_dir: Path, *, for_save
     if isinstance(part, dict) and "path" in part:
         result["part"] = dict(part)
         result["part"]["path"] = _rewrite_project_path(
-            part["path"], project_dir, for_save=for_save
+            part["path"], project_dir, for_save=for_save, assets_dir=assets_dir
         )
 
     obstacles = result.get("mesh_obstacles")
@@ -49,7 +88,7 @@ def _rewrite_known_paths(payload: dict[str, Any], project_dir: Path, *, for_save
             item = dict(obstacle)
             if "path" in item:
                 item["path"] = _rewrite_project_path(
-                    item["path"], project_dir, for_save=for_save
+                    item["path"], project_dir, for_save=for_save, assets_dir=assets_dir
                 )
             rewritten.append(item)
         result["mesh_obstacles"] = rewritten
@@ -58,7 +97,7 @@ def _rewrite_known_paths(payload: dict[str, Any], project_dir: Path, *, for_save
     if isinstance(postprocessor, dict) and "path" in postprocessor:
         result["postprocessor"] = dict(postprocessor)
         result["postprocessor"]["path"] = _rewrite_project_path(
-            postprocessor["path"], project_dir, for_save=for_save
+            postprocessor["path"], project_dir, for_save=for_save, assets_dir=assets_dir
         )
 
     return result
@@ -119,7 +158,10 @@ def save_cam_project(filename: str | Path, project_data: dict[str, Any]) -> Path
     if missing:
         raise ValueError(f"В CAM-проекте отсутствуют разделы: {', '.join(missing)}")
     _validate_project_data(payload)
-    payload = _rewrite_known_paths(payload, target.parent, for_save=True)
+    assets_dir = target.parent / f"{target.stem}_assets"
+    payload = _rewrite_known_paths(
+        payload, target.parent, for_save=True, assets_dir=assets_dir
+    )
 
     serialized = json.dumps(
         payload, ensure_ascii=False, indent=2, allow_nan=False
