@@ -47,6 +47,37 @@ def make_operation_record(
     }
 
 
+def duplicate_operation_record(operation: dict[str, Any]) -> dict[str, Any]:
+    """Create an independent operation copy with a fresh stable identifier."""
+    if not isinstance(operation, dict):
+        raise ValueError("Для копирования нужна CAM-операция.")
+    return make_operation_record(
+        operation_type=operation.get("operation_type"),
+        parameters=operation.get("parameters", {}),
+        tool_id=operation.get("tool_id"),
+        name=f"Копия — {operation.get('name') or operation.get('operation_type')}",
+    )
+
+
+def move_operation_record(
+    operations: list[dict[str, Any]], operation_id: str, offset: int
+) -> list[dict[str, Any]]:
+    """Return a reordered copy of the operation list; offset must be -1 or +1."""
+    if offset not in (-1, 1):
+        raise ValueError("Смещение операции должно быть -1 или +1.")
+    reordered = list(operations)
+    index = next(
+        (i for i, item in enumerate(reordered) if item.get("id") == operation_id),
+        None,
+    )
+    if index is None:
+        raise ValueError(f"Операция с ID {operation_id!r} не найдена.")
+    target = index + offset
+    if 0 <= target < len(reordered):
+        reordered[index], reordered[target] = reordered[target], reordered[index]
+    return reordered
+
+
 def normalize_operation_records(operations: Any) -> list[dict[str, Any]]:
     """Validate current records and migrate legacy flat schema-v1 operations."""
     if not isinstance(operations, list):

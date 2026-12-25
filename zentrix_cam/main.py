@@ -39,7 +39,12 @@ from zentrix_cam.cam_project import (
     load_cam_project,
     save_cam_project,
 )
-from zentrix_cam.cam_operations import make_operation_record, normalize_operation_records
+from zentrix_cam.cam_operations import (
+    duplicate_operation_record,
+    make_operation_record,
+    move_operation_record,
+    normalize_operation_records,
+)
 from zentrix_cam.fanuc_post import (
     FanucPostConfig,
     generate_fanuc_milling_program,
@@ -656,6 +661,26 @@ class MainWindow(QMainWindow):
         operation_actions.addWidget(self.update_operation_button)
         operation_actions.addWidget(self.delete_operation_button)
         operations_layout.addLayout(operation_actions)
+        operation_order_actions = QHBoxLayout()
+        self.move_operation_up_button = QPushButton("ВЫШЕ")
+        self.move_operation_up_button.clicked.connect(
+            lambda: self.move_selected_operation(-1)
+        )
+        self.move_operation_down_button = QPushButton("НИЖЕ")
+        self.move_operation_down_button.clicked.connect(
+            lambda: self.move_selected_operation(1)
+        )
+        self.duplicate_operation_button = QPushButton("ДУБЛИРОВАТЬ")
+        self.duplicate_operation_button.clicked.connect(
+            self.duplicate_selected_operation
+        )
+        self.move_operation_up_button.setEnabled(False)
+        self.move_operation_down_button.setEnabled(False)
+        self.duplicate_operation_button.setEnabled(False)
+        operation_order_actions.addWidget(self.move_operation_up_button)
+        operation_order_actions.addWidget(self.move_operation_down_button)
+        operation_order_actions.addWidget(self.duplicate_operation_button)
+        operations_layout.addLayout(operation_order_actions)
         layout.addWidget(operations_group)
 
         self.stock_summary = QLabel(
@@ -692,6 +717,58 @@ class MainWindow(QMainWindow):
         self.delete_operation_button.setEnabled(selected)
         self.selected_operation_id = (
             self.operation_records[row - 2]["id"] if selected else None
+        )
+        index = row - 2 if selected else None
+        self.move_operation_up_button.setEnabled(selected and index > 0)
+        self.move_operation_down_button.setEnabled(
+            selected and index < len(self.operation_records) - 1
+        )
+        self.duplicate_operation_button.setEnabled(selected)
+
+    def move_selected_operation(self, offset):
+        index = self.selected_operation_index()
+        if index is None:
+            return
+        operation_id = self.selected_operation_id
+        self.operation_records = move_operation_record(
+            self.operation_records, operation_id, offset
+        )
+        self.collision_report = None
+        self.collision_summary.setText(
+            "Порядок операций изменён. Проверку столкновений выполните повторно."
+        )
+        self.collision_summary.setStyleSheet("")
+        self.refresh_operation_list(selected_id=operation_id)
+        self.refresh_stock_simulation_sequence()
+        self.refresh_scene(reset_camera=False)
+        self.refresh_project_tree()
+        self.file_label.setText(
+            "Порядок операций изменён. NC будет сформирован в новом порядке."
+        )
+
+    def duplicate_selected_operation(self):
+        index = self.selected_operation_index()
+        if index is None:
+            return
+        original = self.operation_records[index]
+        duplicate = duplicate_operation_record(original)
+        self.operation_records.insert(index + 1, duplicate)
+        self.operation_count = len(self.operation_records)
+        self.selected_operation_id = duplicate["id"]
+        self.operation_toolpaths.pop(duplicate["id"], None)
+        self.toolpath_result = None
+        self.stock_simulation_result = None
+        self.collision_report = None
+        self.collision_summary.setText(
+            "Создана копия операции. Рассчитайте её траекторию и повторите проверку."
+        )
+        self.collision_summary.setStyleSheet("")
+        self.refresh_operation_list(selected_id=duplicate["id"])
+        self.refresh_scene(reset_camera=False)
+        self.refresh_project_tree()
+        self.file_label.setText(
+            f"Создана копия «{original['name']}». Измените параметры при необходимости "
+            "и рассчитайте траекторию."
         )
 
     def selected_operation_index(self):

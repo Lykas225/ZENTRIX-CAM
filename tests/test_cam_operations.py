@@ -1,0 +1,44 @@
+import pytest
+
+from zentrix_cam.cam_operations import (
+    duplicate_operation_record,
+    make_operation_record,
+    move_operation_record,
+)
+
+
+def make_records():
+    return [
+        make_operation_record("facing", {"depth": 1.0}, "em10", "Торцевание", "op-1"),
+        make_operation_record("pocket", {"depth": 2.0}, "em6", "Карман", "op-2"),
+        make_operation_record("slot", {"depth": 3.0}, "em8", "Паз", "op-3"),
+    ]
+
+
+def test_move_operation_record_reorders_without_mutating_source():
+    records = make_records()
+    moved = move_operation_record(records, "op-3", -1)
+    assert [item["id"] for item in moved] == ["op-1", "op-3", "op-2"]
+    assert [item["id"] for item in records] == ["op-1", "op-2", "op-3"]
+
+
+def test_move_operation_record_keeps_boundaries_and_rejects_invalid_requests():
+    records = make_records()
+    assert move_operation_record(records, "op-1", -1) == records
+    assert move_operation_record(records, "op-3", 1) == records
+    with pytest.raises(ValueError, match="смещение"):
+        move_operation_record(records, "op-1", 2)
+    with pytest.raises(ValueError, match="не найдена"):
+        move_operation_record(records, "missing", 1)
+
+
+def test_duplicate_operation_record_copies_parameters_with_new_identity():
+    original = make_records()[1]
+    duplicate = duplicate_operation_record(original)
+    assert duplicate["id"] != original["id"]
+    assert duplicate["name"] == "Копия — Карман"
+    assert duplicate["operation_type"] == original["operation_type"]
+    assert duplicate["tool_id"] == original["tool_id"]
+    assert duplicate["parameters"] == original["parameters"]
+    duplicate["parameters"]["depth"] = 99
+    assert original["parameters"]["depth"] == 2.0
