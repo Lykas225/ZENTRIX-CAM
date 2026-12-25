@@ -74,6 +74,10 @@ from zentrix_cam.collision_validation import (
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
 from zentrix_cam.turning_operations import generate_od_roughing_preview
+from zentrix_cam.turning_tools import (
+    TURNING_TOOL_LIBRARY, normalize_custom_turning_tools, turning_tool_to_record,
+)
+from zentrix_cam.turning_tool_dialog import TurningToolDialog
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
     generate_fanuc_turning_program,
@@ -105,6 +109,7 @@ class MainWindow(QMainWindow):
         self.stock_simulation_result = None
         self.operation_count = 0
         self.custom_tools = {}
+        self.custom_turning_tools = {}
         self.operation_records = []
         self.operation_toolpaths = {}
         self.selected_operation_id = None
@@ -680,6 +685,24 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Подача:", self.turning_feed)
         turning_form.addRow("Обороты шпинделя:", self.turning_rpm)
         turning_form.addRow("Номер корректора T:", self.turning_offset_number)
+        self.turning_form_tool_combo = QComboBox()
+        self.refresh_turning_tool_combo("turn_cnmg_right")
+        turning_form.addRow("Токарный инструмент:", self.turning_form_tool_combo)
+        turning_tool_actions = QHBoxLayout()
+        self.add_turning_tool_button = QPushButton("ДОБАВИТЬ")
+        self.add_turning_tool_button.clicked.connect(self.add_custom_turning_tool)
+        self.edit_turning_tool_button = QPushButton("ИЗМЕНИТЬ")
+        self.edit_turning_tool_button.clicked.connect(self.edit_custom_turning_tool)
+        self.remove_turning_tool_button = QPushButton("УДАЛИТЬ")
+        self.remove_turning_tool_button.clicked.connect(self.remove_custom_turning_tool)
+        turning_tool_actions.addWidget(self.add_turning_tool_button)
+        turning_tool_actions.addWidget(self.edit_turning_tool_button)
+        turning_tool_actions.addWidget(self.remove_turning_tool_button)
+        turning_form.addRow("Библиотека:", turning_tool_actions)
+        self.turning_tool_details = QLabel()
+        self.turning_tool_details.setWordWrap(True)
+        self.turning_tool_details.setObjectName("muted")
+        turning_form.addRow("Параметры:", self.turning_tool_details)
         turning_form.addRow("Осевой/радиальный зазор:", self.turning_clearance)
         self.turning_capability_note = QLabel(
             "Предварительный OD-проход по оси Z. Радиус вершины, ориентация резца, "
@@ -762,6 +785,7 @@ class MainWindow(QMainWindow):
         layout.addStretch(1)
 
         self.machine_type.currentIndexChanged.connect(self.update_cutting_estimate)
+        self.turning_form_tool_combo.currentIndexChanged.connect(self.update_turning_tool_details)
         self.machine_type.currentIndexChanged.connect(self.update_machine_capability_ui)
         self.machine_type.currentIndexChanged.connect(
             lambda _index: self.update_post_profiles()
@@ -780,6 +804,7 @@ class MainWindow(QMainWindow):
         self.material.currentIndexChanged.connect(self.update_tool_description)
         self.wcs_mode.currentIndexChanged.connect(self.update_wcs)
         self.update_tool_description()
+        self.update_turning_tool_details()
         self.update_cutting_estimate()
         self.update_post_profiles()
         self.update_machine_capability_ui()
@@ -879,7 +904,7 @@ class MainWindow(QMainWindow):
                 updated = make_operation_record(
                     operation_type="turning_od",
                     parameters=self.capture_operation_parameters(),
-                    tool_id=TURNING_PREVIEW_TOOL_ID,
+                    tool_id=self.turning_form_tool_combo.currentData(),
                     name=old_record["name"],
                     operation_id=old_record["id"],
                 )
@@ -963,6 +988,97 @@ class MainWindow(QMainWindow):
 
     def current_tool(self):
         return self.available_tools()[self.tool_combo.currentData()]
+
+    def available_turning_tools(self):
+        return {**TURNING_TOOL_LIBRARY, **self.custom_turning_tools}
+
+    def refresh_turning_tool_combo(self, selected_id=None):
+        combo = getattr(self, "turning_form_tool_combo", None)
+        if combo is None:
+            return
+        previous = selected_id or combo.currentData() or "turn_cnmg_right"
+        combo.blockSignals(True)
+        combo.clear()
+        for tool_id, tool in self.available_turning_tools().items():
+            combo.addItem(tool.name, tool_id)
+        index = combo.findData(previous)
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        combo.blockSignals(False)
+        self.update_turning_tool_details()
+
+    def update_turning_tool_details(self, *_args):
+        if not hasattr(self, "turning_tool_details"):
+            return
+        tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())
+        if tool is None:
+            self.turning_tool_details.setText("Токарный инструмент не выбран.")
+            return
+        self.turning_tool_details.setText(
+            f"{tool.insert_code} · {tool.insert_shape} · {tool.hand}\n"
+            f"R вершины {tool.nose_radius_mm:g} мм · державка {tool.holder_model or 'не указана'} "
+            f"{tool.holder_width_mm:g}×{tool.holder_height_mm:g}×{tool.holder_length_mm:g} мм\n"
+            f"Ориентация {tool.orientation_code} · предел {tool.max_rpm} об/мин / "
+            f"{tool.max_feed_mm_min:g} мм/мин\nR-компенсация и столкновения державки не рассчитываются."
+        )
+
+    def prompt_custom_turning_tool(self, existing=None):
+        from zentrix_cam.turning_tools import turning_tool_to_record
+        dialog = TurningToolDialog(
+            self, existing=turning_tool_to_record(existing) if existing else None,
+            existing_tools=self.custom_turning_tools,
+        )
+        return dialog.result_tool if dialog.exec() else None
+
+    def add_custom_turning_tool(self):
+        try:
+            tool = self.prompt_custom_turning_tool()
+            if tool is None:
+                return
+            self.custom_turning_tools[tool.tool_id] = tool
+            self.refresh_turning_tool_combo(tool.tool_id)
+            self.file_label.setText(f"Добавлен токарный инструмент: {tool.name}")
+        except Exception as exc:
+            QMessageBox.warning(self, "Токарный инструмент", str(exc))
+
+    def edit_custom_turning_tool(self):
+        tool_id = self.turning_form_tool_combo.currentData()
+        tool = self.custom_turning_tools.get(tool_id)
+        if tool is None:
+            QMessageBox.information(self, "Токарный инструмент", "Встроенные записи нельзя изменять. Создайте пользовательскую копию.")
+            return
+        try:
+            updated = self.prompt_custom_turning_tool(tool)
+            if updated is None:
+                return
+            self.custom_turning_tools[tool_id] = updated
+            self.refresh_turning_tool_combo(tool_id)
+            self.invalidate_turning_tool_operations(tool_id)
+        except Exception as exc:
+            QMessageBox.warning(self, "Токарный инструмент", str(exc))
+
+    def remove_custom_turning_tool(self):
+        tool_id = self.turning_form_tool_combo.currentData()
+        tool = self.custom_turning_tools.get(tool_id)
+        if tool is None:
+            QMessageBox.information(self, "Токарный инструмент", "Удалять можно только пользовательские записи.")
+            return
+        used = [record.get("name", "OD") for record in self.operation_records if record.get("tool_id") == tool_id]
+        if used:
+            QMessageBox.warning(self, "Инструмент используется", "Сначала удалите или переназначьте операции: " + ", ".join(used))
+            return
+        del self.custom_turning_tools[tool_id]
+        self.refresh_turning_tool_combo("turn_cnmg_right")
+
+    def invalidate_turning_tool_operations(self, tool_id):
+        affected = [record for record in self.operation_records if record.get("tool_id") == tool_id]
+        for record in affected:
+            self.operation_toolpaths.pop(record["id"], None)
+        if affected:
+            self.toolpath_result = None
+            self.stock_simulation_result = None
+            self.refresh_scene(reset_camera=False)
+            self.refresh_operation_list(selected_id=self.selected_operation_id)
+            self.file_label.setText("Геометрия токарного инструмента изменена. Пересчитайте OD-траекторию.")
 
     def refresh_tool_combo(self, selected_id=None):
         previous = selected_id or self.tool_combo.currentData()
@@ -1669,7 +1785,7 @@ class MainWindow(QMainWindow):
                 record = make_operation_record(
                     operation_type="turning_od",
                     parameters=self.capture_operation_parameters(),
-                    tool_id=TURNING_PREVIEW_TOOL_ID,
+                    tool_id=self.turning_form_tool_combo.currentData(),
                     name=result.name,
                 )
                 self.operation_records.append(record)
@@ -1896,6 +2012,10 @@ class MainWindow(QMainWindow):
             return
 
         try:
+            turning_tool = self.available_turning_tools().get(record.get("tool_id"))
+            if turning_tool is None:
+                raise ValueError("Токарный инструмент операции отсутствует в библиотеке проекта.")
+            turning_tool.validate()
             origin = get_wcs_origin(
                 self.stock_result,
                 mode=self.wcs_mode.currentData(),
@@ -1936,8 +2056,9 @@ class MainWindow(QMainWindow):
                 "Создан общий FANUC 2-осевой preview для одной OD-операции. "
                 "X выведен в диаметрах, Z — относительно G54.\n\n"
                 "Код НЕ проверен на конкретном станке и не разрешён для запуска. "
-                "Проверьте направление шпинделя, ориентацию резца, T/корректор, "
-                "патрон, кулачки, заднюю бабку, G54 и все безопасные перемещения "
+                f"Инструмент: {turning_tool.name}; ориентация {turning_tool.orientation_code}; "
+                "проверьте T/корректор, направление шпинделя, патрон, кулачки, заднюю бабку, G54 "
+                "и все безопасные перемещения "
                 "в симуляторе конкретного ЧПУ. В программе оставлена остановка M00.",
             )
         except Exception as exc:
@@ -2161,6 +2282,7 @@ class MainWindow(QMainWindow):
                 "feed_rate_mm_min": self.turning_feed.value(),
                 "spindle_rpm": int(self.turning_rpm.value()),
                 "safe_clearance_mm": self.turning_clearance.value(),
+                "turning_tool_id": self.turning_form_tool_combo.currentData(),
             }
         return {
             "stepover_percent": self.stepover.value(),
@@ -2201,6 +2323,10 @@ class MainWindow(QMainWindow):
             for key, control in controls.items():
                 if key in parameters:
                     control.setValue(parameters[key])
+            turning_tool_id = operation.get("tool_id") or parameters.get("turning_tool_id")
+            if turning_tool_id == TURNING_PREVIEW_TOOL_ID:
+                turning_tool_id = "turn_cnmg_right"
+            self.refresh_turning_tool_combo(turning_tool_id)
             return
         strategy_index = self.operation_strategy.findData(operation_type)
         if strategy_index >= 0:
@@ -2278,6 +2404,10 @@ class MainWindow(QMainWindow):
             "custom_tools": [
                 tool_to_record(tool) for tool in self.custom_tools.values()
             ],
+            "turning_tools": [
+                turning_tool_to_record(tool) for tool in self.custom_turning_tools.values()
+            ],
+            "turning_tool_id": self.turning_form_tool_combo.currentData(),
             "nc_settings": {
                 "program_number": int(self.nc_program_number.value()),
                 "tool_number": int(self.nc_tool_number.value()),
@@ -2373,6 +2503,10 @@ class MainWindow(QMainWindow):
             machine = data["machine"]
             tool = data["tool"]
             self.custom_tools = normalize_custom_tools(data.get("custom_tools", []))
+            self.custom_turning_tools = normalize_custom_turning_tools(data.get("turning_tools", []))
+            self.refresh_turning_tool_combo(data.get("turning_tool_id", "turn_cnmg_right"))
+            self.custom_turning_tools = normalize_custom_turning_tools(data.get("turning_tools", []))
+            self.refresh_turning_tool_combo(data.get("turning_tool_id", "turn_cnmg_right"))
             self.refresh_tool_combo(tool.get("tool_id", "em10"))
             nc_settings = data.get("nc_settings", {})
 

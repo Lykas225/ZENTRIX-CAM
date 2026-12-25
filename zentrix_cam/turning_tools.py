@@ -182,3 +182,43 @@ TURNING_TOOL_LIBRARY = {
         holder_model="PDJNR 2525",
     ),
 }
+
+
+def normalize_custom_turning_tools(records) -> dict[str, TurningToolDefinition]:
+    """Restore project-owned turning tools and reject duplicate IDs or names."""
+    if not isinstance(records, list):
+        raise ValueError("Библиотека пользовательских токарных резцов должна быть списком.")
+    restored = {}
+    names = {tool.name.strip().casefold() for tool in TURNING_TOOL_LIBRARY.values()}
+    for record in records:
+        tool = turning_tool_from_record(record)
+        if tool.tool_id in TURNING_TOOL_LIBRARY or tool.tool_id in restored:
+            raise ValueError(f"Повторяется или зарезервирован ID токарного инструмента: {tool.tool_id}.")
+        normalized = tool.name.strip().casefold()
+        if normalized in names:
+            raise ValueError(f"Название токарного инструмента «{tool.name}» уже используется.")
+        names.add(normalized)
+        restored[tool.tool_id] = tool
+    return restored
+
+
+def validate_custom_turning_tool_name(
+    tool: TurningToolDefinition,
+    existing_tools: dict[str, TurningToolDefinition],
+    *,
+    exclude_tool_id: str | None = None,
+) -> TurningToolDefinition:
+    """Validate a custom turning tool and enforce unique names across the catalog."""
+    tool.validate()
+    if tool.tool_id in TURNING_TOOL_LIBRARY:
+        raise ValueError("ID встроенного токарного инструмента нельзя использовать для пользовательской записи.")
+    name = tool.name.strip()
+    if not name:
+        raise ValueError("Укажите название токарного инструмента.")
+    normalized = name.casefold()
+    if any(
+        key != exclude_tool_id and value.name.strip().casefold() == normalized
+        for key, value in {**TURNING_TOOL_LIBRARY, **existing_tools}.items()
+    ):
+        raise ValueError(f"Токарный инструмент с названием «{name}» уже существует.")
+    return tool
