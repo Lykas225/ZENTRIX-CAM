@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 from zentrix_cam.collision_validation import FixtureBox, check_fixture_collisions
 from zentrix_cam.cam_project import load_cam_project, save_cam_project
 from zentrix_cam.fanuc_post import generate_fanuc_sequence_program, write_fanuc_program
+from zentrix_cam.fanuc_turning_post import FanucTurningPostConfig, generate_fanuc_turning_program
 from zentrix_cam.main import MainWindow
 
 
@@ -89,5 +90,58 @@ def test_milling_import_toolpath_collision_nc_and_project_roundtrip(
     finally:
         if reopened is not None:
             reopened.close()
+        window.close()
+        qapp.processEvents()
+
+
+def test_turning_import_toolpath_and_fanuc_nc(qapp, tmp_path):
+    part_path = tmp_path / "turning_part.stl"
+    pv.Cylinder(
+        center=(0, 0, 20),
+        direction=(0, 0, 1),
+        radius=10,
+        height=40,
+        resolution=64,
+    ).save(part_path)
+
+    window = MainWindow()
+    try:
+        lathe_index = window.machine_type.findData("lathe")
+        assert lathe_index >= 0
+        window.machine_type.setCurrentIndex(lathe_index)
+
+        window.import_model_path(str(part_path))
+        assert window.mesh is not None
+
+        window.calculate_stock()
+        assert window.stock_result is not None
+        assert window.stock_result.kind == "cylinder"
+
+        window.calculate_toolpath()
+        assert window.toolpath_result is not None
+        assert len(window.operation_records) == 1
+        operation = window.operation_records[0]
+        assert operation["operation_type"] == "turning_od"
+
+        config = FanucTurningPostConfig(
+            operation_mode=operation["operation_type"],
+            program_number=1300,
+            tool_number=1,
+            geometry_offset_number=1,
+            spindle_rpm=int(window.turning_rpm.value()),
+        )
+        program = generate_fanuc_turning_program(
+            window.toolpath_result,
+            window.current_machine(),
+            window.stock_result,
+            window.wcs_origin,
+            config,
+        )
+        nc_path = write_fanuc_program(tmp_path / "turning.nc", program)
+        assert nc_path.is_file()
+        assert "G54" in program
+        assert "G71" in program or "G01" in program
+        assert program.rstrip().endswith("%")
+    finally:
         window.close()
         qapp.processEvents()
