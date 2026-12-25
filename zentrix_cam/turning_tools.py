@@ -60,8 +60,15 @@ class TurningToolDefinition:
             self.holder_length_mm,
             self.max_feed_mm_min,
         )
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            for value in numeric
+        ):
+            raise ValueError("Геометрия и ограничения резца должны быть числовыми значениями.")
         if not all(math.isfinite(float(value)) for value in numeric):
             raise ValueError("Геометрия и ограничения резца должны быть конечными числами.")
+        if not isinstance(self.holder_model, str):
+            raise ValueError("Модель державки должна быть текстом.")
         if self.nose_radius_mm <= 0:
             raise ValueError("Радиус вершины пластины должен быть больше нуля.")
         if self.inscribed_circle_mm <= 0 or self.insert_thickness_mm <= 0:
@@ -121,11 +128,11 @@ def turning_tool_from_record(record: dict) -> TurningToolDefinition:
         raise ValueError(f"В записи токарного инструмента отсутствуют поля: {', '.join(sorted(missing))}.")
     try:
         tool = TurningToolDefinition(
-            tool_id=str(record["tool_id"]),
-            name=str(record["name"]),
-            insert_code=str(record["insert_code"]),
-            insert_shape=str(record["insert_shape"]),
-            hand=str(record["hand"]),
+            tool_id=record["tool_id"],
+            name=record["name"],
+            insert_code=record["insert_code"],
+            insert_shape=record["insert_shape"],
+            hand=record["hand"],
             nose_radius_mm=float(record["nose_radius_mm"]),
             inscribed_circle_mm=float(record["inscribed_circle_mm"]),
             insert_thickness_mm=float(record["insert_thickness_mm"]),
@@ -133,10 +140,10 @@ def turning_tool_from_record(record: dict) -> TurningToolDefinition:
             holder_width_mm=float(record["holder_width_mm"]),
             holder_height_mm=float(record["holder_height_mm"]),
             holder_length_mm=float(record["holder_length_mm"]),
-            orientation_code=int(record["orientation_code"]),
-            max_rpm=int(record["max_rpm"]),
+            orientation_code=record["orientation_code"],
+            max_rpm=record["max_rpm"],
             max_feed_mm_min=float(record["max_feed_mm_min"]),
-            holder_model=str(record.get("holder_model", "")),
+            holder_model=record.get("holder_model", ""),
         )
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"Некорректная запись токарного инструмента: {exc}") from exc
@@ -222,3 +229,28 @@ def validate_custom_turning_tool_name(
     ):
         raise ValueError(f"Токарный инструмент с названием «{name}» уже существует.")
     return tool
+
+
+def validate_turning_tool_limits(
+    tool: TurningToolDefinition,
+    *,
+    spindle_rpm: int,
+    feed_rate_mm_min: float,
+) -> None:
+    """Reject an operation that exceeds the selected insert/holder limits."""
+    tool.validate()
+    if not isinstance(spindle_rpm, int) or isinstance(spindle_rpm, bool):
+        raise ValueError("Обороты токарного инструмента должны быть целым числом.")
+    if spindle_rpm < 1 or spindle_rpm > tool.max_rpm:
+        raise ValueError(
+            f"Обороты превышают ограничение выбранного резца ({tool.max_rpm} об/мин)."
+        )
+    if isinstance(feed_rate_mm_min, bool) or not isinstance(feed_rate_mm_min, (int, float)):
+        raise ValueError("Подача токарного инструмента должна быть числом.")
+    if not math.isfinite(float(feed_rate_mm_min)) or feed_rate_mm_min <= 0:
+        raise ValueError("Подача токарного инструмента должна быть положительным числом.")
+    if feed_rate_mm_min > tool.max_feed_mm_min:
+        raise ValueError(
+            f"Подача превышает ограничение выбранного резца "
+            f"({tool.max_feed_mm_min:g} мм/мин)."
+        )

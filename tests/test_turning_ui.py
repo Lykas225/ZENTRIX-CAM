@@ -115,7 +115,8 @@ def test_calculate_turning_preview_saves_operation_and_toolpath(qapp):
     assert len(instance.operation_records) == 1
     record = instance.operation_records[0]
     assert record["operation_type"] == "turning_od"
-    assert record["tool_id"] == TURNING_PREVIEW_TOOL_ID
+    assert record["tool_id"] == "turn_cnmg_right"
+    assert record["parameters"]["turning_tool_id"] == "turn_cnmg_right"
     assert record["id"] in instance.operation_toolpaths
     assert instance.toolpath_result is instance.operation_toolpaths[record["id"]]
     assert "NC-код не сформирован" in status.text()
@@ -201,6 +202,7 @@ def test_update_selected_turning_operation_keeps_type_and_identity(qapp):
     updated = instance.operation_records[0]
     assert updated["id"] == "turn-update"
     assert updated["operation_type"] == "turning_od"
-    assert updated["tool_id"] == TURNING_PREVIEW_TOOL_ID
+    assert updated["tool_id"] == "turn_cnmg_right"
+    assert updated["parameters"]["turning_tool_id"] == "turn_cnmg_right"
     assert updated["parameters"] == new_parameters
     assert "turn-update" not in instance.operation_toolpaths

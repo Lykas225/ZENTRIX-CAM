@@ -6,6 +6,7 @@ from zentrix_cam.turning_tools import (
     TurningToolDefinition,
     turning_tool_from_record,
     turning_tool_to_record,
+    validate_turning_tool_limits,
 )
 
 
@@ -61,3 +62,19 @@ def test_turning_tool_catalog_has_supported_insert_shapes():
     assert "CNMG" in INSERT_SHAPES
     assert "VNMG" in INSERT_SHAPES
     assert len(TURNING_TOOL_LIBRARY) >= 2
+
+
+@pytest.mark.parametrize("field,value", [("orientation_code", 3.5), ("max_rpm", 2500.5), ("max_rpm", True)])
+def test_turning_tool_record_rejects_non_integer_limits(field, value):
+    record = turning_tool_to_record(TURNING_TOOL_LIBRARY["turn_cnmg_right"])
+    record[field] = value
+    with pytest.raises(ValueError):
+        turning_tool_from_record(record)
+
+
+def test_turning_tool_limits_reject_feed_and_rpm_above_selected_tool():
+    tool = TURNING_TOOL_LIBRARY["turn_cnmg_right"]
+    with pytest.raises(ValueError, match="ограничение выбранного резца"):
+        validate_turning_tool_limits(tool, spindle_rpm=tool.max_rpm + 1, feed_rate_mm_min=100.0)
+    with pytest.raises(ValueError, match="ограничение выбранного резца"):
+        validate_turning_tool_limits(tool, spindle_rpm=1000, feed_rate_mm_min=tool.max_feed_mm_min + 1.0)

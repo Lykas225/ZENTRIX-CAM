@@ -76,6 +76,7 @@ from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
 from zentrix_cam.turning_operations import generate_od_roughing_preview
 from zentrix_cam.turning_tools import (
     TURNING_TOOL_LIBRARY, normalize_custom_turning_tools, turning_tool_to_record,
+    validate_turning_tool_limits,
 )
 from zentrix_cam.turning_tool_dialog import TurningToolDialog
 from zentrix_cam.fanuc_turning_post import (
@@ -906,9 +907,13 @@ class MainWindow(QMainWindow):
                     turning_combo.currentData() if turning_combo is not None
                     else old_record.get("tool_id")
                 ) or old_record.get("parameters", {}).get("turning_tool_id") or "turn_cnmg_right"
+                if turning_tool_id == TURNING_PREVIEW_TOOL_ID:
+                    turning_tool_id = "turn_cnmg_right"
+                turning_parameters = dict(self.capture_operation_parameters())
+                turning_parameters["turning_tool_id"] = turning_tool_id
                 updated = make_operation_record(
                     operation_type="turning_od",
-                    parameters=self.capture_operation_parameters(),
+                    parameters=turning_parameters,
                     tool_id=turning_tool_id,
                     name=old_record["name"],
                     operation_id=old_record["id"],
@@ -1765,6 +1770,25 @@ class MainWindow(QMainWindow):
             return
         try:
             machine = self.current_machine()
+            turning_combo = getattr(self, "turning_form_tool_combo", None)
+            turning_tool_id = (
+                turning_combo.currentData() if turning_combo is not None else None
+            ) or "turn_cnmg_right"
+            turning_tools_getter = getattr(self, "available_turning_tools", None)
+            turning_tools = (
+                turning_tools_getter() if callable(turning_tools_getter)
+                else TURNING_TOOL_LIBRARY
+            )
+            turning_tool = turning_tools.get(turning_tool_id)
+            if turning_tool is None:
+                raise ValueError("Выбранный токарный инструмент отсутствует в библиотеке.")
+            turning_tool.validate()
+            turning_feed = self.turning_feed.value()
+            turning_rpm = int(self.turning_rpm.value())
+            validate_turning_tool_limits(
+                turning_tool, spindle_rpm=turning_rpm,
+                feed_rate_mm_min=turning_feed,
+            )
             self.toolpath_result = generate_od_roughing_preview(
                 self.stock_result,
                 target_diameter_mm=self.turning_target_diameter.value(),
@@ -1772,9 +1796,9 @@ class MainWindow(QMainWindow):
                 feed_rate_mm_min=self.turning_feed.value(),
                 rapid_rate_mm_min=machine.rapid_rate_mm_min,
                 safe_clearance_mm=self.turning_clearance.value(),
-                max_feed_mm_min=machine.max_feed_mm_min,
-                spindle_rpm=int(self.turning_rpm.value()),
-                max_spindle_rpm=machine.max_spindle_rpm,
+                max_feed_mm_min=min(machine.max_feed_mm_min, turning_tool.max_feed_mm_min),
+                spindle_rpm=turning_rpm,
+                max_spindle_rpm=min(machine.max_spindle_rpm, turning_tool.max_rpm),
             )
             self.stock_simulation_result = None
             if any(
@@ -1788,13 +1812,11 @@ class MainWindow(QMainWindow):
             result = self.toolpath_result
             if record_operation:
                 turning_combo = getattr(self, "turning_form_tool_combo", None)
-                turning_tool_id = (
-                    turning_combo.currentData() if turning_combo is not None
-                    else None
-                ) or "turn_cnmg_right"
+                turning_parameters = dict(self.capture_operation_parameters())
+                turning_parameters["turning_tool_id"] = turning_tool_id
                 record = make_operation_record(
                     operation_type="turning_od",
-                    parameters=self.capture_operation_parameters(),
+                    parameters=turning_parameters,
                     tool_id=turning_tool_id,
                     name=result.name,
                 )
@@ -2026,6 +2048,15 @@ class MainWindow(QMainWindow):
             if turning_tool is None:
                 raise ValueError("Токарный инструмент операции отсутствует в библиотеке проекта.")
             turning_tool.validate()
+            spindle_rpm = int(record["parameters"]["spindle_rpm"])
+            cut_moves = [move for move in path.moves if move.motion == "cut"]
+            if not cut_moves:
+                raise ValueError("В траектории нет движений резания.")
+            for move in cut_moves:
+                validate_turning_tool_limits(
+                    turning_tool, spindle_rpm=spindle_rpm,
+                    feed_rate_mm_min=move.feed_rate_mm_min,
+                )
             origin = get_wcs_origin(
                 self.stock_result,
                 mode=self.wcs_mode.currentData(),
@@ -2521,8 +2552,6 @@ class MainWindow(QMainWindow):
             self.custom_tools = normalize_custom_tools(data.get("custom_tools", []))
             self.custom_turning_tools = normalize_custom_turning_tools(data.get("turning_tools", []))
             self.refresh_turning_tool_combo(data.get("turning_tool_id", "turn_cnmg_right"))
-            self.custom_turning_tools = normalize_custom_turning_tools(data.get("turning_tools", []))
-            self.refresh_turning_tool_combo(data.get("turning_tool_id", "turn_cnmg_right"))
             self.refresh_tool_combo(tool.get("tool_id", "em10"))
             nc_settings = data.get("nc_settings", {})
 
@@ -2621,6 +2650,13 @@ class MainWindow(QMainWindow):
             self.operation_records = normalize_operation_records(
                 data.get("operations", [])
             )
+            for operation in self.operation_records:
+                if (
+                    operation.get("operation_type") == "turning_od"
+                    and operation.get("tool_id") == TURNING_PREVIEW_TOOL_ID
+                ):
+                    operation["tool_id"] = "turn_cnmg_right"
+                    operation.setdefault("parameters", {})["turning_tool_id"] = "turn_cnmg_right"
             self.operation_toolpaths = {}
             self.operation_count = len(self.operation_records)
             self.refresh_operation_list()
