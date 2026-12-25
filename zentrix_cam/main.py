@@ -51,7 +51,9 @@ from zentrix_cam.toolpath_engine import (
     path_polydata,
 )
 from zentrix_cam.toolpath_validation import validate_toolpath_result
-from zentrix_cam.collision_validation import FixtureBox, check_fixture_collisions
+from zentrix_cam.collision_validation import (
+    FixtureBox, MeshObstacle, check_fixture_collisions, check_mesh_collisions,
+)
 from zentrix_cam.operation_sequence import combine_operation_toolpaths
 from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
 from zentrix_cam.operations_2d import (
@@ -85,6 +87,8 @@ class MainWindow(QMainWindow):
         self.selected_operation_id = None
         self.postprocessor_info = None
         self.fixture_boxes = []
+        self.mesh_obstacles = []
+        self._mesh_obstacle_sources = {}
         self.collision_report = None
 
         central = QWidget(self)
@@ -469,6 +473,32 @@ class MainWindow(QMainWindow):
         fixture_note.setObjectName("muted")
         fixture_note.setWordWrap(True)
         fixture_layout.addWidget(fixture_note)
+
+        mesh_obstacle_label = QLabel("3D-препятствия · STEP / IGES / STL / IPT")
+        mesh_obstacle_label.setObjectName("muted")
+        fixture_layout.addWidget(mesh_obstacle_label)
+        self.mesh_obstacle_list = QListWidget()
+        self.mesh_obstacle_list.setMinimumHeight(65)
+        fixture_layout.addWidget(self.mesh_obstacle_list)
+        mesh_buttons = QHBoxLayout()
+        self.add_mesh_obstacle_button = QPushButton("ИМПОРТ 3D")
+        self.add_mesh_obstacle_button.clicked.connect(self.add_mesh_obstacle)
+        self.remove_mesh_obstacle_button = QPushButton("УДАЛИТЬ 3D")
+        self.remove_mesh_obstacle_button.clicked.connect(self.remove_mesh_obstacle)
+        mesh_buttons.addWidget(self.add_mesh_obstacle_button)
+        mesh_buttons.addWidget(self.remove_mesh_obstacle_button)
+        fixture_layout.addLayout(mesh_buttons)
+        self.check_mesh_collisions_button = QPushButton("ПРОВЕРИТЬ ПО 3D-СЕТКАМ")
+        self.check_mesh_collisions_button.clicked.connect(self.run_mesh_collision_check)
+        fixture_layout.addWidget(self.check_mesh_collisions_button)
+        mesh_note = QLabel(
+            "Импортированные замкнутые сетки проверяются по треугольникам VTK. "
+            "Путь к исходному файлу сохраняется в CAM-проекте. "
+            "Проверка дискретная, не является непрерывной симуляцией станка."
+        )
+        mesh_note.setObjectName("muted")
+        mesh_note.setWordWrap(True)
+        fixture_layout.addWidget(mesh_note)
         layout.addWidget(fixture_group)
 
         post_group = QGroupBox("ПОСТПРОЦЕССОР")
@@ -770,7 +800,112 @@ class MainWindow(QMainWindow):
             self.fixture_list.addItem(f"{fixture.name} · {bounds_text} мм")
         self.refresh_project_tree()
 
-    def add_fixture_box(self):
+    def refresh_mesh_obstacle_list(self):
+        if not hasattr(self, "mesh_obstacle_list"):
+            return
+        self.mesh_obstacle_list.clear()
+        for obstacle in self.mesh_obstacles:
+            self.mesh_obstacle_list.addItem(obstacle.name)
+        self.refresh_project_tree()
+
+    def add_mesh_obstacle(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Импортировать 3D-препятствие / зажим",
+            str(Path.home()),
+            "CAD и сетки (*.step *.stp *.iges *.igs *.stl *.ipt);;Все файлы (*.*)",
+        )
+        if not filename:
+            return
+        units, accepted = QInputDialog.getItem(
+            self,
+            "Единицы 3D-препятствия",
+            "Единицы координат исходного файла:",
+            ["Миллиметры (мм)", "Дюймы (inch)"],
+            0,
+            False,
+        )
+        if not accepted:
+            return
+        try:
+            geometry = load_cad(filename)
+            scale = 25.4 if units.startswith("Дюймы") else 1.0
+            if scale != 1.0:
+                geometry.points = geometry.points * scale
+            obstacle_id = f"mesh-obstacle-{len(self.mesh_obstacles) + 1:02d}"
+            while any(item.obstacle_id == obstacle_id for item in self.mesh_obstacles):
+                obstacle_id = f"mesh-obstacle-{int(obstacle_id.split('-')[-1]) + 1:02d}"
+            obstacle = MeshObstacle(obstacle_id, Path(filename).stem, geometry)
+            from zentrix_cam.collision_validation import _validated_obstacle_mesh
+            _validated_obstacle_mesh(obstacle)
+            self.mesh_obstacles.append(obstacle)
+            self._mesh_obstacle_sources[obstacle_id] = {
+                "path": str(Path(filename).expanduser().resolve()),
+                "scale_to_mm": scale,
+            }
+            self.refresh_mesh_obstacle_list()
+            self.refresh_scene(reset_camera=False)
+            self.file_label.setText(f"3D-препятствие импортировано: {Path(filename).name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка импорта 3D-препятствия", str(exc))
+
+    def remove_mesh_obstacle(self):
+        row = self.mesh_obstacle_list.currentRow()
+        if row < 0:
+            return
+        obstacle = self.mesh_obstacles.pop(row)
+        self._mesh_obstacle_sources.pop(obstacle.obstacle_id, None)
+        self.collision_report = None
+        self.collision_summary.setText("Состав 3D-препятствий изменён. Выполните проверку заново.")
+        self.collision_summary.setStyleSheet("")
+        self.refresh_mesh_obstacle_list()
+        self.refresh_scene(reset_camera=False)
+
+    def run_mesh_collision_check(self):
+        if self.toolpath_result is None:
+            QMessageBox.information(self, "Нет траектории", "Сначала рассчитайте активную траекторию.")
+            return
+        if not self.mesh_obstacles:
+            QMessageBox.information(self, "Нет 3D-препятствий", "Импортируйте STEP, IGES, STL или IPT зажим.")
+            return
+        self.check_mesh_collisions_button.setEnabled(False)
+        self.file_label.setText("Проверка столкновений по 3D-сеткам VTK...")
+        QApplication.processEvents()
+        try:
+            report = check_mesh_collisions(
+                self.toolpath_result,
+                self.current_tool(),
+                self.mesh_obstacles,
+                holder_diameter_mm=self.holder_diameter.value(),
+                holder_length_mm=self.holder_length.value(),
+                max_sample_step_mm=0.5,
+                clearance_mm=self.collision_clearance.value(),
+            )
+            self.collision_report = report
+            if report.issues:
+                lines = [
+                    f"Движение {issue.move_index}: {issue.component} — {issue.fixture_name}"
+                    for issue in report.issues[:8]
+                ]
+                extra = f"\n… и ещё {len(report.issues) - 8}" if len(report.issues) > 8 else ""
+                self.collision_summary.setText(
+                    f"3D-ПРОВЕРКА: ВОЗМОЖНЫЕ СТОЛКНОВЕНИЯ — {len(report.issues)}\n"
+                    + "\n".join(lines) + extra
+                )
+                self.collision_summary.setStyleSheet("color: #ff8c78; font-weight: 700;")
+            else:
+                self.collision_summary.setText(
+                    f"На проверенных положениях пересечений не найдено. Проверено движений: {report.checked_moves}."
+                )
+                self.collision_summary.setStyleSheet("color: #72d6a0; font-weight: 700;")
+            self.collision_summary.setToolTip("\n".join(report.warnings))
+            self.file_label.setText("3D-проверка завершена. Изучите предупреждения и ограничения.")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка 3D-проверки", str(exc))
+        finally:
+            self.check_mesh_collisions_button.setEnabled(True)
+
+    def add_fixture_box):
         name, accepted = QInputDialog.getText(
             self, "Новый зажим", "Название зажима:"
         )
@@ -1438,6 +1573,16 @@ class MainWindow(QMainWindow):
                 smooth_shading=False,
             )
 
+        for obstacle in self.mesh_obstacles:
+            self.plotter.add_mesh(
+                obstacle.geometry,
+                color="#b58be8",
+                opacity=0.38,
+                show_edges=True,
+                edge_color="#d5b9ff",
+                line_width=1,
+            )
+
         for fixture in self.fixture_boxes:
             fixture_mesh = pv.Cube(bounds=fixture.bounds)
             self.plotter.add_mesh(
@@ -1606,6 +1751,15 @@ class MainWindow(QMainWindow):
                 }
                 for fixture in self.fixture_boxes
             ],
+            "mesh_obstacles": [
+                {
+                    "obstacle_id": obstacle.obstacle_id,
+                    "name": obstacle.name,
+                    **self._mesh_obstacle_sources.get(obstacle.obstacle_id, {}),
+                }
+                for obstacle in self.mesh_obstacles
+                if obstacle.obstacle_id in self._mesh_obstacle_sources
+            ],
             "postprocessor": (
                 {
                     "path": self.postprocessor_info.path,
@@ -1723,6 +1877,27 @@ class MainWindow(QMainWindow):
             self.allowance.setValue(float(stock.get("allowance_mm", 2.0)))
             if self.mesh is not None and stock.get("calculated", False):
                 self.calculate_stock()
+
+            self.mesh_obstacles = []
+            self._mesh_obstacle_sources = {}
+            for item in data.get("mesh_obstacles", []):
+                obstacle_path = Path(item.get("path", ""))
+                if not obstacle_path.is_file():
+                    continue
+                obstacle_geometry = load_cad(str(obstacle_path))
+                scale = float(item.get("scale_to_mm", 1.0))
+                if scale != 1.0:
+                    obstacle_geometry.points = obstacle_geometry.points * scale
+                obstacle = MeshObstacle(
+                    str(item["obstacle_id"]), str(item["name"]), obstacle_geometry
+                )
+                from zentrix_cam.collision_validation import _validated_obstacle_mesh
+                _validated_obstacle_mesh(obstacle)
+                self.mesh_obstacles.append(obstacle)
+                self._mesh_obstacle_sources[obstacle.obstacle_id] = {
+                    "path": str(obstacle_path.resolve()), "scale_to_mm": scale
+                }
+            self.refresh_mesh_obstacle_list()
 
             self.fixture_boxes = []
             for item in data.get("fixtures", []):
