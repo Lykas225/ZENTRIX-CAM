@@ -1883,7 +1883,7 @@ class MainWindow(QMainWindow):
                 math.dist(move.start, move.end)
                 for move in result.moves if move.motion == "cut"
             )
-            self.stock_summary.setText(
+            turning_summary = (
                 f"{result.name}\n"
                 f"Проходы: {result.lane_count}\n"
                 + (
@@ -1891,10 +1891,11 @@ class MainWindow(QMainWindow):
                     if operation_type == "turning_od" else
                     f"Сторона: {self.turning_face_combo.currentText()}\n"
                 )
-                f"Длина резания: {cut_length:.1f} мм\n"
-                f"Оценка времени: {result.estimated_time_seconds / 60.0:.2f} мин\n\n"
+                + f"Длина резания: {cut_length:.1f} мм\n"
+                + f"Оценка времени: {result.estimated_time_seconds / 60.0:.2f} мин\n\n"
                 + "\n".join(result.warnings)
             )
+            self.stock_summary.setText(turning_summary)
             self.file_label.setText(
                 "Построен геометрический preview токарной операции. NC-код не сформирован."
             )
