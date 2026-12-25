@@ -214,3 +214,63 @@ def test_make_mesh_obstacle_rejects_open_surface_and_invalid_scale():
         )
     with pytest.raises(ValueError, match="(?i)масштаб"):
         make_mesh_obstacle("bad-scale", "Плохой масштаб", pv.Cube(), scale_to_mm=0)
+
+
+def make_turning_path(start=(-20, 0, 10), end=(20, 0, 10)):
+    return ToolpathResult(
+        name="turning-fixture-check",
+        moves=(ToolpathMove(start, end, "rapid", 0),),
+        pass_levels_mm=(10,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+
+
+def test_turning_fixture_check_detects_conservative_tool_envelope():
+    from zentrix_cam.turning_tools import TURNING_TOOL_LIBRARY
+    from zentrix_cam.collision_validation import check_turning_fixture_collisions
+
+    tool = TURNING_TOOL_LIBRARY["turn_cnmg_right"]
+    fixture = FixtureBox("turret-near", "Оснастка рядом с траекторией", (0, 1, -1, 1, 9, 11))
+    report = check_turning_fixture_collisions(make_turning_path(), tool, [fixture])
+
+    assert not report.is_clear
+    assert report.checked_moves == 1
+    assert report.issues[0].component == "turning-tool-envelope"
+    assert report.issues[0].fixture_id == "turret-near"
+    assert report.warnings
+
+
+def test_turning_fixture_check_applies_user_clearance_to_envelope():
+    from zentrix_cam.turning_tools import TURNING_TOOL_LIBRARY
+    from zentrix_cam.collision_validation import check_turning_fixture_collisions
+
+    tool = TURNING_TOOL_LIBRARY["turn_cnmg_right"]
+    radius = tool.conservative_envelope_radius_mm
+    fixture = FixtureBox(
+        "clearance-test", "Проверка зазора",
+        (radius + 5, radius + 10, -1, 1, 9, 11),
+    )
+    path = make_turning_path(start=(0, 0, 10), end=(0, 0, 10))
+
+    clear = check_turning_fixture_collisions(path, tool, [fixture])
+    close = check_turning_fixture_collisions(path, tool, [fixture], clearance_mm=6)
+
+    assert clear.is_clear
+    assert not close.is_clear
+
+
+def test_turning_fixture_check_rejects_duplicate_fixture_ids():
+    from zentrix_cam.turning_tools import TURNING_TOOL_LIBRARY
+    from zentrix_cam.collision_validation import check_turning_fixture_collisions
+
+    fixtures = [
+        FixtureBox("same", "Первый", (0, 1, 0, 1, 0, 1)),
+        FixtureBox("same", "Второй", (2, 3, 2, 3, 2, 3)),
+    ]
+    with pytest.raises(ValueError, match="Повторяется ID"):
+        check_turning_fixture_collisions(
+            make_turning_path(), TURNING_TOOL_LIBRARY["turn_cnmg_right"], fixtures
+        )
