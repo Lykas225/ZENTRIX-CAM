@@ -71,6 +71,27 @@ jobs:
 
           Write-Host "Portable ZIP verified: $fileCount files; executable $($exeInfo.Length) bytes."
 
+
+      - name: Smoke-test packaged application startup
+        shell: pwsh
+        run: |
+          $extract = Join-Path $env:RUNNER_TEMP "zentrix-cam-portable-check"
+          $exe = Join-Path $extract "ZENTRIX_CAM.exe"
+          $process = Start-Process -FilePath $exe -WorkingDirectory $extract -PassThru
+          try {
+            Start-Sleep -Seconds 15
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "Portable application exited during startup with code $($process.ExitCode)."
+            }
+            Write-Host "Portable application remained running for 15 seconds after launch."
+          }
+          finally {
+            if (!$process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
