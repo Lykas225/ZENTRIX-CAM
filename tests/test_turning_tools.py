@@ -61,7 +61,11 @@ def test_turning_tool_rejects_non_object_record():
 def test_turning_tool_catalog_has_supported_insert_shapes():
     assert "CNMG" in INSERT_SHAPES
     assert "VNMG" in INSERT_SHAPES
-    assert len(TURNING_TOOL_LIBRARY) >= 2
+    assert len(TURNING_TOOL_LIBRARY) >= 3
+    boring = TURNING_TOOL_LIBRARY["turn_ccmt_boring_right"]
+    boring.validate()
+    assert boring.holder_width_mm < 14.0
+    assert boring.holder_height_mm < 14.0
 
 
 @pytest.mark.parametrize("field,value", [("orientation_code", 3.5), ("max_rpm", 2500.5), ("max_rpm", True)])

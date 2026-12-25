@@ -188,6 +188,24 @@ TURNING_TOOL_LIBRARY = {
         max_feed_mm_min=3000.0,
         holder_model="PDJNR 2525",
     ),
+    "turn_ccmt_boring_right": TurningToolDefinition(
+        tool_id="turn_ccmt_boring_right",
+        name="Расточная оправка CCMT · правая",
+        insert_code="CCMT 060204",
+        insert_shape="CCMT",
+        hand="right",
+        nose_radius_mm=0.4,
+        inscribed_circle_mm=6.35,
+        insert_thickness_mm=2.38,
+        clearance_angle_deg=7.0,
+        holder_width_mm=12.0,
+        holder_height_mm=12.0,
+        holder_length_mm=100.0,
+        orientation_code=2,
+        max_rpm=4000,
+        max_feed_mm_min=1200.0,
+        holder_model="SCLCR 1212 · generic",
+    ),
 }
 
 

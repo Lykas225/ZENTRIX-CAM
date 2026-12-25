@@ -689,7 +689,7 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Торец:", self.turning_face_combo)
         self.turning_target_diameter = self.make_spin(0.01, 100000.0, 30.0, 0.5, 3, " мм")
         self.turning_radial_step = self.make_spin(0.01, 1000.0, 0.5, 0.1, 3, " мм")
-        self.turning_initial_bore = self.make_spin(0.1, 100000.0, 8.0, 0.5, 3, " мм")
+        self.turning_initial_bore = self.make_spin(0.1, 100000.0, 14.0, 0.5, 3, " мм")
         self.turning_bore_depth = self.make_spin(0.1, 100000.0, 20.0, 1.0, 3, " мм")
         turning_form.addRow("Исходный диаметр отверстия:", self.turning_initial_bore)
         turning_form.addRow("Глубина растачивания:", self.turning_bore_depth)
@@ -1049,6 +1049,25 @@ class MainWindow(QMainWindow):
         strategy = self.turning_strategy_combo.currentData()
         is_facing = strategy == "turning_facing"
         is_id = strategy == "turning_id"
+        if is_id:
+            selected_tool_id = self.turning_form_tool_combo.currentData()
+            if selected_tool_id in {"turn_cnmg_right", "turn_dnmg_right", "turn_ccmt_boring_right"}:
+                boring_index = self.turning_form_tool_combo.findData("turn_ccmt_boring_right")
+                if boring_index >= 0:
+                    self.turning_form_tool_combo.setCurrentIndex(boring_index)
+            selected_tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())
+            if selected_tool is not None and self.turning_initial_bore.value() <= max(
+                selected_tool.holder_width_mm, selected_tool.holder_height_mm
+            ):
+                self.turning_initial_bore.setValue(max(
+                    selected_tool.holder_width_mm, selected_tool.holder_height_mm
+                ) + 2.0)
+            if self.turning_target_diameter.value() <= self.turning_initial_bore.value() or self.turning_target_diameter.value() > 20.0:
+                self.turning_target_diameter.setValue(self.turning_initial_bore.value() + 2.0)
+        elif self.turning_form_tool_combo.currentData() == "turn_ccmt_boring_right":
+            od_index = self.turning_form_tool_combo.findData("turn_cnmg_right")
+            if od_index >= 0:
+                self.turning_form_tool_combo.setCurrentIndex(od_index)
         for widget in (self.turning_target_diameter, self.turning_radial_step):
             widget.setVisible(not is_facing)
             label = self.turning_operation_group.layout().labelForField(widget)
