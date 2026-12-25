@@ -53,10 +53,14 @@ def create_stock(
     cx, cy, cz = (xmin + xmax) / 2, (ymin + ymax) / 2, (zmin + zmax) / 2
 
     if kind == "cylinder":
-        model_radius = max(
-            math.hypot(float(point[0]) - cx, float(point[1]) - cy)
-            for point in model.points
-        )
+        points = getattr(model, "points", None)
+        if points is None:
+            model_radius = math.hypot(sx / 2, sy / 2)
+        else:
+            model_radius = max(
+                math.hypot(float(point[0]) - cx, float(point[1]) - cy)
+                for point in points
+            )
         radius = model_radius + allowance
         height = sz + 2 * allowance
         geometry = pv.Cylinder(
