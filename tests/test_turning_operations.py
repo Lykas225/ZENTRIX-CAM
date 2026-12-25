@@ -149,7 +149,7 @@ def test_id_boring_preview_generates_connected_axial_cut_and_safe_approach():
 @pytest.mark.parametrize(("field", "value", "message"), [
     ("initial_bore_diameter_mm", 5.0, "слишком мало"),
     ("target_bore_diameter_mm", 7.0, "больше исходного"),
-    ("target_bore_diameter_mm", 20.0, "толщина стенки"),
+    ("target_bore_diameter_mm", 30.0, "толщина стенки"),
     ("bore_depth_mm", 50.0, "превышает длину"),
     ("feed_rate_mm_min", 3001.0, "превышает ограничение"),
     ("initial_bore_diameter_mm", math.nan, "конечными числами"),

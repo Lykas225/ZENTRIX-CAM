@@ -265,10 +265,11 @@ def generate_id_boring_preview(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
     add((center_x+target_radius, center_y, approach_z), "rapid")
+    add((center_x+target_radius, center_y, zmin), "rapid")
     add((center_x+target_radius, center_y, end_z), "cut", feed_rate_mm_min)
     add((center_x+start_radius, center_y, end_z), "rapid")
     add((center_x+start_radius, center_y, approach_z), "rapid")
-    rapid_length = 2*abs(target_radius-start_radius)+bore_depth_mm
+    rapid_length = 2*abs(target_radius-start_radius)+bore_depth_mm+2*safe_clearance_mm
     estimated = bore_depth_mm/feed_rate_mm_min*60.0 + rapid_length/rapid_rate_mm_min*60.0
     return ToolpathResult(
         name="Внутреннее растачивание ID — геометрический preview",

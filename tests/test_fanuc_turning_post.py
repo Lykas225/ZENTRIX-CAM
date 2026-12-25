@@ -258,13 +258,11 @@ def test_turning_post_outputs_id_boring_and_requires_initial_bore():
 
 def test_turning_post_rejects_id_cut_inside_initial_bore():
     path, stock, origin = sample_id_boring()
-    moves = list(path.moves)
-    index = next(i for i, move in enumerate(moves) if move.motion == "cut")
-    cut = moves[index]
-    moves[index] = replace(cut, start=(stock.center[0]+3.0, cut.start[1], cut.start[2]),
-                           end=(stock.center[0]+3.0, cut.end[1], cut.end[2]))
     with pytest.raises(ValueError, match="увеличивать исходный"):
-        generate_fanuc_turning_program(replace(path, moves=tuple(moves)),
-            MACHINE_LIBRARY["lathe"], stock, origin,
-            FanucTurningPostConfig(operation_mode="turning_id", spindle_rpm=900,
-                initial_bore_diameter_mm=8.0))
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            FanucTurningPostConfig(
+                operation_mode="turning_id", spindle_rpm=900,
+                initial_bore_diameter_mm=14.0,
+            ),
+        )
