@@ -263,9 +263,17 @@ def generate_id_boring_preview(
     )
     approach_z = zmin - safe_clearance_mm
     end_z = zmin + bore_depth_mm
-    start_radius = min(initial_radius*0.5, initial_radius-0.5)
+    # Keep the boring-bar body inside the existing bore during approach and
+    # retract. The toolpath point is the insert tip; reserve half the bar width
+    # plus a small radial margin inside the bore instead of moving to its centre.
+    start_radius = min(
+        initial_radius * 0.5,
+        initial_radius - boring_bar_width_mm / 2.0 - 0.5,
+    )
     if start_radius <= 0:
-        raise ValueError("Исходное отверстие слишком мало для безопасного подхода.")
+        raise ValueError(
+            "Исходное отверстие слишком мало для безопасного подхода расточной державки."
+        )
     current = (center_x+start_radius, center_y, approach_z)
     moves: list[ToolpathMove] = []
     def add(end, motion, feed=0.0):
