@@ -163,6 +163,32 @@ def calculate_cutting_data(
     )
 
 
+def validate_custom_tool_name(
+    tool: ToolDefinition,
+    existing_tools: dict[str, ToolDefinition],
+    *,
+    exclude_tool_id: str | None = None,
+) -> ToolDefinition:
+    """Validate a custom tool and keep names unique across the full library."""
+    tool.validate()
+    name = str(tool.name).strip()
+    if not name:
+        raise ValueError("Укажите название инструмента.")
+    if not str(tool.holder).strip():
+        raise ValueError("Укажите держатель инструмента.")
+    if not str(tool.description).strip():
+        raise ValueError("Добавьте примечание об инструменте.")
+    normalized = name.casefold()
+    for existing_id, existing in existing_tools.items():
+        if existing_id == exclude_tool_id:
+            continue
+        if str(existing.name).strip().casefold() == normalized:
+            raise ValueError(
+                f"Инструмент с названием «{name}» уже существует в библиотеке."
+            )
+    return tool
+
+
 def tool_to_record(tool: ToolDefinition) -> dict:
     """Serialize a custom tool definition for a portable CAM project."""
     tool.validate()

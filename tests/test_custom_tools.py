@@ -6,6 +6,7 @@ from zentrix_cam.cam_library import (
     normalize_custom_tools,
     tool_from_record,
     tool_to_record,
+    validate_custom_tool_name,
 )
 
 
@@ -44,3 +45,42 @@ def test_custom_tool_rejects_invalid_geometry_and_kind():
     record["kind"] = "unknown"
     with pytest.raises(ValueError, match="Неизвестный тип"):
         tool_from_record(record)
+
+
+def test_custom_tool_name_is_unique_case_insensitively():
+    tool = sample_tool()
+    existing = {"em10": TOOL_LIBRARY["em10"]}
+    with pytest.raises(ValueError, match="уже существует"):
+        validate_custom_tool_name(
+            ToolDefinition(
+                tool.tool_id, TOOL_LIBRARY["em10"].name.upper(), tool.kind,
+                tool.diameter_mm, tool.flute_count, tool.max_rpm,
+                tool.max_feed_mm_min, tool.stickout_mm, tool.holder,
+                tool.description, tool.center_cutting,
+            ),
+            existing,
+        )
+
+
+def test_custom_tool_name_validation_allows_renaming_same_tool():
+    tool = sample_tool()
+    existing = {tool.tool_id: tool}
+    renamed = ToolDefinition(
+        tool.tool_id, "Фреза Ø10", tool.kind, tool.diameter_mm,
+        tool.flute_count, tool.max_rpm, tool.max_feed_mm_min,
+        tool.stickout_mm, tool.holder, tool.description, tool.center_cutting,
+    )
+    assert validate_custom_tool_name(
+        renamed, existing, exclude_tool_id=tool.tool_id
+    ) == renamed
+
+
+def test_custom_tool_name_rejects_blank_names():
+    tool = sample_tool()
+    blank = ToolDefinition(
+        tool.tool_id, "   ", tool.kind, tool.diameter_mm, tool.flute_count,
+        tool.max_rpm, tool.max_feed_mm_min, tool.stickout_mm, tool.holder,
+        tool.description, tool.center_cutting,
+    )
+    with pytest.raises(ValueError, match="название"):
+        validate_custom_tool_name(blank, {})

@@ -1,5 +1,6 @@
 import math
 import sys
+import uuid
 from pathlib import Path
 
 import pyvista as pv
@@ -36,7 +37,9 @@ from zentrix_cam.cam_library import (
     calculate_cutting_data,
     normalize_custom_tools,
     tool_to_record,
+    validate_custom_tool_name,
 )
+from zentrix_cam.tool_dialog import CustomToolDialog
 from zentrix_cam.cam_project import (
     find_missing_project_files,
     load_cam_project,
@@ -907,91 +910,24 @@ class MainWindow(QMainWindow):
         self.refresh_project_tree()
 
     def prompt_custom_tool(self, existing=None):
-        existing = existing or {}
-        name, ok = QInputDialog.getText(
-            self, "Пользовательский инструмент", "Название:",
-            text=existing.get("name", "Моя фреза"),
+        existing = dict(existing or {})
+        dialog = CustomToolDialog(
+            self,
+            existing=existing,
+            material=self.current_material(),
+            machine=self.current_machine(),
+            tool_id=existing.get("tool_id") or f"custom_{uuid.uuid4().hex}",
         )
-        if not ok:
+        if not dialog.exec():
             return None
-        name = name.strip()
-        if not name:
-            raise ValueError("Укажите название инструмента.")
-        kinds = ["end_mill", "face_mill", "ball_end_mill", "drill"]
-        kind_labels = ["Концевая фреза", "Торцевая фреза", "Сферическая фреза", "Сверло"]
-        default_kind = existing.get("kind", "end_mill")
-        default_index = kinds.index(default_kind) if default_kind in kinds else 0
-        kind_label, ok = QInputDialog.getItem(
-            self, "Тип инструмента", "Тип:", kind_labels, default_index, False
-        )
-        if not ok:
-            return None
-        kind = kinds[kind_labels.index(kind_label)]
-        diameter, ok = QInputDialog.getDouble(
-            self, "Геометрия инструмента", "Диаметр (мм):",
-            float(existing.get("diameter_mm", 10.0)), 0.001, 1000.0, 3
-        )
-        if not ok:
-            return None
-        flutes, ok = QInputDialog.getInt(
-            self, "Геометрия инструмента", "Количество зубьев:",
-            int(existing.get("flute_count", 4)), 1, 100, 1
-        )
-        if not ok:
-            return None
-        rpm, ok = QInputDialog.getInt(
-            self, "Ограничения инструмента", "Максимальные обороты (об/мин):",
-            int(existing.get("max_rpm", 12000)), 1, 100000, 100
-        )
-        if not ok:
-            return None
-        feed, ok = QInputDialog.getDouble(
-            self, "Ограничения инструмента", "Максимальная подача (мм/мин):",
-            float(existing.get("max_feed_mm_min", 3000.0)), 0.001, 1000000.0, 1
-        )
-        if not ok:
-            return None
-        stickout, ok = QInputDialog.getDouble(
-            self, "Геометрия инструмента", "Вылет (мм):",
-            float(existing.get("stickout_mm", 30.0)), 0.001, 1000.0, 2
-        )
-        if not ok:
-            return None
-        holder, ok = QInputDialog.getText(
-            self, "Оснастка", "Держатель:",
-            text=existing.get("holder", "BT40 ER32"),
-        )
-        if not ok:
-            return None
-        description, ok = QInputDialog.getText(
-            self, "Описание", "Примечание:",
-            text=existing.get("description", "Пользовательский инструмент."),
-        )
-        if not ok:
-            return None
-        center_cutting, ok = QInputDialog.getItem(
-            self, "Осевое врезание", "Подтверждена возможность осевого врезания?",
-            ["Нет", "Да"], 1 if existing.get("center_cutting", True) else 0, False
-        )
-        if not ok:
-            return None
-        tool = ToolDefinition(
-            tool_id=existing.get("tool_id", f"custom_{__import__('uuid').uuid4().hex}"),
-            name=name, kind=kind, diameter_mm=diameter, flute_count=flutes,
-            max_rpm=rpm, max_feed_mm_min=feed, stickout_mm=stickout,
-            holder=holder.strip(), description=description.strip(),
-            center_cutting=center_cutting == "Да",
-        )
-        tool.validate()
-        if not tool.holder or not tool.description:
-            raise ValueError("Заполните держатель и описание инструмента.")
-        return tool
+        return dialog.result_tool
 
     def add_custom_tool(self):
         try:
             tool = self.prompt_custom_tool()
             if tool is None:
                 return
+            validate_custom_tool_name(tool, self.available_tools())
             self.custom_tools[tool.tool_id] = tool
             self.refresh_tool_combo(tool.tool_id)
             self.file_label.setText(f"Добавлен пользовательский инструмент: {tool.name}")
@@ -1007,6 +943,9 @@ class MainWindow(QMainWindow):
             updated = self.prompt_custom_tool(tool_to_record(self.custom_tools[tool_id]))
             if updated is None:
                 return
+            validate_custom_tool_name(
+                updated, self.available_tools(), exclude_tool_id=tool_id
+            )
             self.custom_tools[tool_id] = updated
             self.refresh_tool_combo(tool_id)
             self.invalidate_tool_operations(tool_id)
@@ -1370,9 +1309,19 @@ class MainWindow(QMainWindow):
 
     def update_tool_description(self):
         tool = self.current_tool()
+        kind_labels = {
+            "end_mill": "Концевая фреза",
+            "face_mill": "Торцевая фреза",
+            "ball_end_mill": "Сферическая фреза",
+            "drill": "Сверло",
+        }
+        plunge = "осевое врезание разрешено" if tool.center_cutting else "осевое врезание не подтверждено"
         self.tool_description.setText(
-            f"{tool.holder}. Вылет: {tool.stickout_mm:.1f} мм. "
-            f"{tool.description}"
+            f"{kind_labels.get(tool.kind, tool.kind)} · Ø{tool.diameter_mm:g} мм · "
+            f"{tool.flute_count} зуб.\n"
+            f"Вылет {tool.stickout_mm:g} мм · {tool.holder}\n"
+            f"Пределы: {tool.max_rpm:,} об/мин · {tool.max_feed_mm_min:g} мм/мин\n"
+            f"{plunge}. {tool.description}"
         )
 
     def update_cutting_estimate(self):
