@@ -1,6 +1,10 @@
 """Windows GUI startup probe used by the CI workflow to isolate native crashes."""
 
+from pathlib import Path
 import sys
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
 
 
 def run_import_probe():
