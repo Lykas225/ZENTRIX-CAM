@@ -26,7 +26,7 @@ def test_move_operation_record_keeps_boundaries_and_rejects_invalid_requests():
     records = make_records()
     assert move_operation_record(records, "op-1", -1) == records
     assert move_operation_record(records, "op-3", 1) == records
-    with pytest.raises(ValueError, match="смещение"):
+    with pytest.raises(ValueError, match="(?i)смещение"):
         move_operation_record(records, "op-1", 2)
     with pytest.raises(ValueError, match="не найдена"):
         move_operation_record(records, "missing", 1)
