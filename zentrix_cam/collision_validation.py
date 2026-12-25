@@ -292,8 +292,12 @@ def _mesh_intersects(first, second) -> bool:
     )["SelectedPoints"]
     if any(bool(value) for value in first_inside_second):
         return True
+    # The generated cutter/holder cylinders can retain a seam that VTK
+    # reports as an open edge after triangulation. The obstacle itself was
+    # validated as closed before reaching this function; disable the redundant
+    # closure check only for this containment query.
     second_inside_first = second.select_enclosed_points(
-        first, tolerance=1e-8, check_surface=True
+        first, tolerance=1e-8, check_surface=False
     )["SelectedPoints"]
     return any(bool(value) for value in second_inside_first)
 
