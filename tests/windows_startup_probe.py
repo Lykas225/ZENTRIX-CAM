@@ -33,9 +33,13 @@ def run_qt_interactor_probe():
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QMainWindow
     from pyvistaqt import QtInteractor
+    from zentrix_cam.viewport import has_usable_opengl
 
     print("PROBE: creating QApplication", flush=True)
     app = QApplication([])
+    if not has_usable_opengl():
+        print("PROBE: OpenGL 3.2 is unavailable; VTK interactor is safely skipped", flush=True)
+        return
     print("PROBE: creating QMainWindow", flush=True)
     window = QMainWindow()
     window.resize(900, 600)
