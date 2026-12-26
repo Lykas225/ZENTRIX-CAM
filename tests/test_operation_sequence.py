@@ -97,6 +97,21 @@ def test_rejects_mixed_tools_and_spindle_speeds():
         )
 
 
+def test_rejects_fractional_or_non_finite_spindle_rpm():
+    stock = make_stock()
+    path = make_facing(stock)
+    for rpm in (1500.5, float("nan"), float("inf"), 0):
+        operation = make_operation_record(
+            "facing", {"spindle_rpm": rpm, "safe_clearance_mm": 5.0},
+            "em10", f"Некорректные обороты {rpm}",
+        )
+        with pytest.raises(ValueError, match="оборот.*целым числом"):
+            combine_operation_toolpaths(
+                [operation], {operation["id"]: path},
+                TOOL_LIBRARY, stock, MACHINE_LIBRARY["mill"],
+            )
+
+
 def test_rejects_different_safe_clearances():
     stock = make_stock()
     first = make_operation_record(
