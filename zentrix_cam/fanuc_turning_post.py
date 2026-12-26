@@ -51,8 +51,19 @@ def generate_fanuc_turning_program(
         raise ValueError("Траектория точения пуста.")
     if config.operation_mode not in {"turning_od", "turning_facing", "turning_id"}:
         raise ValueError("Токарный пост поддерживает OD, торцевание и ограниченное ID-растачивание.")
-    if config.operation_mode == "turning_id" and config.initial_bore_diameter_mm is None:
-        raise ValueError("Для ID-поста необходимо указать исходный диаметр отверстия.")
+    initial_bore_radius = None
+    if config.operation_mode == "turning_id":
+        bore_diameter = config.initial_bore_diameter_mm
+        if (
+            isinstance(bore_diameter, bool)
+            or not isinstance(bore_diameter, (int, float))
+            or not math.isfinite(float(bore_diameter))
+            or float(bore_diameter) <= 0
+        ):
+            raise ValueError(
+                "Исходный диаметр отверстия должен быть положительным конечным числом."
+            )
+        initial_bore_radius = float(bore_diameter) / 2.0
     if config.work_offset != "G54":
         raise ValueError("В первой версии токарного поста разрешена только G54.")
 
@@ -114,7 +125,7 @@ def generate_fanuc_turning_program(
                 if dz > 1e-6 and min(start_radius, end_radius) < stock_radius - 1e-6:
                     raise ValueError("Быстрый осевой ход торцевания должен проходить снаружи заготовки.")
             else:
-                initial_radius = float(config.initial_bore_diameter_mm)/2.0
+                initial_radius = initial_bore_radius
                 if dz > 1e-6 and max(start_radius, end_radius) > initial_radius + 1e-6:
                     raise ValueError("ID-быстрый осевой ход разрешён только внутри исходного отверстия.")
                 if dx > 1e-6:
@@ -145,9 +156,7 @@ def generate_fanuc_turning_program(
                     raise ValueError("Торцевание должно начинаться снаружи радиального габарита заготовки.")
             else:
                 model_zmin, model_zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
-                initial_radius = float(config.initial_bore_diameter_mm)/2.0
-                if not math.isfinite(initial_radius) or initial_radius <= 0:
-                    raise ValueError("Исходный диаметр отверстия должен быть положительным и конечным.")
+                initial_radius = initial_bore_radius
                 if dx > 1e-6:
                     if dz > 1e-6 or abs(start[2]-model_zmin) > 1e-6:
                         raise ValueError("ID-радиальный врез должен выполняться подачей на открытом переднем торце.")
@@ -188,7 +197,7 @@ def generate_fanuc_turning_program(
         )
     else:
         model_zmin = float(stock.model_bounds[4])
-        initial_radius = float(config.initial_bore_diameter_mm)/2.0
+        initial_radius = initial_bore_radius
         outside_stock = (
             first[0]-center_x < initial_radius and last[0]-center_x < initial_radius
             and first[2] < model_zmin-1e-6 and last[2] < model_zmin-1e-6
