@@ -324,6 +324,8 @@ def test_turning_sequence_combines_same_tool_operations_with_safe_retracts():
     assert tool_change > transition_m05 + 2
     assert "(ORDERED TURNING PREVIEWS - ONE SHARED TOOL AND OFFSET)" in program
     assert "(STOCK-ENVELOPE RETRACTS ONLY; VERIFY CHUCK, JAWS AND MACHINE TRAVEL)" in program
+    assert "(FULL SEQUENCE COLLISION CHECK NOT PERFORMED)" in program
+    assert "(VERIFY COMPLETE PROGRAM IN MACHINE-SPECIFIC SIMULATOR BEFORE USE)" in program
 
 
 def test_turning_sequence_rejects_mixed_tool_offsets_and_empty_input():
