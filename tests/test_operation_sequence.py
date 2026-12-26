@@ -100,7 +100,7 @@ def test_rejects_mixed_tools_and_spindle_speeds():
 def test_rejects_fractional_or_non_finite_spindle_rpm():
     stock = make_stock()
     path = make_facing(stock)
-    for rpm in (1500.5, float("nan"), float("inf"), 0):
+    for rpm in (1500.5, float("nan"), float("inf"), 0, True, False):
         operation = make_operation_record(
             "facing", {"spindle_rpm": rpm, "safe_clearance_mm": 5.0},
             "em10", f"Некорректные обороты {rpm}",
