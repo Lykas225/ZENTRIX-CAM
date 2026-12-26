@@ -969,6 +969,11 @@ class MainWindow(QMainWindow):
             self.toolpath_result = None
             self.stock_simulation_result = None
             self.turning_simulation_result = None
+            self.collision_report = None
+            self.collision_summary.setText(
+                "Параметры операции изменены. Проверку столкновений выполните повторно."
+            )
+            self.collision_summary.setStyleSheet("")
             self.refresh_scene(reset_camera=False)
             self.refresh_operation_list(selected_id=updated["id"])
             self.refresh_project_tree()
