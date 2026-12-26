@@ -171,3 +171,95 @@ def test_step_cad_import_converts_ocp_solid_to_mesh(tmp_path):
     assert mesh.n_points > 0
     assert mesh.n_cells > 0
     assert mesh.bounds == pytest.approx((0.0, 10.0, 0.0, 20.0, 0.0, 5.0), abs=0.25)
+
+def test_internal_boring_ui_nc_and_project_roundtrip(qapp, tmp_path, monkeypatch):
+    part_path = tmp_path / "internal_boring_part.stl"
+    pv.Cylinder(
+        center=(0, 0, 20),
+        direction=(0, 0, 1),
+        radius=10,
+        height=40,
+        resolution=64,
+    ).save(part_path)
+
+    def unexpected_dialog(*args, **kwargs):
+        raise AssertionError(f"Unexpected modal dialog: {args[1:3]!r}")
+
+    monkeypatch.setattr(QMessageBox, "critical", unexpected_dialog)
+    monkeypatch.setattr(QMessageBox, "warning", unexpected_dialog)
+    monkeypatch.setattr(QMessageBox, "information", unexpected_dialog)
+
+    window = MainWindow()
+    reopened = None
+    try:
+        lathe_index = window.machine_type.findData("lathe")
+        assert lathe_index >= 0
+        window.machine_type.setCurrentIndex(lathe_index)
+        window.import_model_path(str(part_path))
+        window.calculate_stock()
+
+        id_index = window.turning_strategy_combo.findData("turning_id")
+        assert id_index >= 0
+        window.turning_strategy_combo.setCurrentIndex(id_index)
+        window.turning_bore_depth.setValue(20.0)
+
+        assert window.turning_form_tool_combo.currentData() == "turn_ccmt_boring_right"
+        initial_bore = window.turning_initial_bore.value()
+        target_bore = window.turning_target_diameter.value()
+        assert initial_bore > 12.0
+        assert target_bore > initial_bore
+
+        window.calculate_toolpath()
+        assert len(window.operation_records) == 1
+        operation = window.operation_records[0]
+        assert operation["operation_type"] == "turning_id"
+        assert operation["strategy"] == "id_boring"
+        assert operation["tool_id"] == "turn_ccmt_boring_right"
+        assert operation["id"] in window.operation_toolpaths
+
+        path = window.operation_toolpaths[operation["id"]]
+        cuts = [move for move in path.moves if move.motion == "cut"]
+        assert cuts
+        assert any(abs(move.end[0] - move.start[0]) > 1e-8 for move in cuts)
+        assert any(abs(move.end[2] - move.start[2]) > 1e-8 for move in cuts)
+
+        program = generate_fanuc_turning_program(
+            path,
+            window.current_machine(),
+            window.stock_result,
+            window.wcs_origin,
+            FanucTurningPostConfig(
+                operation_mode="turning_id",
+                program_number=1400,
+                spindle_rpm=int(window.turning_rpm.value()),
+                initial_bore_diameter_mm=initial_bore,
+            ),
+        )
+        assert "G01 X" in program
+        assert "G01 Z" in program
+        assert program.rstrip().endswith("%")
+
+        project_path = save_cam_project(
+            tmp_path / "internal_boring.zcam",
+            window.create_project_snapshot(),
+        )
+        reopened = MainWindow()
+        monkeypatch.setattr(
+            QFileDialog,
+            "getOpenFileName",
+            lambda *_args, **_kwargs: (str(project_path), "ZENTRIX CAM Project (*.zcam)"),
+        )
+        reopened.open_project()
+
+        restored = reopened.operation_records[0]
+        assert restored["operation_type"] == "turning_id"
+        assert restored["strategy"] == "id_boring"
+        assert restored["tool_id"] == "turn_ccmt_boring_right"
+        assert restored["id"] in reopened.operation_toolpaths
+        assert reopened.turning_strategy_combo.currentData() == "turning_id"
+        assert reopened.turning_form_tool_combo.currentData() == "turn_ccmt_boring_right"
+    finally:
+        if reopened is not None:
+            reopened.close()
+        window.close()
+        qapp.processEvents()
