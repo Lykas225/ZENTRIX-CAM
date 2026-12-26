@@ -338,3 +338,73 @@ def test_turning_same_tool_operations_export_as_one_sequence(qapp, tmp_path, mon
     finally:
         window.close()
         qapp.processEvents()
+
+
+def test_turning_nc_with_different_tools_exports_only_selected_operation(qapp, tmp_path, monkeypatch):
+    part_path = tmp_path / "turning_mixed_tools_part.stl"
+    pv.Cylinder(
+        center=(0, 0, 20),
+        direction=(0, 0, 1),
+        radius=10,
+        height=40,
+        resolution=64,
+    ).save(part_path)
+
+    warnings = []
+
+    def unexpected_dialog(*args, **kwargs):
+        raise AssertionError(f"Unexpected modal dialog: {args[1:3]!r}")
+
+    monkeypatch.setattr(QMessageBox, "critical", unexpected_dialog)
+    monkeypatch.setattr(QMessageBox, "information", unexpected_dialog)
+    monkeypatch.setattr(
+        QMessageBox, "warning",
+        lambda *_args, **kwargs: warnings.append(_args[2] if len(_args) > 2 else ""),
+    )
+
+    output_path = tmp_path / "selected_id_only.nc"
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda *_args, **_kwargs: (str(output_path), "FANUC NC (*.nc)"),
+    )
+
+    window = MainWindow()
+    try:
+        lathe_index = window.machine_type.findData("lathe")
+        assert lathe_index >= 0
+        window.machine_type.setCurrentIndex(lathe_index)
+        window.import_model_path(str(part_path))
+        window.calculate_stock()
+
+        window.calculate_toolpath()
+        assert window.operation_records[0]["tool_id"] == "turn_cnmg_right"
+
+        id_index = window.turning_strategy_combo.findData("turning_id")
+        assert id_index >= 0
+        window.turning_strategy_combo.setCurrentIndex(id_index)
+        window.turning_target_diameter.setValue(16.0)
+        window.turning_initial_bore.setValue(14.0)
+        window.turning_bore_depth.setValue(20.0)
+        window.calculate_toolpath()
+
+        assert len(window.operation_records) == 2
+        assert window.operation_records[1]["tool_id"] == "turn_ccmt_boring_right"
+        assert window.selected_operation_id == window.operation_records[1]["id"]
+        profile_index = window.post_profile_combo.findData("fanuc_turning")
+        assert profile_index >= 0
+        window.post_profile_combo.setCurrentIndex(profile_index)
+
+        window.export_fanuc_turning_nc()
+
+        assert output_path.is_file()
+        program = output_path.read_text(encoding="utf-8")
+        assert program.count("T0101") == 1
+        assert program.count("M00") == 1
+        assert program.count("M30") == 1
+        assert len(warnings) == 1
+        assert "только выбранная операция" in warnings[0]
+        assert "остальные операции проекта не включены" in warnings[0]
+    finally:
+        window.close()
+        qapp.processEvents()
