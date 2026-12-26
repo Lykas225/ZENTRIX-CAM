@@ -255,6 +255,8 @@ def test_multi_tool_sequence_emits_explicit_tool_changes_and_per_operation_rpm()
     )
 
     assert program.startswith("%\nO2345\n")
+    assert "(FULL SEQUENCE COLLISION CHECK NOT PERFORMED)" in program
+    assert "(VERIFY COMPLETE PROGRAM IN MACHINE-SPECIFIC SIMULATOR BEFORE USE)" in program
     assert program.count("T1 M6") == 2  # tool 1 is selected again after tool 2
     assert program.count("T2 M6") == 1
     assert "G43 H1 Z" in program
