@@ -53,8 +53,12 @@ def combine_operation_toolpaths(
     for item in operations:
         parameters = item.get("parameters", {})
         try:
-            rpm = float(parameters["spindle_rpm"])
-            clearance = float(parameters["safe_clearance_mm"])
+            rpm_value = parameters["spindle_rpm"]
+            clearance_value = parameters["safe_clearance_mm"]
+            if isinstance(rpm_value, bool) or isinstance(clearance_value, bool):
+                raise ValueError
+            rpm = float(rpm_value)
+            clearance = float(clearance_value)
         except (KeyError, TypeError, ValueError):
             raise ValueError(
                 f"Операция «{item.get('name', item.get('id'))}» не содержит "
