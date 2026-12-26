@@ -311,6 +311,8 @@ def generate_fanuc_turning_sequence_program(
     output = first_lines[:tool_line_index]
     output.append("(ORDERED TURNING PREVIEWS - ONE SHARED TOOL AND OFFSET)")
     output.append("(STOCK-ENVELOPE RETRACTS ONLY; VERIFY CHUCK, JAWS AND MACHINE TRAVEL)")
+    output.append("(FULL SEQUENCE COLLISION CHECK NOT PERFORMED)")
+    output.append("(VERIFY COMPLETE PROGRAM IN MACHINE-SPECIFIC SIMULATOR BEFORE USE)")
 
     for index, ((toolpath, _config), program) in enumerate(zip(sequence, validated_programs)):
         lines = program.splitlines()
