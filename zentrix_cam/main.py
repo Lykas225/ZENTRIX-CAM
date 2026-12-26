@@ -843,12 +843,24 @@ class MainWindow(QMainWindow):
 
     def on_operation_selection_changed(self, row):
         selected = row >= 2 and row - 2 < len(self.operation_records)
+        previous_operation_id = self.selected_operation_id
+        next_operation_id = (
+            self.operation_records[row - 2]["id"] if selected else None
+        )
+        if (
+            previous_operation_id != next_operation_id
+            and self.collision_report is not None
+        ):
+            self.collision_report = None
+            self.collision_summary.setText(
+                "Выбрана другая операция. Проверку столкновений выполните повторно."
+            )
+            self.collision_summary.setStyleSheet("")
+            self.collision_summary.setToolTip("")
         self.load_operation_button.setEnabled(selected)
         self.update_operation_button.setEnabled(selected)
         self.delete_operation_button.setEnabled(selected)
-        self.selected_operation_id = (
-            self.operation_records[row - 2]["id"] if selected else None
-        )
+        self.selected_operation_id = next_operation_id
         index = row - 2 if selected else None
         self.move_operation_up_button.setEnabled(selected and index > 0)
         self.move_operation_down_button.setEnabled(
