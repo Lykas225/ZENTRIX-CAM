@@ -102,9 +102,11 @@ def test_rejects_fractional_or_non_finite_spindle_rpm():
     path = make_facing(stock)
     for rpm in (1500.5, float("nan"), float("inf"), 0, True, False):
         operation = make_operation_record(
-            "facing", {"spindle_rpm": rpm, "safe_clearance_mm": 5.0},
+            "facing", {"spindle_rpm": 1500, "safe_clearance_mm": 5.0},
             "em10", f"Некорректные обороты {rpm}",
         )
+        # Simulate corrupted/legacy project data after JSON-safe record creation.
+        operation["parameters"]["spindle_rpm"] = rpm
         with pytest.raises(ValueError, match="оборот.*целым числом"):
             combine_operation_toolpaths(
                 [operation], {operation["id"]: path},
