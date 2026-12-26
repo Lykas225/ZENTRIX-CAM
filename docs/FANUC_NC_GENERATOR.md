@@ -23,7 +23,7 @@ Autodesk CPS files and is not a port of an Autodesk post.
 
 - Only the fanuc_milling profile is accepted for NC export.
 - The milling writer accepts only milling mode and supported 2.5D milling paths.
-- A separate restricted turning writer accepts one OD longitudinal turning, one end-facing or one ID boring operation. ID boring requires a manually specified existing bore diameter; grooving, parting and threading remain unsupported.
+- A separate restricted turning writer accepts one OD longitudinal turning, one end-facing or one ID boring operation. It can also combine an ordered set of these operations when all use the same physical turning tool and shared T/geometry offset. The sequence inserts an M05 stop, retracts axially beyond the front CAD face, moves radially outside the stock envelope, then approaches the next operation. ID boring requires a manually specified existing bore diameter; grooving, parting and threading remain unsupported.
 - Mill-turn remains blocked.
 - G54 is the only supported work offset.
 - Rapid moves that combine Z with X/Y are rejected.
@@ -51,11 +51,14 @@ machine-specific backplot/simulator and proven out using the machine builder's
 procedures before any physical run. A successful software build does not
 validate machine compatibility.
 
-A separate generic two-axis FANUC turning preview writer is available for one
-OD roughing or end-facing operation. It emits diameter X and G54-relative Z, configurable
-tool/geometry offset numbers and a mandatory operator stop. It does not apply
-insert nose-radius compensation or machine-specific turret orientation and
-must not be treated as production code.
+A separate generic two-axis FANUC turning preview writer is available for OD
+roughing, end-facing and limited ID boring. It can combine multiple ordered
+operations only when they share one physical tool and one T/geometry offset.
+Inter-operation transitions retract beyond the stock envelope, but do not
+model the chuck, jaws, turret or machine travel. It emits diameter X and
+G54-relative Z, configurable tool/geometry offset numbers and mandatory
+operator stops. It does not apply insert nose-radius compensation or
+machine-specific turret orientation and must not be treated as production code.
 
 Autodesk CPS execution remains a separate future integration. The local CPS
 reader continues to inspect metadata only.
