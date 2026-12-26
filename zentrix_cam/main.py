@@ -1640,7 +1640,7 @@ class MainWindow(QMainWindow):
         self.stock_type.setEnabled(not turning_enabled)
         self.path_button.setEnabled(milling_enabled or turning_enabled)
         self.path_button.setText(
-            "РАССЧИТАТЬ OD-ПРОХОД" if turning_enabled
+            "РАССЧИТАТЬ ТОКАРНУЮ ОПЕРАЦИЮ" if turning_enabled
             else "РАССЧИТАТЬ ТРАЕКТОРИЮ"
         )
         self.export_nc_button.setEnabled(milling_enabled or turning_enabled)
@@ -1651,8 +1651,10 @@ class MainWindow(QMainWindow):
 
         if machine_type == "lathe":
             message = (
-                "Доступен только предварительный продольный OD-проход. "
-                "Торцевание, канавки, резьба и расточка ещё не реализованы."
+                "Доступны предварительные OD-продольное точение, торцевание и "
+                "ID-расточка при заданном предварительном отверстии. Канавки, "
+                "отрезка, резьба и профилирование не реализованы. FANUC NC "
+                "формируется для одной выбранной операции и остаётся preview."
             )
         elif machine_type == "mill_turn":
             message = (

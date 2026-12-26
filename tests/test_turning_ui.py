@@ -237,3 +237,65 @@ def test_apply_turning_facing_operation_restores_face_selection(qapp):
     MainWindow.apply_operation_parameters(instance, operation)
     assert instance.turning_strategy_combo.currentData() == "turning_facing"
     assert instance.turning_face_combo.currentData() == "back"
+
+
+class _FakeControl:
+    def __init__(self):
+        self.enabled = None
+        self.visible = None
+        self.text_value = None
+        self.index = None
+
+    def setEnabled(self, value):
+        self.enabled = value
+
+    def setVisible(self, value):
+        self.visible = value
+
+    def setCurrentIndex(self, value):
+        self.index = value
+
+    def setText(self, value):
+        self.text_value = value
+
+    def findData(self, value):
+        return 0 if value == "cylinder" else -1
+
+
+def _capability_ui_instance(machine_type):
+    return SimpleNamespace(
+        machine_type=SimpleNamespace(currentData=lambda: machine_type),
+        milling_operation_controls=[_FakeControl(), _FakeControl()],
+        turning_operation_group=_FakeControl(),
+        check_collisions_button=_FakeControl(),
+        check_mesh_collisions_button=_FakeControl(),
+        stock_type=_FakeControl(),
+        path_button=_FakeControl(),
+        export_nc_button=_FakeControl(),
+        operation_capability_note=_FakeControl(),
+    )
+
+
+def test_lathe_capability_note_matches_available_turning_strategies(qapp):
+    instance = _capability_ui_instance("lathe")
+
+    MainWindow.update_machine_capability_ui(instance)
+
+    assert instance.path_button.text_value == "РАССЧИТАТЬ ТОКАРНУЮ ОПЕРАЦИЮ"
+    assert "OD-продольное точение" in instance.operation_capability_note.text_value
+    assert "торцевание" in instance.operation_capability_note.text_value
+    assert "ID-расточка" in instance.operation_capability_note.text_value
+    assert "одной выбранной операции" in instance.operation_capability_note.text_value
+    assert instance.turning_operation_group.enabled is True
+    assert instance.check_collisions_button.enabled is False
+
+
+def test_mill_turn_remains_explicitly_locked_until_kinematics_exist(qapp):
+    instance = _capability_ui_instance("mill_turn")
+
+    MainWindow.update_machine_capability_ui(instance)
+
+    assert instance.turning_operation_group.enabled is False
+    assert all(not control.enabled for control in instance.milling_operation_controls)
+    assert "Mill/Turn пока не поддерживается" in instance.operation_capability_note.text_value
+    assert "оси C" in instance.operation_capability_note.text_value
