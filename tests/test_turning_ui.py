@@ -338,9 +338,12 @@ def test_calculate_turning_preview_routes_internal_boring_through_ui(qapp):
     controls["turning_strategy_combo"].setCurrentIndex(
         controls["turning_strategy_combo"].findData("turning_id")
     )
-    controls["turning_target_diameter"].setValue(12.0)
-    controls["turning_initial_bore"].setValue(8.0)
+    controls["turning_target_diameter"].setValue(16.0)
+    controls["turning_initial_bore"].setValue(14.0)
     controls["turning_bore_depth"].setValue(20.0)
+    boring_tool = QComboBox()
+    boring_tool.addItem("Расточная оправка CCMT", "turn_ccmt_boring_right")
+    controls["turning_form_tool_combo"] = boring_tool
     instance = _turning_preview_instance(machine, controls)
 
     MainWindow.calculate_turning_preview(instance)
