@@ -287,3 +287,54 @@ def test_turning_post_rejects_id_cut_inside_initial_bore():
                 initial_bore_diameter_mm=14.0,
             ),
         )
+
+
+def test_turning_sequence_combines_same_tool_operations_with_safe_retracts():
+    from zentrix_cam.fanuc_turning_post import generate_fanuc_turning_sequence_program
+
+    front, stock, origin = sample_facing("front")
+    back, _stock, _origin = sample_facing("back")
+    config = FanucTurningPostConfig(
+        operation_mode="turning_facing",
+        program_number=2468,
+        tool_number=3,
+        geometry_offset_number=4,
+        spindle_rpm=900,
+    )
+
+    program = generate_fanuc_turning_sequence_program(
+        [(front, config), (back, config)],
+        MACHINE_LIBRARY["lathe"],
+        stock,
+        origin,
+    )
+
+    assert program.startswith("%\nO2468\n")
+    assert program.count("T0304") == 2
+    assert program.count("G97 S900 M03") == 2
+    assert program.count("M30") == 1
+    assert program.rstrip().endswith("%")
+    assert "G00 X34" in program
+    assert "(ORDERED TURNING PREVIEWS - ONE SHARED TOOL AND OFFSET)" in program
+
+
+def test_turning_sequence_rejects_mixed_tool_offsets_and_empty_input():
+    from zentrix_cam.fanuc_turning_post import generate_fanuc_turning_sequence_program
+
+    front, stock, origin = sample_facing("front")
+    back, _stock, _origin = sample_facing("back")
+    first = FanucTurningPostConfig(
+        operation_mode="turning_facing", tool_number=1,
+        geometry_offset_number=1, spindle_rpm=900,
+    )
+    second = replace(first, tool_number=2)
+
+    with pytest.raises(ValueError, match="один общий tool_number"):
+        generate_fanuc_turning_sequence_program(
+            [(front, first), (back, second)],
+            MACHINE_LIBRARY["lathe"], stock, origin,
+        )
+    with pytest.raises(ValueError, match="хотя бы одну операцию"):
+        generate_fanuc_turning_sequence_program(
+            [], MACHINE_LIBRARY["lathe"], stock, origin,
+        )

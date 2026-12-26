@@ -1,4 +1,4 @@
-"""Restricted FANUC 2-axis turning NC preview for OD roughing and facing."""
+"""Restricted FANUC 2-axis turning NC preview for OD, facing and ID boring."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -241,3 +241,98 @@ def generate_fanuc_turning_program(
 
     lines.extend(["M05", "M30", "%"])
     return "\n".join(lines) + "\n"
+
+
+def generate_fanuc_turning_sequence_program(
+    steps,
+    machine,
+    stock,
+    wcs_origin,
+) -> str:
+    """Combine ordered turning previews using one shared physical tool/offset.
+
+    Each item is (toolpath, FanucTurningPostConfig). Individual paths are fully
+    validated by the single-operation post before the sequence is assembled.
+    Between operations the tool retracts axially beyond the front CAD face,
+    moves radially outside the stock envelope, and only then travels to the
+    next operation's approach point. Chuck, jaws, turret and machine travel
+    are not modelled; this remains a generic preview, not machine-ready NC.
+    """
+    sequence = list(steps)
+    if not sequence:
+        raise ValueError("Для токарной последовательности нужна хотя бы одна операция.")
+
+    configs = []
+    validated_programs = []
+    for index, step in enumerate(sequence, start=1):
+        if not isinstance(step, (tuple, list)) or len(step) != 2:
+            raise ValueError(f"Операция {index}: ожидалась пара (траектория, конфигурация).")
+        toolpath, config = step
+        if not isinstance(config, FanucTurningPostConfig):
+            raise ValueError(f"Операция {index}: некорректная конфигурация токарного поста.")
+        configs.append(config)
+        validated_programs.append(
+            generate_fanuc_turning_program(
+                toolpath, machine, stock, wcs_origin, config,
+            )
+        )
+
+    reference = configs[0]
+    shared_fields = (
+        "program_number", "tool_number", "geometry_offset_number", "work_offset",
+    )
+    for index, config in enumerate(configs[1:], start=2):
+        for field in shared_fields:
+            if getattr(config, field) != getattr(reference, field):
+                raise ValueError(
+                    f"Операция {index}: последовательность поддерживает один "
+                    f"общий {field} для всех операций."
+                )
+
+    try:
+        center_x = float(stock.center[0])
+        stock_radius = float(stock.dimensions[0]) / 2.0
+        model_zmin = float(stock.model_bounds[4])
+        origin_z = float(_finite_point(wcs_origin, "WCS")[2])
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("Не удалось прочитать геометрию заготовки для переходов последовательности.") from None
+    if not all(math.isfinite(value) for value in (center_x, stock_radius, model_zmin, origin_z)):
+        raise ValueError("Геометрия заготовки для переходов содержит некорректные значения.")
+    if stock_radius <= 0:
+        raise ValueError("Радиус заготовки для переходов должен быть положительным.")
+
+    first_lines = validated_programs[0].splitlines()
+    tool_line_index = next(
+        (index for index, line in enumerate(first_lines) if line.startswith("T") and len(line) == 5 and line[1:].isdigit()),
+        None,
+    )
+    if tool_line_index is None:
+        raise ValueError("Не удалось выделить заголовок токарной NC-программы.")
+    output = first_lines[:tool_line_index]
+    output.append("(ORDERED TURNING PREVIEWS - ONE SHARED TOOL AND OFFSET)")
+
+    for index, ((toolpath, _config), program) in enumerate(zip(sequence, validated_programs)):
+        lines = program.splitlines()
+        block_start = next(
+            (line_index for line_index, line in enumerate(lines) if line.startswith("T") and len(line) == 5 and line[1:].isdigit()),
+            None,
+        )
+        if block_start is None or lines[-3:] != ["M05", "M30", "%"]:
+            raise ValueError(f"Операция {index + 1}: повреждена структура проверенной NC-программы.")
+        if index:
+            previous_path = sequence[index - 1][0]
+            previous_end = _finite_point(previous_path.moves[-1].end, "Конец предыдущей операции")
+            next_start = _finite_point(toolpath.moves[0].start, "Начало следующей операции")
+            safe_z = min(model_zmin, previous_end[2], next_start[2]) - 5.0
+            safe_radius = stock_radius + 5.0
+            output.extend([
+                "M05",
+                f"G00 Z{_fmt(safe_z - origin_z)}",
+                f"G00 X{_fmt(2.0 * safe_radius)}",
+                f"G00 Z{_fmt(next_start[2] - origin_z)}",
+                f"G00 X{_fmt(2.0 * (next_start[0] - center_x))}",
+            ])
+        output.extend(lines[block_start:-3])
+
+    output.extend(["M05", "M30", "%"])
+    return "\n".join(output) + "\n"
