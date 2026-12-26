@@ -218,7 +218,11 @@ def generate_id_boring_preview(
               rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min, minimum_wall_mm)
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
         raise ValueError("Параметры растачивания должны быть числовыми значениями.")
-    if not all(math.isfinite(float(v)) for v in values):
+    try:
+        finite_values = tuple(float(value) for value in values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Параметры растачивания должны быть конечными числами.") from None
+    if not all(math.isfinite(value) for value in finite_values):
         raise ValueError("Параметры растачивания должны быть конечными числами.")
     if min(values) <= 0:
         raise ValueError("Диаметры, глубина, габарит державки, подачи и зазоры должны быть больше нуля.")

@@ -245,7 +245,7 @@ def sample_id_boring():
 
 def test_turning_post_outputs_id_boring_and_requires_initial_bore():
     path, stock, origin = sample_id_boring()
-    with pytest.raises(ValueError, match="исходный диаметр"):
+    with pytest.raises(ValueError, match="(?i)исходный диаметр"):
         generate_fanuc_turning_program(path, MACHINE_LIBRARY["lathe"], stock, origin,
             FanucTurningPostConfig(operation_mode="turning_id", spindle_rpm=900))
     program = generate_fanuc_turning_program(path, MACHINE_LIBRARY["lathe"], stock, origin,

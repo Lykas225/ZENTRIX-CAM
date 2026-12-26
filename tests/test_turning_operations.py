@@ -178,6 +178,7 @@ def test_id_boring_preview_respects_radial_step_and_caps_pass_count():
     ("bore_depth_mm", 50.0, "превышает длину"),
     ("feed_rate_mm_min", 3001.0, "превышает ограничение"),
     ("initial_bore_diameter_mm", math.nan, "конечными числами"),
+    ("initial_bore_diameter_mm", 10**400, "конечными числами"),
     ("radial_depth_per_pass_mm", 0.0, "больше нуля"),
     ("radial_depth_per_pass_mm", math.nan, "конечными числами"),
 ])
