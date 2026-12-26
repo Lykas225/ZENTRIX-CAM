@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLabel, Q
 from zentrix_cam.cam_library import MACHINE_LIBRARY
 from zentrix_cam.cam_operations import make_operation_record, TURNING_PREVIEW_TOOL_ID
 from zentrix_cam.cam_setup import create_stock
+from zentrix_cam.turning_tools import TURNING_TOOL_LIBRARY
 from zentrix_cam.main import MainWindow
 
 
@@ -393,6 +394,7 @@ def test_switching_to_id_selects_boring_tool_and_safe_bore_dimensions(qapp):
     layout.addRow("Шаг", controls["turning_radial_step"])
     layout.addRow("Исходное отверстие", controls["turning_initial_bore"])
     layout.addRow("Глубина", controls["turning_bore_depth"])
+    layout.addRow("Сторона", controls["turning_face_combo"])
 
     instance = SimpleNamespace(
         turning_strategy_combo=strategy,
@@ -401,10 +403,9 @@ def test_switching_to_id_selects_boring_tool_and_safe_bore_dimensions(qapp):
         turning_target_diameter=controls["turning_target_diameter"],
         turning_radial_step=controls["turning_radial_step"],
         turning_bore_depth=controls["turning_bore_depth"],
+        turning_face_combo=controls["turning_face_combo"],
         turning_operation_group=group,
-        available_turning_tools=lambda: __import__(
-            "zentrix_cam.turning_tools", fromlist=["TURNING_TOOL_LIBRARY"]
-        ).TURNING_TOOL_LIBRARY,
+        available_turning_tools=lambda: TURNING_TOOL_LIBRARY,
         update_turning_tool_details=lambda: None,
     )
 
@@ -414,8 +415,9 @@ def test_switching_to_id_selects_boring_tool_and_safe_bore_dimensions(qapp):
     assert tool_combo.currentData() == "turn_ccmt_boring_right"
     assert controls["turning_initial_bore"].value() == pytest.approx(14.0)
     assert controls["turning_target_diameter"].value() == pytest.approx(16.0)
-    assert controls["turning_initial_bore"].isVisible()
-    assert controls["turning_bore_depth"].isVisible()
+    assert not controls["turning_initial_bore"].isHidden()
+    assert not controls["turning_bore_depth"].isHidden()
+    assert controls["turning_face_combo"].isHidden()
 
 
 def test_apply_turning_id_operation_restores_boring_tool_and_dimensions(qapp):
