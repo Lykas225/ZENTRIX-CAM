@@ -13,7 +13,7 @@ DEFAULT_TURNING_TOOL_ID = "turn_cnmg_right"
 STRATEGY_IDS = {
     "turning_od": "od_roughing",
     "turning_facing": "turning_facing",
-    "turning_facing": "turning_facing",
+    "turning_id": "id_boring",
     "facing": "face_raster",
     "pocket": "rectangular_pocket",
     "circular_pocket": "circular_pocket",
@@ -114,13 +114,17 @@ def normalize_operation_records(operations: Any) -> list[dict[str, Any]]:
             raise ValueError(f"Повторяется ID операции: {operation_id}.")
         seen_ids.add(operation_id)
         tool_id = item.get("tool_id", "em10")
-        if operation_type in {"turning_od", "turning_facing"} and (
+        if operation_type in {"turning_od", "turning_facing", "turning_id"} and (
             tool_id == TURNING_PREVIEW_TOOL_ID
             or parameters.get("turning_tool_id") == TURNING_PREVIEW_TOOL_ID
         ):
-            tool_id = DEFAULT_TURNING_TOOL_ID
+            tool_id = (
+                "turn_ccmt_boring_right"
+                if operation_type == "turning_id"
+                else DEFAULT_TURNING_TOOL_ID
+            )
             parameters = dict(parameters)
-            parameters["turning_tool_id"] = DEFAULT_TURNING_TOOL_ID
+            parameters["turning_tool_id"] = tool_id
         normalized.append(
             make_operation_record(
                 operation_type=operation_type,

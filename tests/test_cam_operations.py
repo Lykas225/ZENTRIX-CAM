@@ -69,3 +69,46 @@ def test_turning_od_operation_record_is_serializable_and_duplicateable():
     assert duplicate["operation_type"] == "turning_od"
     assert duplicate["tool_id"] == "turn_cnmg_right"
     assert duplicate["parameters"] == restored[0]["parameters"]
+
+
+def test_turning_id_operation_record_is_serializable_and_duplicateable():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    original = make_operation_record(
+        "turning_id",
+        {
+            "initial_bore_diameter_mm": 14.0,
+            "target_diameter_mm": 16.0,
+            "bore_depth_mm": 20.0,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+            "turning_tool_id": "turn_ccmt_boring_right",
+        },
+        "turn_ccmt_boring_right",
+        "ID расточка",
+        "turn-id-1",
+    )
+    assert original["strategy"] == "id_boring"
+    restored = normalize_operation_records([original])
+    assert restored[0]["operation_type"] == "turning_id"
+    assert restored[0]["tool_id"] == "turn_ccmt_boring_right"
+    duplicate = duplicate_operation_record(restored[0])
+    assert duplicate["operation_type"] == "turning_id"
+    assert duplicate["tool_id"] == "turn_ccmt_boring_right"
+    assert duplicate["parameters"] == restored[0]["parameters"]
+
+
+def test_legacy_turning_id_placeholder_migrates_to_boring_bar():
+    from zentrix_cam.cam_operations import normalize_operation_records, TURNING_PREVIEW_TOOL_ID
+
+    record = {
+        "id": "legacy-turn-id",
+        "name": "Legacy ID",
+        "operation_type": "turning_id",
+        "tool_id": TURNING_PREVIEW_TOOL_ID,
+        "parameters": {"turning_tool_id": TURNING_PREVIEW_TOOL_ID},
+    }
+    restored = normalize_operation_records([record])[0]
+    assert restored["tool_id"] == "turn_ccmt_boring_right"
+    assert restored["parameters"]["turning_tool_id"] == "turn_ccmt_boring_right"
