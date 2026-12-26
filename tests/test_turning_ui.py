@@ -136,6 +136,7 @@ def test_calculate_turning_preview_saves_operation_and_toolpath(qapp):
     assert instance.toolpath_result is instance.operation_toolpaths[record["id"]]
     assert instance.turning_simulation_result is not None
     assert instance.turning_simulation_result.mesh.n_cells > 0
+    assert "не проверяются столкновения" in summary.text().lower()
     assert "NC-код не сформирован" in status.text()
 
 

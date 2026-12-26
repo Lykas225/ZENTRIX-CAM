@@ -260,6 +260,8 @@ def test_internal_boring_ui_nc_and_project_roundtrip(qapp, tmp_path, monkeypatch
         assert restored["id"] in reopened.operation_toolpaths
         assert reopened.turning_strategy_combo.currentData() == "turning_id"
         assert reopened.turning_form_tool_combo.currentData() == "turn_ccmt_boring_right"
+        assert reopened.turning_simulation_result is not None
+        assert reopened.turning_simulation_result.removed_volume_mm3 > 0
     finally:
         if reopened is not None:
             reopened.close()
