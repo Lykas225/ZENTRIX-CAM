@@ -1,0 +1,105 @@
+"""Tests for the axisymmetric lathe remaining-stock preview."""
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from zentrix_cam.cam_setup import create_stock
+from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
+from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
+
+
+def cylindrical_stock():
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 20.0),
+    )
+    return create_stock(model, kind="cylinder", allowance=2.0)
+
+
+def toolpath(*moves):
+    return ToolpathResult(
+        name="test turning path",
+        moves=tuple(moves),
+        pass_levels_mm=(),
+        lane_count=1,
+        stepover_mm=0.0,
+        estimated_time_seconds=1.0,
+        warnings=(),
+    )
+
+
+def test_od_simulation_reduces_outer_radius_and_builds_mesh():
+    stock = cylindrical_stock()
+    path = toolpath(
+        ToolpathMove((10.0, 0.0, -2.0), (10.0, 0.0, 22.0), "cut", 180.0),
+    )
+
+    result = simulate_turning_stock_sequence(
+        stock, [(path, "turning_od", {})], resolution_mm=0.25,
+    )
+
+    assert result.mesh.n_points > 0
+    assert result.mesh.n_cells > 0
+    assert np.min(result.outer_radius_mm) == pytest.approx(10.0)
+    assert result.removed_volume_mm3 > 0
+    assert result.remaining_volume_mm3 < result.initial_volume_mm3
+    assert len(result.warnings) >= 3
+
+
+def test_id_simulation_applies_prebore_then_enlarges_inner_radius():
+    stock = cylindrical_stock()
+    path = toolpath(
+        ToolpathMove((3.0, 0.0, 0.0), (6.0, 0.0, 0.0), "cut", 180.0),
+        ToolpathMove((6.0, 0.0, 0.0), (6.0, 0.0, 10.0), "cut", 180.0),
+    )
+
+    result = simulate_turning_stock_sequence(
+        stock,
+        [(path, "turning_id", {
+            "initial_bore_diameter_mm": 8.0,
+            "bore_depth_mm": 10.0,
+        })],
+        resolution_mm=0.25,
+    )
+
+    at_depth = int(np.argmin(np.abs(result.z_values_mm - 5.0)))
+    beyond_depth = int(np.argmin(np.abs(result.z_values_mm - 15.0)))
+    assert result.inner_radius_mm[at_depth] == pytest.approx(6.0)
+    assert result.inner_radius_mm[beyond_depth] == pytest.approx(0.0)
+    assert result.removed_volume_mm3 > 0
+    assert result.mesh.n_cells > 0
+
+
+def test_facing_simulation_removes_front_stock_allowance():
+    stock = cylindrical_stock()
+    path = toolpath(
+        ToolpathMove((stock.center[0] + stock.dimensions[0] / 2.0, 0.0, 0.0),
+                     (stock.center[0] + 0.25, 0.0, 0.0), "cut", 180.0),
+    )
+
+    result = simulate_turning_stock_sequence(
+        stock, [(path, "turning_facing", {})], resolution_mm=0.25,
+    )
+
+    assert result.z_values_mm[0] == pytest.approx(0.0)
+    assert result.removed_volume_mm3 > 0
+    assert result.remaining_volume_mm3 < result.initial_volume_mm3
+
+
+def test_turning_simulation_rejects_bad_bore_and_unsupported_geometry():
+    stock = cylindrical_stock()
+    path = toolpath(
+        ToolpathMove((3.0, 0.0, 0.0), (6.0, 0.0, 0.0), "cut", 180.0),
+        ToolpathMove((6.0, 0.0, 0.0), (6.0, 0.0, 10.0), "cut", 180.0),
+    )
+    with pytest.raises(ValueError, match="исходное отверстие"):
+        simulate_turning_stock_sequence(
+            stock,
+            [(path, "turning_id", {
+                "initial_bore_diameter_mm": 40.0,
+                "bore_depth_mm": 10.0,
+            })],
+        )
+    with pytest.raises(ValueError, match="поддерживаемая стратегия"):
+        simulate_turning_stock_sequence(stock, [(path, "turning_thread", {})])

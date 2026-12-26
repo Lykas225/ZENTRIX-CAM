@@ -112,6 +112,7 @@ class MainWindow(QMainWindow):
         self.wcs_origin = None
         self.toolpath_result = None
         self.stock_simulation_result = None
+        self.turning_simulation_result = None
         self.operation_count = 0
         self.custom_tools = {}
         self.custom_turning_tools = {}
@@ -887,6 +888,7 @@ class MainWindow(QMainWindow):
         self.operation_toolpaths.pop(duplicate["id"], None)
         self.toolpath_result = None
         self.stock_simulation_result = None
+        self.turning_simulation_result = None
         self.collision_report = None
         self.collision_summary.setText(
             "Создана копия операции. Рассчитайте её траекторию и повторите проверку."
@@ -965,6 +967,7 @@ class MainWindow(QMainWindow):
             self.operation_toolpaths.pop(updated["id"], None)
             self.toolpath_result = None
             self.stock_simulation_result = None
+            self.turning_simulation_result = None
             self.refresh_scene(reset_camera=False)
             self.refresh_operation_list(selected_id=updated["id"])
             self.refresh_project_tree()
@@ -994,6 +997,7 @@ class MainWindow(QMainWindow):
         self.selected_operation_id = None
         self.toolpath_result = None
         self.stock_simulation_result = None
+        self.turning_simulation_result = None
         self.collision_report = None
         self.collision_summary.setText("Траектория пересчитывается; предыдущая проверка сброшена.")
         self.collision_summary.setStyleSheet("")
@@ -1159,6 +1163,7 @@ class MainWindow(QMainWindow):
         if affected:
             self.toolpath_result = None
             self.stock_simulation_result = None
+            self.turning_simulation_result = None
             self.refresh_scene(reset_camera=False)
             self.refresh_operation_list(selected_id=self.selected_operation_id)
             self.file_label.setText("Геометрия токарного инструмента изменена. Пересчитайте OD-траекторию.")
@@ -1243,6 +1248,7 @@ class MainWindow(QMainWindow):
         if affected:
             self.toolpath_result = None
             self.stock_simulation_result = None
+            self.turning_simulation_result = None
             self.collision_report = None
             self.refresh_operation_list()
             self.refresh_scene(reset_camera=False)
@@ -1768,6 +1774,7 @@ class MainWindow(QMainWindow):
             self.wcs_origin = None
             self.toolpath_result = None
             self.stock_simulation_result = None
+            self.turning_simulation_result = None
             self.fixture_boxes = []
             self.collision_report = None
             self.refresh_fixture_list()
@@ -1826,6 +1833,7 @@ class MainWindow(QMainWindow):
             )
             self.toolpath_result = None
             self.stock_simulation_result = None
+            self.turning_simulation_result = None
             self.operation_toolpaths.clear()
             self.refresh_scene(reset_camera=True)
 
@@ -1850,6 +1858,7 @@ class MainWindow(QMainWindow):
     def refresh_stock_simulation_sequence(self):
         """Rebuild the remaining-stock preview from every operation in project order."""
         self.stock_simulation_result = None
+        self.turning_simulation_result = None
         if self.machine_type.currentData() != "mill":
             return
         if self.stock_result is None or not self.operation_records:
@@ -1946,6 +1955,7 @@ class MainWindow(QMainWindow):
             else:
                 raise ValueError(f"Неподдерживаемая токарная стратегия: {operation_type}")
             self.stock_simulation_result = None
+            self.turning_simulation_result = None
             if any(
                 record.get("operation_type") not in {"turning_od", "turning_facing", "turning_id"}
                 for record in self.operation_records
@@ -1973,6 +1983,36 @@ class MainWindow(QMainWindow):
                 item["id"] for item in self.operation_records
             }:
                 self.operation_toolpaths[self.selected_operation_id] = result
+
+            turning_simulation_summary = ""
+            if self.operation_records and all(
+                item["id"] in self.operation_toolpaths for item in self.operation_records
+            ):
+                simulation_steps = [
+                    (
+                        self.operation_toolpaths[item["id"]],
+                        item["operation_type"],
+                        item.get("parameters", {}),
+                    )
+                    for item in self.operation_records
+                ]
+                try:
+                    self.turning_simulation_result = simulate_turning_stock_sequence(
+                        self.stock_result, simulation_steps, resolution_mm=0.5,
+                    )
+                    turning_simulation_summary = (
+                        f"Остаток после точения: снято "
+                        f"{self.turning_simulation_result.removed_volume_mm3:.1f} мм³; "
+                        f"осталось {self.turning_simulation_result.remaining_volume_mm3:.1f} мм³. "
+                        "Показан осесимметричный профиль.\n"
+                    )
+                except Exception as simulation_error:
+                    self.turning_simulation_result = None
+                    turning_simulation_summary = (
+                        "Профиль остатка недоступен: "
+                        f"{simulation_error}\n"
+                    )
+
             self.refresh_scene(reset_camera=False)
             cut_length = sum(
                 math.dist(move.start, move.end)
@@ -1988,6 +2028,7 @@ class MainWindow(QMainWindow):
                     if operation_type == "turning_id" else
                     f"Сторона: {self.turning_face_combo.currentText()}\n"
                 )
+                + turning_simulation_summary
                 + f"Длина резания: {cut_length:.1f} мм\n"
                 + f"Оценка времени: {result.estimated_time_seconds / 60.0:.2f} мин\n\n"
                 + "\n".join(result.warnings)
@@ -2013,6 +2054,7 @@ class MainWindow(QMainWindow):
             return
         self.toolpath_result = None
         self.stock_simulation_result = None
+        self.turning_simulation_result = None
         self.refresh_scene(reset_camera=False)
         if self.machine_type.currentData() != "mill":
             machine_label = (
@@ -2156,6 +2198,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.toolpath_result = None
             self.stock_simulation_result = None
+            self.turning_simulation_result = None
             self.refresh_scene(reset_camera=False)
             QMessageBox.critical(self, "Ошибка расчёта траектории", str(exc))
 
@@ -2450,6 +2493,15 @@ class MainWindow(QMainWindow):
                 opacity=0.96,
                 show_edges=False,
                 smooth_shading=False,
+            )
+
+        if self.turning_simulation_result is not None:
+            self.plotter.add_mesh(
+                self.turning_simulation_result.mesh,
+                color="#4aa987",
+                opacity=0.94,
+                show_edges=False,
+                smooth_shading=True,
             )
 
         for obstacle in self.mesh_obstacles:
@@ -2749,6 +2801,7 @@ class MainWindow(QMainWindow):
             self.wcs_origin = None
             self.toolpath_result = None
             self.stock_simulation_result = None
+            self.turning_simulation_result = None
             self.operations_list.clear()
             self.operation_count = 0
             self.operation_records = []

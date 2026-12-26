@@ -216,6 +216,8 @@ def test_internal_boring_ui_nc_and_project_roundtrip(qapp, tmp_path, monkeypatch
         assert operation["strategy"] == "id_boring"
         assert operation["tool_id"] == "turn_ccmt_boring_right"
         assert operation["id"] in window.operation_toolpaths
+        assert window.turning_simulation_result is not None
+        assert window.turning_simulation_result.removed_volume_mm3 > 0
 
         path = window.operation_toolpaths[operation["id"]]
         cuts = [move for move in path.moves if move.motion == "cut"]

@@ -1,0 +1,246 @@
+"""Axisymmetric remaining-stock profile preview for basic lathe operations.
+
+This is a discretized radial/axial approximation. It is not a B-rep stock
+model, cutter-envelope simulation, collision check or machine simulation.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+import numpy as np
+import pyvista as pv
+
+from zentrix_cam.cam_setup import StockResult
+from zentrix_cam.toolpath_engine import ToolpathResult
+
+
+_TOL = 1e-7
+_SUPPORTED = {"turning_od", "turning_facing", "turning_id"}
+
+
+@dataclass(frozen=True)
+class TurningSimulationResult:
+    """Axisymmetric radial profile of the remaining cylindrical stock."""
+
+    mesh: pv.PolyData
+    z_values_mm: np.ndarray
+    outer_radius_mm: np.ndarray
+    inner_radius_mm: np.ndarray
+    initial_volume_mm3: float
+    remaining_volume_mm3: float
+    removed_volume_mm3: float
+    warnings: tuple[str, ...]
+
+
+def simulate_turning_stock_sequence(
+    stock: StockResult,
+    steps,
+    *,
+    resolution_mm: float = 0.5,
+    max_z_samples: int = 4000,
+    angular_segments: int = 48,
+) -> TurningSimulationResult:
+    """Simulate ordered (toolpath, operation_type, parameters) lathe previews."""
+    if stock is None or stock.kind != "cylinder":
+        raise ValueError("Профильная симуляция точения поддерживает только цилиндрическую заготовку.")
+    sequence = list(steps)
+    if not sequence:
+        raise ValueError("Для симуляции точения нужна хотя бы одна операция.")
+
+    resolution = float(resolution_mm)
+    if not math.isfinite(resolution) or resolution <= 0:
+        raise ValueError("Шаг осевой сетки должен быть конечным числом больше нуля.")
+    if not isinstance(max_z_samples, int) or max_z_samples < 2:
+        raise ValueError("Лимит осевой сетки должен быть целым числом не меньше двух.")
+    if not isinstance(angular_segments, int) or angular_segments < 8:
+        raise ValueError("Для вращательной сетки требуется не менее восьми угловых сегментов.")
+
+    bounds = tuple(float(value) for value in stock.bounds)
+    model_bounds = tuple(float(value) for value in stock.model_bounds)
+    if len(bounds) != 6 or len(model_bounds) != 6 or not all(
+        math.isfinite(value) for value in (*bounds, *model_bounds)
+    ):
+        raise ValueError("Границы заготовки или CAD-модели содержат некорректные координаты.")
+    stock_zmin, stock_zmax = bounds[4], bounds[5]
+    model_zmin, model_zmax = model_bounds[4], model_bounds[5]
+    center_x, center_y = float(stock.center[0]), float(stock.center[1])
+    stock_radius = float(stock.dimensions[0]) / 2.0
+    if stock_zmax <= stock_zmin or model_zmax <= model_zmin or stock_radius <= 0:
+        raise ValueError("Размеры цилиндрической заготовки должны быть положительными.")
+    if not all(math.isfinite(value) for value in (center_x, center_y, stock_radius)):
+        raise ValueError("Центр или радиус заготовки содержит некорректные значения.")
+
+    sample_count = max(2, int(math.ceil((stock_zmax - stock_zmin) / resolution)) + 1)
+    sample_count = min(sample_count, max_z_samples)
+    z_values = np.linspace(stock_zmin, stock_zmax, sample_count, dtype=np.float64)
+    outer = np.full(sample_count, stock_radius, dtype=np.float64)
+    inner = np.zeros(sample_count, dtype=np.float64)
+
+    normalized_steps = []
+    for index, step in enumerate(sequence, start=1):
+        if not isinstance(step, (tuple, list)) or len(step) != 3:
+            raise ValueError(
+                f"Операция {index}: ожидалась тройка (траектория, тип, параметры)."
+            )
+        toolpath, operation_type, parameters = step
+        if operation_type not in _SUPPORTED:
+            raise ValueError(f"Операция {index}: неподдерживаемая стратегия точения.")
+        if not isinstance(toolpath, ToolpathResult) or not toolpath.moves:
+            raise ValueError(f"Операция {index}: отсутствует рассчитанная траектория.")
+        if not isinstance(parameters, dict):
+            raise ValueError(f"Операция {index}: параметры должны быть словарём.")
+        normalized_steps.append((toolpath, operation_type, parameters))
+
+    # The pre-bored hole is a user-supplied assumption, not CAD recognition.
+    for index, (_toolpath, operation_type, parameters) in enumerate(normalized_steps, start=1):
+        if operation_type != "turning_id":
+            continue
+        try:
+            bore_diameter = float(parameters["initial_bore_diameter_mm"])
+            bore_depth = float(parameters["bore_depth_mm"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(
+                f"Операция {index}: для ID-расточки задайте исходный диаметр и глубину отверстия."
+            ) from None
+        if (
+            not math.isfinite(bore_diameter) or not math.isfinite(bore_depth)
+            or bore_diameter <= 0 or bore_diameter >= 2.0 * stock_radius
+            or bore_depth <= 0 or bore_depth > model_zmax - model_zmin + _TOL
+        ):
+            raise ValueError(f"Операция {index}: исходное отверстие выходит за пределы заготовки.")
+        hole_end = min(model_zmin + bore_depth, model_zmax)
+        hole_mask = (z_values >= model_zmin - _TOL) & (z_values <= hole_end + _TOL)
+        if not np.any(hole_mask):
+            nearest = int(np.argmin(np.abs(z_values - (model_zmin + hole_end) / 2.0)))
+            hole_mask[nearest] = True
+        inner[hole_mask] = np.maximum(inner[hole_mask], bore_diameter / 2.0)
+
+    initial_area = math.pi * (outer * outer - inner * inner)
+    initial_volume = float(np.trapz(initial_area, z_values))
+    current_zmin, current_zmax = stock_zmin, stock_zmax
+    cut_count = 0
+
+    for operation_index, (toolpath, operation_type, _parameters) in enumerate(
+        normalized_steps, start=1
+    ):
+        for move_index, move in enumerate(toolpath.moves, start=1):
+            if move.motion != "cut":
+                continue
+            try:
+                start = tuple(float(value) for value in move.start)
+                end = tuple(float(value) for value in move.end)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"Операция {operation_index}, движение {move_index}: координаты нечисловые."
+                ) from None
+            if len(start) != 3 or len(end) != 3 or not all(
+                math.isfinite(value) for value in (*start, *end)
+            ):
+                raise ValueError(
+                    f"Операция {operation_index}, движение {move_index}: ожидались конечные XYZ-координаты."
+                )
+            sx, sy, sz = start
+            ex, ey, ez = end
+            if abs(sy - center_y) > _TOL or abs(ey - center_y) > _TOL:
+                raise ValueError("Профильная симуляция поддерживает только ось вращения XZ.")
+            dx, dz = ex - sx, ez - sz
+            if abs(dx) > _TOL and abs(dz) > _TOL:
+                raise ValueError("Наклонные движения резания не поддерживаются профильной симуляцией.")
+
+            if operation_type == "turning_facing":
+                if abs(dz) > _TOL or abs(dx) <= _TOL:
+                    continue
+                face_z = (sz + ez) / 2.0
+                if abs(face_z - model_zmin) <= 1e-5:
+                    current_zmin = max(current_zmin, face_z)
+                elif abs(face_z - model_zmax) <= 1e-5:
+                    current_zmax = min(current_zmax, face_z)
+                else:
+                    raise ValueError("Торцевание должно совпадать с передним или задним торцом CAD-модели.")
+                cut_count += 1
+                continue
+
+            if operation_type == "turning_od":
+                if abs(dx) > _TOL or abs(dz) <= _TOL:
+                    continue
+                radius = (sx + ex) / 2.0 - center_x
+                if radius <= 0 or radius > stock_radius + _TOL:
+                    raise ValueError("OD-проход выходит за радиальные границы цилиндрической заготовки.")
+                low = max(stock_zmin, min(sz, ez))
+                high = min(stock_zmax, max(sz, ez))
+                mask = (z_values >= low - _TOL) & (z_values <= high + _TOL)
+                if np.any(mask):
+                    outer[mask] = np.minimum(outer[mask], radius)
+                    cut_count += 1
+                continue
+
+            # ID radial entry is at the front face; the axial feed establishes
+            # the enlarged bore radius along the specified depth.
+            if abs(dx) > _TOL and abs(dz) <= _TOL:
+                face_z = (sz + ez) / 2.0
+                if abs(face_z - model_zmin) > 1e-5:
+                    raise ValueError("ID-расточка поддерживает вход через передний торец.")
+                cut_count += 1
+                continue
+            if abs(dx) > _TOL or abs(dz) <= _TOL:
+                continue
+            radius = (sx + ex) / 2.0 - center_x
+            if radius <= 0 or radius >= stock_radius:
+                raise ValueError("ID-проход выходит за радиальные границы цилиндрической заготовки.")
+            low = max(model_zmin, min(sz, ez))
+            high = min(model_zmax, max(sz, ez))
+            mask = (z_values >= low - _TOL) & (z_values <= high + _TOL)
+            if np.any(mask):
+                inner[mask] = np.maximum(inner[mask], radius)
+                cut_count += 1
+
+    if cut_count == 0:
+        raise ValueError("В выбранных траекториях нет поддерживаемых движений резания.")
+    if current_zmax <= current_zmin:
+        raise ValueError("После торцевания длина остаточной заготовки стала неположительной.")
+
+    active = (z_values >= current_zmin - _TOL) & (z_values <= current_zmax + _TOL)
+    if np.count_nonzero(active) < 2:
+        raise ValueError("Осевая сетка слишком грубая для отображения остаточной заготовки.")
+    if np.any(inner[active] >= outer[active] - _TOL):
+        raise ValueError("ID/OD траектории пересекают друг друга: остаточная стенка неположительна.")
+
+    outer[~active] = 0.0
+    inner[~active] = 0.0
+    remaining_area = math.pi * (outer * outer - inner * inner)
+    remaining_volume = float(np.trapz(remaining_area, z_values))
+    removed_volume = max(0.0, initial_volume - remaining_volume)
+    if removed_volume <= _TOL:
+        raise ValueError("При заданном разрешении сетки снятие материала не обнаружено.")
+
+    render_z = z_values[active]
+    render_outer = outer[active]
+    render_inner = inner[active]
+    theta = np.linspace(0.0, 2.0 * math.pi, angular_segments, endpoint=False)
+    outer_grid = np.repeat(render_outer[:, None], angular_segments, axis=1)
+    inner_grid = np.repeat(np.maximum(render_inner[:, None], 1e-4), angular_segments, axis=1)
+    radii = np.stack((outer_grid, inner_grid), axis=-1)
+    theta_grid = np.broadcast_to(theta[None, :, None], radii.shape)
+    z_grid = np.broadcast_to(render_z[:, None, None], radii.shape)
+    x_grid = center_x + radii * np.cos(theta_grid)
+    y_grid = center_y + radii * np.sin(theta_grid)
+    mesh = pv.StructuredGrid(x_grid, y_grid, z_grid).extract_surface().triangulate()
+
+    for values in (render_z, render_outer, render_inner):
+        values.setflags(write=False)
+    return TurningSimulationResult(
+        mesh=mesh,
+        z_values_mm=render_z,
+        outer_radius_mm=render_outer,
+        inner_radius_mm=render_inner,
+        initial_volume_mm3=initial_volume,
+        remaining_volume_mm3=remaining_volume,
+        removed_volume_mm3=removed_volume,
+        warnings=(
+            "Показан осесимметричный профиль остатка, построенный по дискретной осевой сетке.",
+            "Исходное отверстие для ID-расточки берётся из введённых пользователем параметров; CAD-отверстия автоматически не распознаются.",
+            "Не моделируются радиус вершины пластины, державка, револьвер, патрон, кулачки, задняя бабка и кинематика станка.",
+            "Это визуализация снятия материала, а не непрерывная проверка столкновений или безопасный машинный симулятор.",
+        ),
+    )
