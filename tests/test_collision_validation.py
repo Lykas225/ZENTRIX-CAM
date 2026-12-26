@@ -297,5 +297,5 @@ def test_mesh_collision_caps_coarse_requested_sampling_to_detect_narrow_obstacle
 
     assert not report.is_clear
     assert any(issue.component == "cutter" for issue in report.issues)
-    assert report.checked_poses > 3
+    assert any(warning.startswith("Проверено 41 дискретных") for warning in report.warnings)
     assert any("автоматически уменьшен" in warning for warning in report.warnings)
