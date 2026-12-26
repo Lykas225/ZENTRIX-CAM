@@ -206,6 +206,9 @@ def test_update_selected_turning_operation_keeps_type_and_identity(qapp):
         operation_toolpaths={"turn-update": object()},
         toolpath_result=object(),
         stock_simulation_result=object(),
+        turning_simulation_result=object(),
+        collision_report=object(),
+        collision_summary=QLabel(),
         capture_operation_parameters=lambda: new_parameters,
         refresh_scene=lambda **_kwargs: None,
         refresh_operation_list=lambda **_kwargs: None,
@@ -227,6 +230,8 @@ def test_update_selected_turning_operation_keeps_type_and_identity(qapp):
         "turning_tool_id": "turn_cnmg_right",
     }
     assert "turn-update" not in instance.operation_toolpaths
+    assert instance.collision_report is None
+    assert "Проверку столкновений выполните повторно" in instance.collision_summary.text()
 
 
 def test_apply_turning_facing_operation_restores_face_selection(qapp):
