@@ -55,15 +55,27 @@ def combine_operation_toolpaths(
         try:
             rpm_value = parameters["spindle_rpm"]
             clearance_value = parameters["safe_clearance_mm"]
-            if isinstance(rpm_value, bool):
-                raise ValueError("Обороты шпинделя должны быть конечным положительным целым числом.")
-            if isinstance(clearance_value, bool):
-                raise ValueError("Безопасный зазор должен быть положительным числом.")
-            rpm = float(rpm_value)
-            clearance = float(clearance_value)
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError):
             raise ValueError(
                 f"Операция «{item.get('name', item.get('id'))}» не содержит "
+                "корректные обороты или безопасный зазор."
+            ) from None
+        operation_name = item.get("name", item.get("id"))
+        if isinstance(rpm_value, bool):
+            raise ValueError(
+                f"Операция «{operation_name}»: обороты шпинделя "
+                "должны быть конечным положительным целым числом."
+            )
+        if isinstance(clearance_value, bool):
+            raise ValueError(
+                f"Операция «{operation_name}»: безопасный зазор должен быть положительным числом."
+            )
+        try:
+            rpm = float(rpm_value)
+            clearance = float(clearance_value)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"Операция «{operation_name}» не содержит "
                 "корректные обороты или безопасный зазор."
             ) from None
         if not math.isfinite(rpm) or rpm < 1 or not rpm.is_integer():
