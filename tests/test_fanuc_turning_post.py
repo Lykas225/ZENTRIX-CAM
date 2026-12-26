@@ -346,3 +346,31 @@ def test_turning_sequence_rejects_mixed_tool_offsets_and_empty_input():
         generate_fanuc_turning_sequence_program(
             [], MACHINE_LIBRARY["lathe"], stock, origin,
         )
+
+
+def test_id_sequence_retracts_from_bore_to_outside_stock_before_next_operation():
+    from zentrix_cam.fanuc_turning_post import generate_fanuc_turning_sequence_program
+
+    path, stock, origin = sample_id_boring()
+    config = FanucTurningPostConfig(
+        operation_mode="turning_id",
+        program_number=2469,
+        tool_number=4,
+        geometry_offset_number=4,
+        spindle_rpm=900,
+        initial_bore_diameter_mm=8.0,
+    )
+    program = generate_fanuc_turning_sequence_program(
+        [(path, config), (path, config)],
+        MACHINE_LIBRARY["lathe"],
+        stock,
+        origin,
+    )
+    lines = program.splitlines()
+    transition_m05 = lines.index("M05")
+    safe_z = float(lines[transition_m05 + 1].split("Z", 1)[1])
+    safe_x = float(lines[transition_m05 + 2].split("X", 1)[1])
+    assert safe_z < stock.bounds[4] - origin[2]
+    assert safe_x > stock.dimensions[0]
+    tool_check = next(i for i, line in enumerate(lines) if i > transition_m05 and line == "T0404")
+    assert tool_check > transition_m05 + 2

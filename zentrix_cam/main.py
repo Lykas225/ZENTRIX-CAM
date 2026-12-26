@@ -2008,7 +2008,8 @@ class MainWindow(QMainWindow):
                         f"Остаток после точения: снято "
                         f"{self.turning_simulation_result.removed_volume_mm3:.1f} мм³; "
                         f"осталось {self.turning_simulation_result.remaining_volume_mm3:.1f} мм³. "
-                        "Показан осесимметричный профиль.\n"
+                        "Показан осесимметричный профиль по сетке 0.5 мм. "
+                        "Не проверяются столкновения; державка, револьвер, патрон и кулачки не моделируются.\n"
                     )
                 except Exception as simulation_error:
                     self.turning_simulation_result = None
