@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLabel
+from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLabel, QFormLayout, QGroupBox
 
 from zentrix_cam.cam_library import MACHINE_LIBRARY
 from zentrix_cam.cam_operations import make_operation_record, TURNING_PREVIEW_TOOL_ID
@@ -376,3 +376,92 @@ def test_calculate_turning_preview_restores_back_facing_strategy(qapp):
     assert record["operation_type"] == "turning_facing"
     assert record["parameters"]["turning_face"] == "back"
     assert instance.operation_toolpaths[record["id"]].moves
+
+
+def test_switching_to_id_selects_boring_tool_and_safe_bore_dimensions(qapp):
+    machine, controls = make_lathe_controls()
+    strategy = controls["turning_strategy_combo"]
+    strategy.addItem("ID", "turning_id")
+
+    tool_combo = QComboBox()
+    tool_combo.addItem("OD CNMG", "turn_cnmg_right")
+    tool_combo.addItem("ID CCMT", "turn_ccmt_boring_right")
+
+    group = QGroupBox()
+    layout = QFormLayout(group)
+    layout.addRow("Диаметр", controls["turning_target_diameter"])
+    layout.addRow("Шаг", controls["turning_radial_step"])
+    layout.addRow("Исходное отверстие", controls["turning_initial_bore"])
+    layout.addRow("Глубина", controls["turning_bore_depth"])
+
+    instance = SimpleNamespace(
+        turning_strategy_combo=strategy,
+        turning_form_tool_combo=tool_combo,
+        turning_initial_bore=controls["turning_initial_bore"],
+        turning_target_diameter=controls["turning_target_diameter"],
+        turning_radial_step=controls["turning_radial_step"],
+        turning_bore_depth=controls["turning_bore_depth"],
+        turning_operation_group=group,
+        available_turning_tools=lambda: __import__(
+            "zentrix_cam.turning_tools", fromlist=["TURNING_TOOL_LIBRARY"]
+        ).TURNING_TOOL_LIBRARY,
+        update_turning_tool_details=lambda: None,
+    )
+
+    strategy.setCurrentIndex(strategy.findData("turning_id"))
+    MainWindow.update_turning_strategy_visibility(instance)
+
+    assert tool_combo.currentData() == "turn_ccmt_boring_right"
+    assert controls["turning_initial_bore"].value() == pytest.approx(14.0)
+    assert controls["turning_target_diameter"].value() == pytest.approx(16.0)
+    assert controls["turning_initial_bore"].isVisible()
+    assert controls["turning_bore_depth"].isVisible()
+
+
+def test_apply_turning_id_operation_restores_boring_tool_and_dimensions(qapp):
+    machine, controls = make_lathe_controls()
+    strategy = controls["turning_strategy_combo"]
+    strategy.addItem("ID", "turning_id")
+    tool_combo = QComboBox()
+    tool_combo.addItem("OD CNMG", "turn_cnmg_right")
+    tool_combo.addItem("ID CCMT", "turn_ccmt_boring_right")
+
+    def refresh_turning_tools(selected_id=None):
+        index = tool_combo.findData(selected_id)
+        if index >= 0:
+            tool_combo.setCurrentIndex(index)
+
+    instance = SimpleNamespace(
+        turning_strategy_combo=strategy,
+        turning_face_combo=controls["turning_face_combo"],
+        turning_form_tool_combo=tool_combo,
+        refresh_turning_tool_combo=refresh_turning_tools,
+        turning_target_diameter=controls["turning_target_diameter"],
+        turning_radial_step=controls["turning_radial_step"],
+        turning_initial_bore=controls["turning_initial_bore"],
+        turning_bore_depth=controls["turning_bore_depth"],
+        turning_feed=controls["turning_feed"],
+        turning_rpm=controls["turning_rpm"],
+        turning_clearance=controls["turning_clearance"],
+    )
+    operation = make_operation_record(
+        "turning_id",
+        {
+            "target_diameter_mm": 16.0,
+            "initial_bore_diameter_mm": 14.0,
+            "bore_depth_mm": 20.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+        },
+        "turn_ccmt_boring_right",
+    )
+
+    MainWindow.apply_operation_parameters(instance, operation)
+
+    assert strategy.currentData() == "turning_id"
+    assert tool_combo.currentData() == "turn_ccmt_boring_right"
+    assert controls["turning_initial_bore"].value() == pytest.approx(14.0)
+    assert controls["turning_target_diameter"].value() == pytest.approx(16.0)
+    assert controls["turning_bore_depth"].value() == pytest.approx(20.0)
