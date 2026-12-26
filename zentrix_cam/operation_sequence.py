@@ -55,8 +55,10 @@ def combine_operation_toolpaths(
         try:
             rpm_value = parameters["spindle_rpm"]
             clearance_value = parameters["safe_clearance_mm"]
-            if isinstance(rpm_value, bool) or isinstance(clearance_value, bool):
-                raise ValueError
+            if isinstance(rpm_value, bool):
+                raise ValueError("Обороты шпинделя должны быть конечным положительным целым числом.")
+            if isinstance(clearance_value, bool):
+                raise ValueError("Безопасный зазор должен быть положительным числом.")
             rpm = float(rpm_value)
             clearance = float(clearance_value)
         except (KeyError, TypeError, ValueError):
