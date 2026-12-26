@@ -23,6 +23,14 @@ class FanucPostConfig:
     spindle_rpm: int = 1000
 
 
+def _require_integer(value, label: str, minimum: int, maximum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{label}: требуется целое число.")
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{label}: допустимый диапазон {minimum}–{maximum}.")
+    return value
+
+
 def _finite_point(point, label: str) -> tuple[float, float, float]:
     if len(point) != 3:
         raise ValueError(f"{label}: ожидались координаты X, Y, Z.")
@@ -43,16 +51,12 @@ def _validate_config(config: FanucPostConfig) -> None:
     if config.post_profile_id not in SUPPORTED_PROFILE_IDS:
         raise ValueError("Сейчас поддерживается только профиль FANUC Milling. "
                          "Посты Doosan и другие семейства требуют отдельной настройки и проверки.")
-    if not 1 <= int(config.program_number) <= 9999:
-        raise ValueError("Номер программы должен быть в диапазоне O0001–O9999.")
-    if not 1 <= int(config.tool_number) <= 999:
-        raise ValueError("Номер инструмента должен быть в диапазоне 1–999.")
-    if not 1 <= int(config.length_offset_number) <= 999:
-        raise ValueError("Номер корректора длины H должен быть в диапазоне 1–999.")
+    _require_integer(config.program_number, "Номер программы", 1, 9999)
+    _require_integer(config.tool_number, "Номер инструмента", 1, 999)
+    _require_integer(config.length_offset_number, "Номер корректора длины H", 1, 999)
     if config.work_offset != "G54":
         raise ValueError("В первой версии разрешена только рабочая система G54.")
-    if not 1 <= int(config.spindle_rpm) <= 100000:
-        raise ValueError("Обороты шпинделя должны быть положительным целым числом.")
+    _require_integer(config.spindle_rpm, "Обороты шпинделя", 1, 100000)
 
 
 def _validate_toolpath(toolpath: ToolpathResult) -> None:
@@ -97,23 +101,23 @@ def generate_fanuc_milling_program(
 
     lines = [
         "%",
-        f"O{int(config.program_number):04d}",
+        f"O{config.program_number:04d}",
         "(ZENTRIX CAM - FANUC 3 AXIS PREVIEW)",
         "(GENERIC FANUC DIALECT SUBSET - NOT MACHINE VERIFIED)",
-        f"(TOOL T{int(config.tool_number)} / LENGTH OFFSET H{int(config.length_offset_number)} / G54)",
+        f"(TOOL T{config.tool_number} / LENGTH OFFSET H{config.length_offset_number} / G54)",
         "(CHECK MACHINE MODEL, OPTIONS, TOOL, OFFSETS AND FIXTURES BEFORE USE)",
         "G21", "G17", "G90", "G40 G49 G80", "G94", config.work_offset,
-        f"T{int(config.tool_number)} M6",
+        f"T{config.tool_number} M6",
         "(VERIFY G54, TOOL, H OFFSET AND SAFE START POSITION)",
         "(POSITION TOOL AT A VERIFIED CLEAR START LOCATION BEFORE CONTINUING)",
         "M00",
-        f"S{int(config.spindle_rpm)} M3",
+        f"S{config.spindle_rpm} M3",
     ]
     first_start = _finite_point(toolpath.moves[0].start, 'Начальная точка')
     first_x = first_start[0] - origin[0]
     first_y = first_start[1] - origin[1]
     first_z = first_start[2] - origin[2]
-    lines.append(f"G0 G43 H{int(config.length_offset_number)} Z{_fmt(first_z)}")
+    lines.append(f"G0 G43 H{config.length_offset_number} Z{_fmt(first_z)}")
     lines.append(f"G0 X{_fmt(first_x)} Y{_fmt(first_y)}")
     sequence = 10
     last_position = first_start
@@ -176,8 +180,7 @@ def generate_fanuc_sequence_program(
 
     if not operations:
         raise ValueError("В CAM-проекте нет операций для NC-последовательности.")
-    if not 1 <= int(program_number) <= 9999:
-        raise ValueError("Номер программы должен быть в диапазоне O0001–O9999.")
+    program_number = _require_integer(program_number, "Номер программы", 1, 9999)
     if work_offset != "G54":
         raise ValueError("В первой версии разрешена только рабочая система G54.")
 
@@ -197,14 +200,15 @@ def generate_fanuc_sequence_program(
         if tool_id not in tool_offsets:
             raise ValueError(f"Для инструмента {tool_id!r} не назначены номера T и H.")
         try:
-            tool_number, length_offset = (int(value) for value in tool_offsets[tool_id])
+            raw_tool_number, raw_length_offset = tool_offsets[tool_id]
             parameters = operation["parameters"]
-            rpm = int(parameters["spindle_rpm"])
+            raw_rpm = parameters["spindle_rpm"]
             clearance = float(parameters["safe_clearance_mm"])
         except (KeyError, TypeError, ValueError):
             raise ValueError(f"Операция №{index}: неверные параметры оборотов или безопасного зазора.") from None
-        if not 1 <= tool_number <= 999 or not 1 <= length_offset <= 999:
-            raise ValueError(f"Инструмент {tool_id!r}: T и H должны быть в диапазоне 1–999.")
+        tool_number = _require_integer(raw_tool_number, f"Инструмент {tool_id!r}, номер T", 1, 999)
+        length_offset = _require_integer(raw_length_offset, f"Инструмент {tool_id!r}, корректор H", 1, 999)
+        rpm = _require_integer(raw_rpm, f"Операция №{index}, обороты шпинделя", 1, 100000)
         if tool_id not in assigned_tools:
             if tool_number in used_tool_numbers or length_offset in used_offsets:
                 raise ValueError("Номера T и H должны быть уникальными для разных инструментов.")
@@ -233,7 +237,7 @@ def generate_fanuc_sequence_program(
     global_safe_z = max(safe_z_values)
     lines = [
         "%",
-        f"O{int(program_number):04d}",
+        f"O{program_number:04d}",
         "(ZENTRIX CAM - FANUC MULTI-TOOL 3 AXIS PREVIEW)",
         "(GENERIC FANUC DIALECT SUBSET - NOT MACHINE VERIFIED)",
         "(VERIFY MACHINE, TOOL MAGAZINE, T/H OFFSETS, G54 AND FIXTURES)",

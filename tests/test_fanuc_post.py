@@ -298,3 +298,46 @@ def test_multi_tool_sequence_rejects_missing_tool_offset():
             [operation], {operation["id"]: path}, TOOL_LIBRARY,
             MACHINE_LIBRARY["mill"], stock, get_wcs_origin(stock, "bottom_center"), {},
         )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("program_number", 1234.5),
+        ("tool_number", 1.5),
+        ("length_offset_number", 1.5),
+        ("spindle_rpm", 1200.5),
+        ("program_number", True),
+        ("spindle_rpm", False),
+    ],
+)
+def test_fanuc_post_rejects_non_integer_numeric_settings(field, value):
+    config = FanucPostConfig(**{field: value})
+    with pytest.raises(ValueError, match="целое число"):
+        make_program(config)
+
+
+def test_multi_tool_sequence_rejects_fractional_program_tool_and_rpm_numbers():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    path, stock = sample_toolpath()
+    operation = make_operation_record(
+        "facing", {"spindle_rpm": 2000, "safe_clearance_mm": 5.0}, "em10", "Strict integer"
+    )
+    common = (
+        [operation], {operation["id"]: path}, TOOL_LIBRARY, MACHINE_LIBRARY["mill"],
+        stock, get_wcs_origin(stock, "bottom_center")
+    )
+    with pytest.raises(ValueError, match="целое число"):
+        generate_fanuc_sequence_program(*common, {"em10": (1.5, 1)})
+    with pytest.raises(ValueError, match="целое число"):
+        generate_fanuc_sequence_program(*common, {"em10": (1, 1)}, program_number=1000.5)
+
+    fractional = make_operation_record(
+        "facing", {"spindle_rpm": 2000.5, "safe_clearance_mm": 5.0}, "em10", "Fractional RPM"
+    )
+    with pytest.raises(ValueError, match="целое число"):
+        generate_fanuc_sequence_program(
+            [fractional], {fractional["id"]: path}, TOOL_LIBRARY, MACHINE_LIBRARY["mill"],
+            stock, get_wcs_origin(stock, "bottom_center"), {"em10": (1, 1)}
+        )
