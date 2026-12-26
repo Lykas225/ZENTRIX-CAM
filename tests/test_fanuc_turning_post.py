@@ -137,9 +137,9 @@ def test_turning_post_rejects_feed_above_machine_limit():
         make_program(path=bad_path)
 
 
-def sample_facing(face="front"):
+def sample_facing(face="front", allowance=2.0):
     model = SimpleNamespace(n_points=8, bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0))
-    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    stock = create_stock(model, kind="cylinder", allowance=allowance)
     path = generate_facing_turning_preview(
         stock, face=face, feed_rate_mm_min=180.0, rapid_rate_mm_min=6000.0,
         safe_clearance_mm=5.0, max_feed_mm_min=3000.0,
@@ -292,8 +292,8 @@ def test_turning_post_rejects_id_cut_inside_initial_bore():
 def test_turning_sequence_combines_same_tool_operations_with_safe_retracts():
     from zentrix_cam.fanuc_turning_post import generate_fanuc_turning_sequence_program
 
-    front, stock, origin = sample_facing("front")
-    back, _stock, _origin = sample_facing("back")
+    front, stock, origin = sample_facing("front", allowance=10.0)
+    back, _stock, _origin = sample_facing("back", allowance=10.0)
     config = FanucTurningPostConfig(
         operation_mode="turning_facing",
         program_number=2468,
@@ -316,7 +316,9 @@ def test_turning_sequence_combines_same_tool_operations_with_safe_retracts():
     assert program.rstrip().endswith("%")
     lines = program.splitlines()
     transition_m05 = lines.index("M05")
+    safe_z = float(lines[transition_m05 + 1].split("Z", 1)[1])
     safe_x = float(lines[transition_m05 + 2].split("X", 1)[1])
+    assert safe_z < stock.bounds[4] - origin[2]
     assert safe_x == pytest.approx(stock.dimensions[0] + 10.0, abs=0.001)
     tool_change = next(i for i, line in enumerate(lines) if i > transition_m05 and line == "T0304")
     assert tool_change > transition_m05 + 2

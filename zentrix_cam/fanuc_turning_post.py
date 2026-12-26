@@ -292,11 +292,11 @@ def generate_fanuc_turning_sequence_program(
     try:
         center_x = float(stock.center[0])
         stock_radius = float(stock.dimensions[0]) / 2.0
-        model_zmin = float(stock.model_bounds[4])
+        stock_zmin = float(stock.bounds[4])
         origin_z = float(_finite_point(wcs_origin, "WCS")[2])
     except (TypeError, ValueError, IndexError):
         raise ValueError("Не удалось прочитать геометрию заготовки для переходов последовательности.") from None
-    if not all(math.isfinite(value) for value in (center_x, stock_radius, model_zmin, origin_z)):
+    if not all(math.isfinite(value) for value in (center_x, stock_radius, stock_zmin, origin_z)):
         raise ValueError("Геометрия заготовки для переходов содержит некорректные значения.")
     if stock_radius <= 0:
         raise ValueError("Радиус заготовки для переходов должен быть положительным.")
@@ -324,7 +324,7 @@ def generate_fanuc_turning_sequence_program(
             previous_path = sequence[index - 1][0]
             previous_end = _finite_point(previous_path.moves[-1].end, "Конец предыдущей операции")
             next_start = _finite_point(toolpath.moves[0].start, "Начало следующей операции")
-            safe_z = min(model_zmin, previous_end[2], next_start[2]) - 5.0
+            safe_z = min(stock_zmin, previous_end[2], next_start[2]) - 5.0
             safe_radius = stock_radius + 5.0
             spindle_index = next(
                 (line_index for line_index in range(block_start, len(lines)) if lines[line_index].startswith("G97 ")),
