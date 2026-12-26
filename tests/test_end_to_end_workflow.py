@@ -317,6 +317,8 @@ def test_turning_same_tool_operations_export_as_one_sequence(qapp, tmp_path, mon
 
         assert len(window.operation_records) == 2
         assert {item["tool_id"] for item in window.operation_records} == {"turn_cnmg_right"}
+        assert window.turning_simulation_result is not None
+        assert window.turning_simulation_result.removed_volume_mm3 > 0
         profile_index = window.post_profile_combo.findData("fanuc_turning")
         assert profile_index >= 0
         window.post_profile_combo.setCurrentIndex(profile_index)
