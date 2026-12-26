@@ -299,3 +299,77 @@ def test_mill_turn_remains_explicitly_locked_until_kinematics_exist(qapp):
     assert all(not control.enabled for control in instance.milling_operation_controls)
     assert "Mill/Turn пока не поддерживается" in instance.operation_capability_note.text_value
     assert "оси C" in instance.operation_capability_note.text_value
+
+
+def _turning_preview_instance(machine, controls):
+    parameters = {
+        "target_diameter_mm": controls["turning_target_diameter"].value(),
+        "radial_depth_per_pass_mm": controls["turning_radial_step"].value(),
+        "initial_bore_diameter_mm": controls["turning_initial_bore"].value(),
+        "bore_depth_mm": controls["turning_bore_depth"].value(),
+        "feed_rate_mm_min": controls["turning_feed"].value(),
+        "spindle_rpm": int(controls["turning_rpm"].value()),
+        "safe_clearance_mm": controls["turning_clearance"].value(),
+        "turning_strategy": controls["turning_strategy_combo"].currentData(),
+        "turning_face": controls["turning_face_combo"].currentData(),
+    }
+    return SimpleNamespace(
+        stock_result=cylindrical_stock(),
+        current_machine=lambda: MACHINE_LIBRARY["lathe"],
+        stock_simulation_result=None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=QLabel(),
+        file_label=QLabel(),
+        refresh_project_tree=lambda: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        operation_records=[],
+        operation_count=0,
+        operation_toolpaths={},
+        selected_operation_id=None,
+        capture_operation_parameters=lambda: parameters,
+        machine_type=machine,
+        **controls,
+    )
+
+
+def test_calculate_turning_preview_routes_internal_boring_through_ui(qapp):
+    machine, controls = make_lathe_controls()
+    controls["turning_strategy_combo"].addItem("ID", "turning_id")
+    controls["turning_strategy_combo"].setCurrentIndex(
+        controls["turning_strategy_combo"].findData("turning_id")
+    )
+    controls["turning_target_diameter"].setValue(12.0)
+    controls["turning_initial_bore"].setValue(8.0)
+    controls["turning_bore_depth"].setValue(20.0)
+    instance = _turning_preview_instance(machine, controls)
+
+    MainWindow.calculate_turning_preview(instance)
+
+    assert len(instance.operation_records) == 1
+    record = instance.operation_records[0]
+    assert record["operation_type"] == "turning_id"
+    path = instance.operation_toolpaths[record["id"]]
+    cutting_moves = [move for move in path.moves if move.motion == "cut"]
+    assert cutting_moves
+    assert any(abs(move.end[0] - move.start[0]) > 1e-8 for move in cutting_moves)
+    assert any(abs(move.end[2] - move.start[2]) > 1e-8 for move in cutting_moves)
+    assert "ID-расточка" in instance.stock_summary.text() or "расточ" in instance.stock_summary.text().lower()
+
+
+def test_calculate_turning_preview_restores_back_facing_strategy(qapp):
+    machine, controls = make_lathe_controls()
+    controls["turning_strategy_combo"].setCurrentIndex(
+        controls["turning_strategy_combo"].findData("turning_facing")
+    )
+    controls["turning_face_combo"].setCurrentIndex(
+        controls["turning_face_combo"].findData("back")
+    )
+    instance = _turning_preview_instance(machine, controls)
+
+    MainWindow.calculate_turning_preview(instance)
+
+    assert len(instance.operation_records) == 1
+    record = instance.operation_records[0]
+    assert record["operation_type"] == "turning_facing"
+    assert record["parameters"]["turning_face"] == "back"
+    assert instance.operation_toolpaths[record["id"]].moves
