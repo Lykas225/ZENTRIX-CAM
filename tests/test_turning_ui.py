@@ -523,6 +523,24 @@ class _EnabledControl:
         self.enabled = value
 
 
+def test_toolpath_recalculation_invalidates_collision_report(qapp):
+    summary = QLabel("Предыдущая проверка")
+    summary.setStyleSheet("color: green")
+    summary.setToolTip("old report")
+    instance = SimpleNamespace(
+        collision_report=object(),
+        collision_summary=summary,
+    )
+
+    MainWindow.invalidate_collision_report(
+        instance, "Траектория пересчитывается. Проверку столкновений выполните повторно."
+    )
+
+    assert instance.collision_report is None
+    assert "пересчитывается" in summary.text()
+    assert summary.styleSheet() == ""
+    assert summary.toolTip() == ""
+
 def test_changing_selected_operation_invalidates_collision_report(qapp):
     summary = QLabel()
     instance = SimpleNamespace(
