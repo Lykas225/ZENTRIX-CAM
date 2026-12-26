@@ -31,7 +31,13 @@ def generate_od_roughing_preview(
         rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min,
         minimum_skin_mm,
     )
-    if not all(math.isfinite(float(value)) for value in values):
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+        raise ValueError("Параметры точения должны быть числовыми значениями.")
+    try:
+        finite_values = tuple(float(value) for value in values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Параметры точения должны быть конечными числами.") from None
+    if not all(math.isfinite(value) for value in finite_values):
         raise ValueError("Параметры точения должны быть конечными числами.")
     if target_diameter_mm <= 0 or radial_depth_per_pass_mm <= 0:
         raise ValueError("Диаметр и глубина резания за проход должны быть больше нуля.")
@@ -43,15 +49,17 @@ def generate_od_roughing_preview(
         raise ValueError(f"Подача превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
     if not isinstance(spindle_rpm, int) or isinstance(spindle_rpm, bool):
         raise ValueError("Обороты должны быть целым числом.")
-    if not 1 <= spindle_rpm <= int(max_spindle_rpm):
-        raise ValueError(f"Обороты превышают ограничение станка ({int(max_spindle_rpm)} об/мин).")
+    if not isinstance(max_spindle_rpm, int) or isinstance(max_spindle_rpm, bool):
+        raise ValueError("Предел оборотов должен быть целым числом.")
+    if not 1 <= spindle_rpm <= max_spindle_rpm:
+        raise ValueError(f"Обороты превышают ограничение станка ({max_spindle_rpm} об/мин).")
 
     try:
         stock_radius = float(stock.dimensions[0]) / 2.0
         center_x, center_y = float(stock.center[0]), float(stock.center[1])
         zmin, zmax = float(stock.bounds[4]), float(stock.bounds[5])
         allowance = float(stock.allowance)
-    except (TypeError, ValueError, IndexError):
+    except (OverflowError, TypeError, ValueError, IndexError):
         raise ValueError("Геометрия цилиндрической заготовки повреждена.") from None
     if not all(math.isfinite(v) for v in (stock_radius, center_x, center_y, zmin, zmax, allowance)):
         raise ValueError("Геометрия заготовки содержит некорректные значения.")
