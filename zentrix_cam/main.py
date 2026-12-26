@@ -1190,7 +1190,7 @@ class MainWindow(QMainWindow):
             self.toolpath_result = None
             self.stock_simulation_result = None
             self.turning_simulation_result = None
-            self.invalidate_collision_report(
+            MainWindow.invalidate_collision_report(self, 
                 "Геометрия токарного инструмента изменена. Проверку столкновений выполните повторно."
             )
             self.refresh_scene(reset_camera=False)
@@ -1846,7 +1846,7 @@ class MainWindow(QMainWindow):
             )
             return
 
-        self.invalidate_collision_report(
+        MainWindow.invalidate_collision_report(self, 
             "Заготовка пересчитана. Проверку столкновений выполните повторно."
         )
         try:
@@ -1928,7 +1928,7 @@ class MainWindow(QMainWindow):
                 self, "Нет заготовки", "Сначала рассчитайте цилиндрическую заготовку."
             )
             return
-        self.invalidate_collision_report(
+        MainWindow.invalidate_collision_report(self, 
             "Токарная траектория пересчитывается. Проверку столкновений выполните повторно."
         )
         try:
@@ -2091,7 +2091,7 @@ class MainWindow(QMainWindow):
                 self, "Нет заготовки", "Сначала рассчитайте заготовку."
             )
             return
-        self.invalidate_collision_report(
+        MainWindow.invalidate_collision_report(self, 
             "Фрезерная траектория пересчитывается. Проверку столкновений выполните повторно."
         )
         self.toolpath_result = None
