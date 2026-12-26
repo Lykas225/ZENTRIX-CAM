@@ -314,8 +314,14 @@ def test_turning_sequence_combines_same_tool_operations_with_safe_retracts():
     assert program.count("G97 S900 M03") == 2
     assert program.count("M30") == 1
     assert program.rstrip().endswith("%")
-    assert "G00 X34" in program
+    lines = program.splitlines()
+    transition_m05 = lines.index("M05")
+    safe_x = float(lines[transition_m05 + 2].split("X", 1)[1])
+    assert safe_x == pytest.approx(stock.dimensions[0] + 10.0)
+    tool_change = next(i for i, line in enumerate(lines) if i > transition_m05 and line == "T0304")
+    assert tool_change > transition_m05 + 2
     assert "(ORDERED TURNING PREVIEWS - ONE SHARED TOOL AND OFFSET)" in program
+    assert "(STOCK-ENVELOPE RETRACTS ONLY; VERIFY CHUCK, JAWS AND MACHINE TRAVEL)" in program
 
 
 def test_turning_sequence_rejects_mixed_tool_offsets_and_empty_input():
@@ -334,7 +340,7 @@ def test_turning_sequence_rejects_mixed_tool_offsets_and_empty_input():
             [(front, first), (back, second)],
             MACHINE_LIBRARY["lathe"], stock, origin,
         )
-    with pytest.raises(ValueError, match="хотя бы одну операцию"):
+    with pytest.raises(ValueError, match="хотя бы одна операция"):
         generate_fanuc_turning_sequence_program(
             [], MACHINE_LIBRARY["lathe"], stock, origin,
         )

@@ -310,6 +310,7 @@ def generate_fanuc_turning_sequence_program(
         raise ValueError("Не удалось выделить заголовок токарной NC-программы.")
     output = first_lines[:tool_line_index]
     output.append("(ORDERED TURNING PREVIEWS - ONE SHARED TOOL AND OFFSET)")
+    output.append("(STOCK-ENVELOPE RETRACTS ONLY; VERIFY CHUCK, JAWS AND MACHINE TRAVEL)")
 
     for index, ((toolpath, _config), program) in enumerate(zip(sequence, validated_programs)):
         lines = program.splitlines()
@@ -325,14 +326,37 @@ def generate_fanuc_turning_sequence_program(
             next_start = _finite_point(toolpath.moves[0].start, "Начало следующей операции")
             safe_z = min(model_zmin, previous_end[2], next_start[2]) - 5.0
             safe_radius = stock_radius + 5.0
+            spindle_index = next(
+                (line_index for line_index in range(block_start, len(lines)) if lines[line_index].startswith("G97 ")),
+                None,
+            )
+            if spindle_index is None:
+                raise ValueError(f"Операция {index + 1}: не найдена команда запуска шпинделя.")
+            rapid_x_index = next(
+                (line_index for line_index in range(spindle_index + 1, len(lines)) if lines[line_index].startswith("G00 X")),
+                None,
+            )
+            rapid_z_index = next(
+                (line_index for line_index in range(spindle_index + 1, len(lines)) if lines[line_index].startswith("G00 Z")),
+                None,
+            )
+            if rapid_x_index is None or rapid_z_index is None or rapid_x_index >= rapid_z_index:
+                raise ValueError(f"Операция {index + 1}: не удалось выделить безопасный подход.")
+            # Retract and change/check the shared tool while clear of the stock.
+            # Only then approach the next operation from outside the envelope.
             output.extend([
                 "M05",
                 f"G00 Z{_fmt(safe_z - origin_z)}",
                 f"G00 X{_fmt(2.0 * safe_radius)}",
+            ])
+            output.extend(lines[block_start:rapid_x_index])
+            output.extend([
                 f"G00 Z{_fmt(next_start[2] - origin_z)}",
                 f"G00 X{_fmt(2.0 * (next_start[0] - center_x))}",
             ])
-        output.extend(lines[block_start:-3])
+            output.extend(lines[rapid_z_index + 1:-3])
+        else:
+            output.extend(lines[block_start:-3])
 
     output.extend(["M05", "M30", "%"])
     return "\n".join(output) + "\n"
