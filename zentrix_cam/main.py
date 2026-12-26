@@ -868,6 +868,14 @@ class MainWindow(QMainWindow):
         )
         self.duplicate_operation_button.setEnabled(selected)
 
+    def invalidate_collision_report(self, reason):
+        """Clear a report whenever its source geometry or toolpath may have changed."""
+        self.collision_report = None
+        summary = getattr(self, "collision_summary", None)
+        if summary is not None:
+            summary.setText(reason)
+            summary.setStyleSheet("")
+            summary.setToolTip("")
     def move_selected_operation(self, offset):
         index = self.selected_operation_index()
         if index is None:
@@ -1182,6 +1190,9 @@ class MainWindow(QMainWindow):
             self.toolpath_result = None
             self.stock_simulation_result = None
             self.turning_simulation_result = None
+            self.invalidate_collision_report(
+                "Геометрия токарного инструмента изменена. Проверку столкновений выполните повторно."
+            )
             self.refresh_scene(reset_camera=False)
             self.refresh_operation_list(selected_id=self.selected_operation_id)
             self.file_label.setText("Геометрия токарного инструмента изменена. Пересчитайте OD-траекторию.")
@@ -1835,6 +1846,9 @@ class MainWindow(QMainWindow):
             )
             return
 
+        self.invalidate_collision_report(
+            "Заготовка пересчитана. Проверку столкновений выполните повторно."
+        )
         try:
             stock_kind = (
                 "cylinder" if self.machine_type.currentData() == "lathe"
@@ -1914,6 +1928,9 @@ class MainWindow(QMainWindow):
                 self, "Нет заготовки", "Сначала рассчитайте цилиндрическую заготовку."
             )
             return
+        self.invalidate_collision_report(
+            "Токарная траектория пересчитывается. Проверку столкновений выполните повторно."
+        )
         try:
             # Clear stale previews before attempting a new strategy calculation.
             self.stock_simulation_result = None
@@ -2074,6 +2091,9 @@ class MainWindow(QMainWindow):
                 self, "Нет заготовки", "Сначала рассчитайте заготовку."
             )
             return
+        self.invalidate_collision_report(
+            "Фрезерная траектория пересчитывается. Проверку столкновений выполните повторно."
+        )
         self.toolpath_result = None
         self.stock_simulation_result = None
         self.turning_simulation_result = None
