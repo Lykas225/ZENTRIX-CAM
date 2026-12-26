@@ -513,3 +513,34 @@ def test_failed_turning_recalculation_clears_stale_simulation(qapp, monkeypatch)
     assert instance.stock_simulation_result is None
     assert instance.turning_simulation_result is None
     assert instance.toolpath_result is None
+
+
+class _EnabledControl:
+    def __init__(self):
+        self.enabled = None
+
+    def setEnabled(self, value):
+        self.enabled = value
+
+
+def test_changing_selected_operation_invalidates_collision_report(qapp):
+    summary = QLabel()
+    instance = SimpleNamespace(
+        selected_operation_id="operation-a",
+        operation_records=[{"id": "operation-a"}, {"id": "operation-b"}],
+        collision_report=object(),
+        collision_summary=summary,
+        load_operation_button=_EnabledControl(),
+        update_operation_button=_EnabledControl(),
+        delete_operation_button=_EnabledControl(),
+        move_operation_up_button=_EnabledControl(),
+        move_operation_down_button=_EnabledControl(),
+        duplicate_operation_button=_EnabledControl(),
+    )
+
+    MainWindow.on_operation_selection_changed(instance, 3)
+
+    assert instance.selected_operation_id == "operation-b"
+    assert instance.collision_report is None
+    assert "Проверку столкновений выполните повторно" in summary.text()
+    assert summary.styleSheet() == ""
