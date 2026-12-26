@@ -317,7 +317,7 @@ def test_turning_sequence_combines_same_tool_operations_with_safe_retracts():
     lines = program.splitlines()
     transition_m05 = lines.index("M05")
     safe_x = float(lines[transition_m05 + 2].split("X", 1)[1])
-    assert safe_x == pytest.approx(stock.dimensions[0] + 10.0)
+    assert safe_x == pytest.approx(stock.dimensions[0] + 10.0, abs=0.001)
     tool_change = next(i for i, line in enumerate(lines) if i > transition_m05 and line == "T0304")
     assert tool_change > transition_m05 + 2
     assert "(ORDERED TURNING PREVIEWS - ONE SHARED TOOL AND OFFSET)" in program

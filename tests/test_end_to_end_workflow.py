@@ -263,3 +263,72 @@ def test_internal_boring_ui_nc_and_project_roundtrip(qapp, tmp_path, monkeypatch
             reopened.close()
         window.close()
         qapp.processEvents()
+
+
+def test_turning_same_tool_operations_export_as_one_sequence(qapp, tmp_path, monkeypatch):
+    part_path = tmp_path / "turning_sequence_part.stl"
+    pv.Cylinder(
+        center=(0, 0, 20),
+        direction=(0, 0, 1),
+        radius=10,
+        height=40,
+        resolution=64,
+    ).save(part_path)
+
+    warnings = []
+
+    def unexpected_dialog(*args, **kwargs):
+        raise AssertionError(f"Unexpected modal dialog: {args[1:3]!r}")
+
+    monkeypatch.setattr(QMessageBox, "critical", unexpected_dialog)
+    monkeypatch.setattr(QMessageBox, "information", unexpected_dialog)
+    monkeypatch.setattr(
+        QMessageBox, "warning",
+        lambda *_args, **kwargs: warnings.append(_args[2] if len(_args) > 2 else ""),
+    )
+
+    output_path = tmp_path / "turning_sequence.nc"
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda *_args, **_kwargs: (str(output_path), "FANUC NC (*.nc)"),
+    )
+
+    window = MainWindow()
+    try:
+        lathe_index = window.machine_type.findData("lathe")
+        assert lathe_index >= 0
+        window.machine_type.setCurrentIndex(lathe_index)
+        window.import_model_path(str(part_path))
+        window.calculate_stock()
+
+        window.calculate_toolpath()
+        assert window.operation_records[0]["operation_type"] == "turning_od"
+
+        facing_index = window.turning_strategy_combo.findData("turning_facing")
+        assert facing_index >= 0
+        window.turning_strategy_combo.setCurrentIndex(facing_index)
+        back_index = window.turning_face_combo.findData("back")
+        assert back_index >= 0
+        window.turning_face_combo.setCurrentIndex(back_index)
+        window.calculate_toolpath()
+
+        assert len(window.operation_records) == 2
+        assert {item["tool_id"] for item in window.operation_records} == {"turn_cnmg_right"}
+        profile_index = window.post_profile_combo.findData("fanuc_turning")
+        assert profile_index >= 0
+        window.post_profile_combo.setCurrentIndex(profile_index)
+
+        window.export_fanuc_turning_nc()
+
+        assert output_path.is_file()
+        program = output_path.read_text(encoding="utf-8")
+        assert program.count("T0101") == 2
+        assert program.count("M00") == 2
+        assert program.count("M30") == 1
+        assert "(ORDERED TURNING PREVIEWS - ONE SHARED TOOL AND OFFSET)" in program
+        assert len(warnings) == 1
+        assert "последовательность из 2 токарных операций" in warnings[0]
+    finally:
+        window.close()
+        qapp.processEvents()

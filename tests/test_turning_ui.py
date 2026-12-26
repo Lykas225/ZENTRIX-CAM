@@ -286,7 +286,8 @@ def test_lathe_capability_note_matches_available_turning_strategies(qapp):
     assert "OD-продольное точение" in instance.operation_capability_note.text_value
     assert "торцевание" in instance.operation_capability_note.text_value
     assert "ID-расточка" in instance.operation_capability_note.text_value
-    assert "одной выбранной операции" in instance.operation_capability_note.text_value
+    assert "одной операции" in instance.operation_capability_note.text_value
+    assert "одним инструментом и корректором" in instance.operation_capability_note.text_value
     assert instance.turning_operation_group.enabled is True
     assert instance.check_collisions_button.enabled is False
 

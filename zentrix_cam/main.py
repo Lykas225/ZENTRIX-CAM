@@ -85,6 +85,7 @@ from zentrix_cam.turning_tool_dialog import TurningToolDialog
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
     generate_fanuc_turning_program,
+    generate_fanuc_turning_sequence_program,
 )
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
@@ -1654,7 +1655,8 @@ class MainWindow(QMainWindow):
                 "Доступны предварительные OD-продольное точение, торцевание и "
                 "ID-расточка при заданном предварительном отверстии. Канавки, "
                 "отрезка, резьба и профилирование не реализованы. FANUC NC "
-                "формируется для одной выбранной операции и остаётся preview."
+                "формируется для одной операции либо последовательности операций "
+                "с одним инструментом и корректором; это остаётся preview."
             )
         elif machine_type == "mill_turn":
             message = (
@@ -2179,60 +2181,91 @@ class MainWindow(QMainWindow):
             )
             return
         record = self.operation_records[index]
-        if record.get("operation_type") not in {"turning_od", "turning_facing", "turning_id"}:
+        supported_types = {"turning_od", "turning_facing", "turning_id"}
+        if record.get("operation_type") not in supported_types:
             QMessageBox.warning(
                 self, "Неподдерживаемая операция",
                 "Токарный FANUC preview поддерживает OD, торцевание и ограниченное ID-растачивание.",
             )
             return
-        path = self.operation_toolpaths.get(record["id"])
-        if path is None:
-            QMessageBox.information(
-                self, "Нет траектории",
-                "Сначала рассчитайте выбранную токарную операцию.",
-            )
-            return
+
+        all_same_tool = (
+            len(self.operation_records) > 1
+            and all(item.get("operation_type") in supported_types for item in self.operation_records)
+            and len({item.get("tool_id") for item in self.operation_records}) == 1
+        )
+        sequence_records = self.operation_records if all_same_tool else [record]
 
         try:
-            turning_tool = self.available_turning_tools().get(record.get("tool_id"))
+            available_tools = self.available_turning_tools()
+            turning_tool = available_tools.get(record.get("tool_id"))
             if turning_tool is None:
                 raise ValueError("Токарный инструмент операции отсутствует в библиотеке проекта.")
             turning_tool.validate()
-            spindle_rpm = int(record["parameters"]["spindle_rpm"])
-            cut_moves = [move for move in path.moves if move.motion == "cut"]
-            if not cut_moves:
-                raise ValueError("В траектории нет движений резания.")
-            for move in cut_moves:
-                validate_turning_tool_limits(
-                    turning_tool, spindle_rpm=spindle_rpm,
-                    feed_rate_mm_min=move.feed_rate_mm_min,
-                )
             origin = get_wcs_origin(
                 self.stock_result,
                 mode=self.wcs_mode.currentData(),
             )
-            program = generate_fanuc_turning_program(
-                path,
-                self.current_machine(),
-                self.stock_result,
-                origin,
-                FanucTurningPostConfig(
-                    operation_mode=record["operation_type"],
+            steps = []
+            for sequence_record in sequence_records:
+                operation_type = sequence_record.get("operation_type")
+                if operation_type not in supported_types:
+                    raise ValueError("В последовательности обнаружена неподдерживаемая токарная операция.")
+                if sequence_record.get("tool_id") != record.get("tool_id"):
+                    raise ValueError("Для последовательности требуется один общий токарный инструмент.")
+                toolpath = self.operation_toolpaths.get(sequence_record["id"])
+                if toolpath is None:
+                    raise ValueError(
+                        f"Для операции «{sequence_record.get('name', operation_type)}» "
+                        "не найдена рассчитанная траектория."
+                    )
+                operation_tool = available_tools.get(sequence_record.get("tool_id"))
+                if operation_tool is None:
+                    raise ValueError("Токарный инструмент операции отсутствует в библиотеке проекта.")
+                operation_tool.validate()
+                spindle_rpm = int(sequence_record["parameters"]["spindle_rpm"])
+                cut_moves = [move for move in toolpath.moves if move.motion == "cut"]
+                if not cut_moves:
+                    raise ValueError("В траектории нет движений резания.")
+                for move in cut_moves:
+                    validate_turning_tool_limits(
+                        operation_tool,
+                        spindle_rpm=spindle_rpm,
+                        feed_rate_mm_min=move.feed_rate_mm_min,
+                    )
+                config = FanucTurningPostConfig(
+                    operation_mode=operation_type,
                     program_number=int(self.nc_program_number.value()),
                     tool_number=int(self.nc_tool_number.value()),
                     geometry_offset_number=int(self.turning_offset_number.value()),
-                    spindle_rpm=int(record["parameters"]["spindle_rpm"]),
+                    spindle_rpm=spindle_rpm,
                     work_offset="G54",
                     initial_bore_diameter_mm=(
-                        float(record["parameters"]["initial_bore_diameter_mm"])
-                        if record["operation_type"] == "turning_id" else None
+                        float(sequence_record["parameters"]["initial_bore_diameter_mm"])
+                        if operation_type == "turning_id" else None
                     ),
-                ),
+                )
+                steps.append((toolpath, config))
+
+            if len(steps) > 1:
+                program = generate_fanuc_turning_sequence_program(
+                    steps, self.current_machine(), self.stock_result, origin,
+                )
+            else:
+                program = generate_fanuc_turning_program(
+                    steps[0][0],
+                    self.current_machine(),
+                    self.stock_result,
+                    origin,
+                    steps[0][1],
+                )
+            suffix = (
+                "_fanuc_turning_sequence_preview.nc"
+                if len(steps) > 1 else "_fanuc_turning_preview.nc"
             )
             default_name = (
-                f"{Path(self.part_path).stem}_fanuc_turning_preview.nc"
-                if self.part_path
-                else "zentrix_fanuc_turning_preview.nc"
+                f"{Path(self.part_path).stem}{suffix}"
+                if self.part_path else f"zentrix{suffix}"
             )
             filename, _ = QFileDialog.getSaveFileName(
                 self,
@@ -2246,16 +2279,28 @@ class MainWindow(QMainWindow):
             self.file_label.setText(
                 f"Токарный NC preview сохранён: {output.name}"
             )
+            if len(steps) > 1:
+                sequence_notice = (
+                    f"Создана последовательность из {len(steps)} токарных операций "
+                    "с одним инструментом и общим корректором. Межоперационные "
+                    "переходы отводят инструмент ниже переднего торца и наружу "
+                    "габарита заготовки; патрон и кулачки не моделируются. "
+                )
+            else:
+                sequence_notice = (
+                    "Создан общий FANUC 2-осевой preview для одной токарной операции. "
+                    "X выведен в диаметрах, Z — относительно G54. "
+                    "Для ID используется введённый исходный диаметр отверстия. "
+                )
             QMessageBox.warning(
                 self,
                 "Токарный NC — только предварительный просмотр",
-                "Создан общий FANUC 2-осевой preview для одной токарной операции. "
-                "X выведен в диаметрах, Z — относительно G54. Для ID используется введённый исходный диаметр отверстия.\n\n"
-                "Код НЕ проверен на конкретном станке и не разрешён для запуска. "
+                sequence_notice
+                + "Код НЕ проверен на конкретном станке и не разрешён для запуска. "
                 f"Инструмент: {turning_tool.name}; ориентация {turning_tool.orientation_code}; "
                 "проверьте T/корректор, направление шпинделя, патрон, кулачки, заднюю бабку, G54 "
-                "и все безопасные перемещения "
-                "в симуляторе конкретного ЧПУ. В программе оставлена остановка M00.",
+                "и все безопасные перемещения в симуляторе конкретного ЧПУ. "
+                "В программе оставлена остановка M00.",
             )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка токарного FANUC preview", str(exc))
