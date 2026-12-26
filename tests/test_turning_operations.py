@@ -37,6 +37,8 @@ def test_od_preview_generates_connected_radial_passes_and_axial_cuts():
     assert result.lane_count == len(result.pass_levels_mm)
     assert result.lane_count >= 2
     assert result.estimated_time_seconds > 0
+    assert any("отдельным постпроцессором" in warning for warning in result.warnings)
+    assert not any("NC-экспорт для точения отключён" in warning for warning in result.warnings)
     assert len([move for move in result.moves if move.motion == "cut"]) == result.lane_count
     for previous, current in zip(result.moves, result.moves[1:]):
         assert previous.end == pytest.approx(current.start)
