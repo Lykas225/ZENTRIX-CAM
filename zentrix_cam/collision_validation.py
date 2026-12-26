@@ -368,6 +368,11 @@ def check_mesh_collisions(
     cutter_radius = float(tool.diameter_mm) / 2.0 + clearance
     holder_radius = holder_diameter / 2.0 + clearance
     stickout = float(tool.stickout_mm)
+    # Keep pose spacing fine enough relative to the smallest cylindrical
+    # envelope. A caller may request a coarser step for speed, but that must
+    # never silently reduce collision coverage below this conservative cap.
+    requested_sample_step = sample_step
+    sample_step = min(sample_step, 0.25, cutter_radius / 2.0, holder_radius / 2.0)
     cutter_unit = pv.Cylinder(
         center=(0.0, 0.0, stickout / 2.0),
         direction=(0.0, 0.0, 1.0),
@@ -433,6 +438,12 @@ def check_mesh_collisions(
         issues=tuple(issues),
         warnings=(
             f"Проверено {checked_poses} дискретных положений инструмента/державки по треугольным поверхностям VTK.",
+            (
+                f"Запрошенный шаг {requested_sample_step:.3f} мм автоматически уменьшен до "
+                f"{sample_step:.3f} мм для более плотной проверки."
+                if sample_step < requested_sample_step - _TOL
+                else "Использован запрошенный шаг дискретизации."
+            ),
             "Проверка точная для пересечения поверхностей в проверяемых положениях, но перемещение между положениями дискретизировано; очень узкое столкновение может быть пропущено.",
             "Инструмент и держатель представлены цилиндрами вдоль оси Z; реальный профиль фрезы, цанги, переходники и наклонные оси не моделируются.",
             "Проверяются только переданные замкнутые mesh-препятствия. Заготовка, CAD-деталь, шпиндель, стол, корпус станка и кинематика проверяются только при отдельном моделировании.",

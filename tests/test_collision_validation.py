@@ -274,3 +274,28 @@ def test_turning_fixture_check_rejects_duplicate_fixture_ids():
         check_turning_fixture_collisions(
             make_turning_path(), TURNING_TOOL_LIBRARY["turn_cnmg_right"], fixtures
         )
+
+
+def test_mesh_collision_caps_coarse_requested_sampling_to_detect_narrow_obstacle():
+    import pyvista as pv
+
+    tool = TOOL_LIBRARY["em6"]
+    obstacle = pv.Cube(
+        center=(0.5, 0, float(tool.stickout_mm) / 2.0),
+        x_length=0.2,
+        y_length=0.8,
+        z_length=0.8,
+    )
+    report = check_mesh_collisions(
+        make_path(start=(-5, 0, 0), end=(5, 0, 0)),
+        tool,
+        [MeshObstacle("thin", "Тонкий зажим", obstacle)],
+        holder_diameter_mm=20,
+        holder_length_mm=30,
+        max_sample_step_mm=10.0,
+    )
+
+    assert not report.is_clear
+    assert any(issue.component == "cutter" for issue in report.issues)
+    assert report.checked_poses > 3
+    assert any("автоматически уменьшен" in warning for warning in report.warnings)
