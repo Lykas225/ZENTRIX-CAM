@@ -107,6 +107,22 @@ def test_od_preview_rejects_invalid_or_over_limit_parameters(field, value, messa
         make_preview(**{field: value})
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("target_diameter_mm", True, "числовыми значениями"),
+        ("radial_depth_per_pass_mm", False, "числовыми значениями"),
+        ("feed_rate_mm_min", "180", "числовыми значениями"),
+        ("safe_clearance_mm", 10**400, "конечными числами"),
+        ("max_feed_mm_min", math.inf, "конечными числами"),
+        ("max_spindle_rpm", True, "Предел оборотов должен быть целым числом"),
+    ],
+)
+def test_od_preview_rejects_boolean_non_numeric_and_overflow_values(field, value, message):
+    with pytest.raises(ValueError, match=message):
+        make_preview(**{field: value})
+
+
 def test_od_preview_rejects_rectangular_stock():
     model = SimpleNamespace(
         n_points=8,
