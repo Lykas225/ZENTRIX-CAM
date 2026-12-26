@@ -54,16 +54,21 @@ def generate_fanuc_turning_program(
     initial_bore_radius = None
     if config.operation_mode == "turning_id":
         bore_diameter = config.initial_bore_diameter_mm
-        if (
-            isinstance(bore_diameter, bool)
-            or not isinstance(bore_diameter, (int, float))
-            or not math.isfinite(float(bore_diameter))
-            or float(bore_diameter) <= 0
-        ):
+        if isinstance(bore_diameter, bool) or not isinstance(bore_diameter, (int, float)):
             raise ValueError(
                 "Исходный диаметр отверстия должен быть положительным конечным числом."
             )
-        initial_bore_radius = float(bore_diameter) / 2.0
+        try:
+            bore_diameter_value = float(bore_diameter)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError(
+                "Исходный диаметр отверстия должен быть положительным конечным числом."
+            ) from None
+        if not math.isfinite(bore_diameter_value) or bore_diameter_value <= 0:
+            raise ValueError(
+                "Исходный диаметр отверстия должен быть положительным конечным числом."
+            )
+        initial_bore_radius = bore_diameter_value / 2.0
     if config.work_offset != "G54":
         raise ValueError("В первой версии токарного поста разрешена только G54.")
 

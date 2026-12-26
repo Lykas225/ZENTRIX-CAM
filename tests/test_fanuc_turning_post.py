@@ -258,7 +258,7 @@ def test_turning_post_outputs_id_boring_and_requires_initial_bore():
     assert "X12" in program
 
 
-@pytest.mark.parametrize("invalid_diameter", [True, False, 0, -1.0, float("nan"), float("inf"), "8"])
+@pytest.mark.parametrize("invalid_diameter", [True, False, 0, -1.0, float("nan"), float("inf"), "8", 10**400])
 def test_turning_post_rejects_invalid_initial_bore_diameter(invalid_diameter):
     path, stock, origin = sample_id_boring()
     with pytest.raises(ValueError, match="положительным конечным числом"):
