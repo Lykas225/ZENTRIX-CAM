@@ -1898,6 +1898,9 @@ class MainWindow(QMainWindow):
             )
             return
         try:
+            # Clear stale previews before attempting a new strategy calculation.
+            self.stock_simulation_result = None
+            self.turning_simulation_result = None
             machine = self.current_machine()
             turning_combo = getattr(self, "turning_form_tool_combo", None)
             turning_tool_id = (

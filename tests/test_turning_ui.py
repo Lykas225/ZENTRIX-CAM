@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLabel, QFormLayout, QGroupBox
+from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLabel, QFormLayout, QGroupBox, QMessageBox
 
 from zentrix_cam.cam_library import MACHINE_LIBRARY
 from zentrix_cam.cam_operations import make_operation_record, TURNING_PREVIEW_TOOL_ID
@@ -470,3 +470,40 @@ def test_apply_turning_id_operation_restores_boring_tool_and_dimensions(qapp):
     assert controls["turning_initial_bore"].value() == pytest.approx(14.0)
     assert controls["turning_target_diameter"].value() == pytest.approx(16.0)
     assert controls["turning_bore_depth"].value() == pytest.approx(20.0)
+
+
+def test_failed_turning_recalculation_clears_stale_simulation(qapp, monkeypatch):
+    machine, controls = make_lathe_controls()
+    controls["turning_strategy_combo"].addItem("Unsupported", "turning_thread")
+    controls["turning_strategy_combo"].setCurrentIndex(
+        controls["turning_strategy_combo"].findData("turning_thread")
+    )
+    tool_combo = QComboBox()
+    tool_combo.addItem("OD CNMG", "turn_cnmg_right")
+    instance = SimpleNamespace(
+        machine_type=machine,
+        stock_result=cylindrical_stock(),
+        current_machine=lambda: MACHINE_LIBRARY["lathe"],
+        available_turning_tools=lambda: TURNING_TOOL_LIBRARY,
+        turning_form_tool_combo=tool_combo,
+        turning_strategy_combo=controls["turning_strategy_combo"],
+        turning_target_diameter=controls["turning_target_diameter"],
+        turning_radial_step=controls["turning_radial_step"],
+        turning_initial_bore=controls["turning_initial_bore"],
+        turning_bore_depth=controls["turning_bore_depth"],
+        turning_feed=controls["turning_feed"],
+        turning_rpm=controls["turning_rpm"],
+        turning_clearance=controls["turning_clearance"],
+        turning_face_combo=controls["turning_face_combo"],
+        stock_simulation_result=object(),
+        turning_simulation_result=object(),
+        toolpath_result=object(),
+        refresh_scene=lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args, **_kwargs: None)
+
+    MainWindow.calculate_turning_preview(instance)
+
+    assert instance.stock_simulation_result is None
+    assert instance.turning_simulation_result is None
+    assert instance.toolpath_result is None
