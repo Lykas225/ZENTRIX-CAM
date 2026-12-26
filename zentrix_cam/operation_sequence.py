@@ -53,13 +53,20 @@ def combine_operation_toolpaths(
     for item in operations:
         parameters = item.get("parameters", {})
         try:
-            rpm_values.add(int(parameters["spindle_rpm"]))
-            clearance_values.add(float(parameters["safe_clearance_mm"]))
+            rpm = float(parameters["spindle_rpm"])
+            clearance = float(parameters["safe_clearance_mm"])
         except (KeyError, TypeError, ValueError):
             raise ValueError(
                 f"Операция «{item.get('name', item.get('id'))}» не содержит "
                 "корректные обороты или безопасный зазор."
             ) from None
+        if not math.isfinite(rpm) or rpm < 1 or not rpm.is_integer():
+            raise ValueError(
+                f"Операция «{item.get('name', item.get('id'))}»: обороты шпинделя "
+                "должны быть конечным положительным целым числом."
+            )
+        rpm_values.add(int(rpm))
+        clearance_values.add(clearance)
     if len(rpm_values) != 1:
         raise ValueError(
             "Общий FANUC-файл пока поддерживает только одинаковые обороты "
