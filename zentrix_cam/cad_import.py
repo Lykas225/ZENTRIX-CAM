@@ -7,6 +7,58 @@ import pyvista as pv
 from zentrix_cam.inventor_bridge import convert_ipt_to_step
 
 
+def _validate_surface_mesh(mesh: pv.DataSet, source: str) -> pv.PolyData:
+    """Return a finite, non-degenerate triangular surface suitable for CAM."""
+    if mesh is None or mesh.n_points < 3 or mesh.n_cells < 1:
+        raise RuntimeError(f"В файле {source} не найдена поверхность для обработки.")
+
+    points = np.asarray(mesh.points, dtype=float)
+    if points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all():
+        raise RuntimeError(f"Файл {source} содержит некорректные или бесконечные координаты.")
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        extents = np.ptp(points, axis=0)
+    if not np.isfinite(extents).all() or not np.any(extents > 0):
+        raise RuntimeError(f"Файл {source} содержит некорректные габариты модели.")
+
+    surface = mesh.extract_surface().triangulate()
+    if surface.n_points < 3 or surface.n_cells < 1:
+        raise RuntimeError(f"В файле {source} нет треугольных граней для обработки.")
+
+    faces = np.asarray(surface.faces, dtype=np.int64)
+    if faces.size == 0 or faces.size % 4:
+        raise RuntimeError(f"Файл {source} содержит некорректную структуру полигонов.")
+
+    triangles = faces.reshape((-1, 4))
+    if not np.all(triangles[:, 0] == 3):
+        raise RuntimeError(f"Не удалось триангулировать поверхность файла {source}.")
+
+    triangle_points = np.asarray(surface.points, dtype=float)[triangles[:, 1:]]
+    if not np.isfinite(triangle_points).all():
+        raise RuntimeError(f"Файл {source} содержит некорректные координаты граней.")
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        cross = np.cross(
+            triangle_points[:, 1] - triangle_points[:, 0],
+            triangle_points[:, 2] - triangle_points[:, 0],
+        )
+        doubled_areas = np.sqrt(np.sum(cross * cross, axis=1))
+        scale = float(np.max(extents))
+        minimum_area_measure = scale * scale * np.finfo(float).eps * 32.0
+
+    if (
+        not np.isfinite(doubled_areas).all()
+        or not np.isfinite(minimum_area_measure)
+        or np.any(doubled_areas <= minimum_area_measure)
+    ):
+        raise RuntimeError(
+            f"Файл {source} содержит вырожденные или слишком малые грани. "
+            "Проверьте исходную CAD-геометрию."
+        )
+
+    return surface
+
+
 def _read_ocp_shape(filename: str, kind: str):
     from OCP.IFSelect import IFSelect_RetDone
     from OCP.STEPControl import STEPControl_Reader
@@ -33,6 +85,8 @@ def _shape_to_mesh(shape):
 
     mesher = BRepMesh_IncrementalMesh(shape, 0.2, False, 0.35, True)
     mesher.Perform()
+    if not mesher.IsDone():
+        raise RuntimeError("Open CASCADE не смог триангулировать CAD-геометрию.")
 
     points, faces = [], []
     offset = 0
@@ -62,10 +116,11 @@ def _shape_to_mesh(shape):
     if not points or not faces:
         raise RuntimeError("Не удалось построить сетку для отображения модели.")
 
-    return pv.PolyData(
+    mesh = pv.PolyData(
         np.asarray(points, dtype=float),
-        np.asarray(faces, dtype=np.int64)
+        np.asarray(faces, dtype=np.int64),
     )
+    return _validate_surface_mesh(mesh, "CAD-модели")
 
 
 def load_cad(filename: str) -> pv.PolyData:
@@ -73,10 +128,7 @@ def load_cad(filename: str) -> pv.PolyData:
     suffix = path.suffix.lower()
 
     if suffix == ".stl":
-        mesh = pv.read(str(path))
-        if mesh.n_points == 0:
-            raise RuntimeError("STL пуст или повреждён.")
-        return mesh
+        return _validate_surface_mesh(pv.read(str(path)), path.name)
 
     if suffix in (".step", ".stp"):
         shape = _read_ocp_shape(path, "step")
