@@ -256,3 +256,18 @@ def test_validator_rejects_overflow_and_boolean_move_coordinates_and_feed():
     moves[cut_index] = replace(moves[cut_index], feed_rate_mm_min=10**400)
     with pytest.raises(ValueError, match="конечное число"):
         validate(replace(path, moves=tuple(moves)), stock, tool)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"feed_rate_mm_min": True}, "конечными числами"),
+        ({"stepover_percent": "40"}, "конечными числами"),
+        ({"total_depth_mm": 10**400}, "конечными числами"),
+        ({"spindle_rpm": True}, "целым числом"),
+    ],
+)
+def test_facing_toolpath_rejects_boolean_string_overflow_and_boolean_rpm(kwargs, message):
+    stock = make_stock()
+    with pytest.raises(ValueError, match=message):
+        generate_facing_toolpath(stock, TOOL_LIBRARY["em10"], **kwargs)

@@ -252,3 +252,31 @@ def test_contour_rejects_invalid_dimensions_and_mode():
         generate_rectangular_contour_toolpath(
             stock(), TOOL_LIBRARY["em6"], corner_radius_mm=20,
         )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"center_x_mm": True}, "конечными числами"),
+        ({"width_mm": "24"}, "конечными числами"),
+        ({"safe_clearance_mm": 10**400}, "конечными числами"),
+        ({"max_segments_per_circle": True}, "целым числом"),
+    ],
+)
+def test_2d_operations_reject_boolean_string_overflow_and_boolean_limits(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        generate_circular_pocket_toolpath(stock(), TOOL_LIBRARY["em6"], **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"start_x_mm": False}, "конечными числами"),
+        ({"spacing_x_mm": "10"}, "конечными числами"),
+        ({"total_depth_mm": 10**400}, "конечными числами"),
+        ({"columns": True}, "Количество отверстий"),
+    ],
+)
+def test_drilling_rejects_boolean_string_overflow_and_boolean_counts(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        generate_drilling_pattern_toolpath(stock(), TOOL_LIBRARY["drill8"], **kwargs)

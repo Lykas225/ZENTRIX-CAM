@@ -12,6 +12,18 @@ from zentrix_cam.cam_setup import StockResult
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 
 
+def _validate_numeric_values(values, message: str) -> None:
+    """Reject booleans, non-numeric inputs and values outside finite float range."""
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+        raise ValueError(message)
+    try:
+        finite_values = tuple(float(value) for value in values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(message) from None
+    if not all(math.isfinite(value) for value in finite_values):
+        raise ValueError(message)
+
+
 def _validate_common(
     stock: StockResult,
     tool: ToolDefinition,
@@ -32,8 +44,7 @@ def _validate_common(
         raise ValueError("Для вертикального врезания требуется фреза с подтверждённой осевой режущей способностью.")
     values = (total_depth_mm, depth_per_pass_mm, feed_rate_mm_min,
               rapid_rate_mm_min, safe_clearance_mm, minimum_skin_mm)
-    if not all(math.isfinite(float(value)) for value in values):
-        raise ValueError("Параметры операции должны быть конечными числами.")
+    _validate_numeric_values(values, "Параметры операции должны быть конечными числами.")
     if total_depth_mm <= 0 or depth_per_pass_mm <= 0:
         raise ValueError("Глубина и глубина за проход должны быть больше нуля.")
     if feed_rate_mm_min <= 0 or rapid_rate_mm_min <= 0 or safe_clearance_mm <= 0:
@@ -111,8 +122,7 @@ def generate_rectangular_pocket_toolpath(
         minimum_skin_mm=minimum_skin_mm,
     )
     extra = (center_x_mm, center_y_mm, width_mm, height_mm, stepover_percent)
-    if not all(math.isfinite(float(v)) for v in extra):
-        raise ValueError("Размеры и координаты кармана должны быть конечными числами.")
+    _validate_numeric_values(extra, "Размеры и координаты кармана должны быть конечными числами.")
     if width_mm <= tool.diameter_mm or height_mm <= tool.diameter_mm:
         raise ValueError("Размеры кармана должны быть больше диаметра фрезы.")
     if not 10.0 <= stepover_percent <= 80.0:
@@ -190,8 +200,7 @@ def generate_linear_slot_toolpath(
         minimum_skin_mm=minimum_skin_mm,
     )
     values = (start_x_mm, start_y_mm, end_x_mm, end_y_mm)
-    if not all(math.isfinite(float(v)) for v in values):
-        raise ValueError("Координаты паза должны быть конечными числами.")
+    _validate_numeric_values(values, "Координаты паза должны быть конечными числами.")
     xmin, xmax, ymin, ymax, _zmin, stock_top = bounds
     radius = tool.diameter_mm / 2.0
     if math.dist((start_x_mm, start_y_mm), (end_x_mm, end_y_mm)) <= 1e-9:
@@ -251,15 +260,14 @@ def generate_circular_pocket_toolpath(
         minimum_skin_mm=minimum_skin_mm,
     )
     values = (center_x_mm, center_y_mm, diameter_mm, stepover_percent, chord_tolerance_mm)
-    if not all(math.isfinite(float(value)) for value in values):
-        raise ValueError("Размеры и координаты круглого кармана должны быть конечными числами.")
+    _validate_numeric_values(values, "Размеры и координаты круглого кармана должны быть конечными числами.")
     if diameter_mm <= tool.diameter_mm:
         raise ValueError("Диаметр круглого кармана должен быть больше диаметра фрезы.")
     if not 10.0 <= stepover_percent <= 80.0:
         raise ValueError("Перекрытие должно находиться в диапазоне 10–80%.")
     if chord_tolerance_mm <= 0:
         raise ValueError("Допуск линеаризации окружности должен быть больше нуля.")
-    if not isinstance(max_segments_per_circle, int) or max_segments_per_circle < 24:
+    if isinstance(max_segments_per_circle, bool) or not isinstance(max_segments_per_circle, int) or max_segments_per_circle < 24:
         raise ValueError("Лимит сегментов окружности должен быть целым числом не меньше 24.")
 
     xmin, xmax, ymin, ymax, _zmin, stock_top = bounds
@@ -364,8 +372,7 @@ def generate_rectangular_contour_toolpath(
     )
     values = (center_x_mm, center_y_mm, width_mm, height_mm,
               corner_radius_mm, chord_tolerance_mm)
-    if not all(math.isfinite(float(value)) for value in values):
-        raise ValueError("Размеры и координаты контура должны быть конечными числами.")
+    _validate_numeric_values(values, "Размеры и координаты контура должны быть конечными числами.")
     if contour_mode not in ("external", "internal"):
         raise ValueError("Режим контура должен быть external или internal.")
     if width_mm <= 0 or height_mm <= 0:
@@ -374,7 +381,7 @@ def generate_rectangular_contour_toolpath(
         raise ValueError("Радиус угла должен быть от нуля до половины меньшего размера.")
     if chord_tolerance_mm <= 0:
         raise ValueError("Допуск линеаризации контура должен быть больше нуля.")
-    if not isinstance(max_segments_per_corner, int) or max_segments_per_corner < 2:
+    if isinstance(max_segments_per_corner, bool) or not isinstance(max_segments_per_corner, int) or max_segments_per_corner < 2:
         raise ValueError("Лимит сегментов угла должен быть целым числом не меньше двух.")
 
     tool_radius = tool.diameter_mm / 2.0
@@ -502,9 +509,10 @@ def generate_drilling_pattern_toolpath(
     numeric = (start_x_mm, start_y_mm, spacing_x_mm, spacing_y_mm,
                total_depth_mm, feed_rate_mm_min, rapid_rate_mm_min,
                safe_clearance_mm, minimum_skin_mm)
-    if not all(math.isfinite(float(value)) for value in numeric):
-        raise ValueError("Параметры сверления должны быть конечными числами.")
-    if not isinstance(columns, int) or not isinstance(rows, int) or not (1 <= columns <= 50 and 1 <= rows <= 50):
+    _validate_numeric_values(numeric, "Параметры сверления должны быть конечными числами.")
+    if (isinstance(columns, bool) or isinstance(rows, bool) or
+            not isinstance(columns, int) or not isinstance(rows, int) or
+            not (1 <= columns <= 50 and 1 <= rows <= 50)):
         raise ValueError("Количество отверстий по каждой оси должно быть от 1 до 50.")
     if columns * rows > 500:
         raise ValueError("В одной операции допускается не более 500 отверстий.")

@@ -65,8 +65,16 @@ def generate_facing_toolpath(
         feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm,
         minimum_skin_mm,
     )
-    if not all(math.isfinite(float(value)) for value in numeric_values):
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in numeric_values):
         raise ValueError("Параметры траектории должны быть конечными числами.")
+    try:
+        finite_values = tuple(float(value) for value in numeric_values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Параметры траектории должны быть конечными числами.") from None
+    if not all(math.isfinite(value) for value in finite_values):
+        raise ValueError("Параметры траектории должны быть конечными числами.")
+    if isinstance(spindle_rpm, bool) or not isinstance(spindle_rpm, int):
+        raise ValueError("Обороты шпинделя должны быть целым числом.")
     if not 10.0 <= stepover_percent <= 80.0:
         raise ValueError("Перекрытие должно находиться в диапазоне 10–80%.")
     if total_depth_mm <= 0 or depth_per_pass_mm <= 0:
