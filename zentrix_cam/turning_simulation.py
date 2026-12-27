@@ -48,24 +48,38 @@ def simulate_turning_stock_sequence(
     if not sequence:
         raise ValueError("Для симуляции точения нужна хотя бы одна операция.")
 
-    resolution = float(resolution_mm)
+    if isinstance(resolution_mm, bool) or not isinstance(resolution_mm, (int, float)):
+        raise ValueError("Шаг осевой сетки должен быть конечным числом больше нуля.")
+    try:
+        resolution = float(resolution_mm)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Шаг осевой сетки должен быть конечным числом больше нуля.") from None
     if not math.isfinite(resolution) or resolution <= 0:
         raise ValueError("Шаг осевой сетки должен быть конечным числом больше нуля.")
-    if not isinstance(max_z_samples, int) or max_z_samples < 2:
+    if isinstance(max_z_samples, bool) or not isinstance(max_z_samples, int) or max_z_samples < 2:
         raise ValueError("Лимит осевой сетки должен быть целым числом не меньше двух.")
-    if not isinstance(angular_segments, int) or angular_segments < 8:
+    if isinstance(angular_segments, bool) or not isinstance(angular_segments, int) or angular_segments < 8:
         raise ValueError("Для вращательной сетки требуется не менее восьми угловых сегментов.")
 
-    bounds = tuple(float(value) for value in stock.bounds)
-    model_bounds = tuple(float(value) for value in stock.model_bounds)
+    try:
+        bounds = tuple(float(value) for value in stock.bounds)
+        model_bounds = tuple(float(value) for value in stock.model_bounds)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Границы заготовки или CAD-модели содержат некорректные координаты.") from None
     if len(bounds) != 6 or len(model_bounds) != 6 or not all(
         math.isfinite(value) for value in (*bounds, *model_bounds)
     ):
         raise ValueError("Границы заготовки или CAD-модели содержат некорректные координаты.")
     stock_zmin, stock_zmax = bounds[4], bounds[5]
     model_zmin, model_zmax = model_bounds[4], model_bounds[5]
-    center_x, center_y = float(stock.center[0]), float(stock.center[1])
-    stock_radius = float(stock.dimensions[0]) / 2.0
+    try:
+        center_x, center_y = float(stock.center[0]), float(stock.center[1])
+        stock_radius = float(stock.dimensions[0]) / 2.0
+    except (IndexError, OverflowError, TypeError, ValueError):
+        raise ValueError("Центр или радиус заготовки содержит некорректные значения.") from None
+    axial_spans = (stock_zmax - stock_zmin, model_zmax - model_zmin)
+    if not all(math.isfinite(value) for value in axial_spans):
+        raise ValueError("Размеры заготовки и CAD-модели должны быть конечными числами.")
     if stock_zmax <= stock_zmin or model_zmax <= model_zmin or stock_radius <= 0:
         raise ValueError("Размеры цилиндрической заготовки должны быть положительными.")
     if not all(math.isfinite(value) for value in (center_x, center_y, stock_radius)):
@@ -97,9 +111,16 @@ def simulate_turning_stock_sequence(
         if operation_type != "turning_id":
             continue
         try:
-            bore_diameter = float(parameters["initial_bore_diameter_mm"])
-            bore_depth = float(parameters["bore_depth_mm"])
-        except (KeyError, TypeError, ValueError):
+            raw_diameter = parameters["initial_bore_diameter_mm"]
+            raw_depth = parameters["bore_depth_mm"]
+            if (
+                isinstance(raw_diameter, bool) or not isinstance(raw_diameter, (int, float))
+                or isinstance(raw_depth, bool) or not isinstance(raw_depth, (int, float))
+            ):
+                raise ValueError
+            bore_diameter = float(raw_diameter)
+            bore_depth = float(raw_depth)
+        except (KeyError, OverflowError, TypeError, ValueError):
             raise ValueError(
                 f"Операция {index}: для ID-расточки задайте исходный диаметр и глубину отверстия."
             ) from None
@@ -117,7 +138,10 @@ def simulate_turning_stock_sequence(
         inner[hole_mask] = np.maximum(inner[hole_mask], bore_diameter / 2.0)
 
     initial_area = math.pi * (outer * outer - inner * inner)
-    initial_volume = float(np.trapz(initial_area, z_values))
+    with np.errstate(over="ignore", invalid="ignore"):
+        initial_volume = float(np.trapz(initial_area, z_values))
+    if not math.isfinite(initial_volume):
+        raise ValueError("Расчётный объём заготовки выходит за числовой диапазон.")
     current_zmin, current_zmax = stock_zmin, stock_zmax
     cut_count = 0
 
@@ -209,8 +233,11 @@ def simulate_turning_stock_sequence(
     outer[~active] = 0.0
     inner[~active] = 0.0
     remaining_area = math.pi * (outer * outer - inner * inner)
-    remaining_volume = float(np.trapz(remaining_area, z_values))
-    removed_volume = max(0.0, initial_volume - remaining_volume)
+    with np.errstate(over="ignore", invalid="ignore"):
+        remaining_volume = float(np.trapz(remaining_area, z_values))
+        removed_volume = max(0.0, initial_volume - remaining_volume)
+    if not all(math.isfinite(value) for value in (remaining_volume, removed_volume)):
+        raise ValueError("Расчётный объём снятого материала выходит за числовой диапазон.")
     if removed_volume <= _TOL:
         raise ValueError("При заданном разрешении сетки снятие материала не обнаружено.")
 

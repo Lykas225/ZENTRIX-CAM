@@ -262,3 +262,38 @@ def test_repeated_operation_with_no_new_cut_is_valid_in_sequence():
     )
     assert repeated.removed_volume_mm3 == pytest.approx(0.0)
     assert np.array_equal(repeated.height_map_mm, first.height_map_mm)
+
+
+
+@pytest.mark.parametrize("resolution", [True, "0.5", 10**400])
+def test_simulation_rejects_boolean_text_and_overflow_resolution(resolution):
+    stock = make_stock()
+    path = generate_linear_slot_toolpath(stock, TOOL_LIBRARY["em6"], total_depth_mm=0.5)
+    with pytest.raises(ValueError, match="Шаг высотной сетки"):
+        simulate_2p5d_stock_removal(
+            stock, TOOL_LIBRARY["em6"], path, resolution_mm=resolution,
+        )
+
+
+def test_simulation_rejects_boolean_grid_limit():
+    stock = make_stock()
+    path = generate_linear_slot_toolpath(stock, TOOL_LIBRARY["em6"], total_depth_mm=0.5)
+    with pytest.raises(ValueError, match="Лимит ячеек"):
+        simulate_2p5d_stock_removal(
+            stock, TOOL_LIBRARY["em6"], path, max_grid_cells=True,
+        )
+
+
+def test_simulation_rejects_overflowing_toolpath_coordinates():
+    stock = make_stock()
+    path = ToolpathResult(
+        name="overflow",
+        moves=(ToolpathMove((0, 0, 20), (10**400, 0, 20), "cut", 100),),
+        pass_levels_mm=(20,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="координаты не являются числовыми тройками"):
+        simulate_2p5d_stock_removal(stock, TOOL_LIBRARY["em6"], path)

@@ -51,20 +51,30 @@ def simulate_2p5d_stock_removal(
         raise ValueError("Высотная визуализация первой версии поддерживает только прямоугольную заготовку.")
     if tool.kind != "end_mill":
         raise ValueError("Высотная визуализация поддерживает только плоскую концевую фрезу.")
-    resolution = float(resolution_mm)
+    if isinstance(resolution_mm, bool) or not isinstance(resolution_mm, (int, float)):
+        raise ValueError("Шаг высотной сетки должен быть конечным числом больше нуля.")
+    try:
+        resolution = float(resolution_mm)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Шаг высотной сетки должен быть конечным числом больше нуля.") from None
     if not math.isfinite(resolution) or resolution <= 0:
         raise ValueError("Шаг высотной сетки должен быть конечным числом больше нуля.")
-    if not isinstance(max_grid_cells, int) or max_grid_cells < 4:
+    if isinstance(max_grid_cells, bool) or not isinstance(max_grid_cells, int) or max_grid_cells < 4:
         raise ValueError("Лимит ячеек сетки должен быть целым числом не меньше четырёх.")
     if not toolpath.moves:
         raise ValueError("Для визуализации нужна рассчитанная траектория.")
 
-    bounds = tuple(float(value) for value in stock.bounds)
+    try:
+        bounds = tuple(float(value) for value in stock.bounds)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Границы заготовки содержат некорректные координаты.") from None
     if len(bounds) != 6 or not all(math.isfinite(value) for value in bounds):
         raise ValueError("Границы заготовки содержат некорректные координаты.")
     xmin, xmax, ymin, ymax, zmin, zmax = bounds
-    width, height = xmax - xmin, ymax - ymin
-    if width <= 0 or height <= 0 or zmax <= zmin:
+    width, height, depth = xmax - xmin, ymax - ymin, zmax - zmin
+    if not all(math.isfinite(value) for value in (width, height, depth)):
+        raise ValueError("Размеры заготовки должны быть конечными числами.")
+    if width <= 0 or height <= 0 or depth <= 0:
         raise ValueError("Размеры прямоугольной заготовки должны быть положительными.")
 
     nx = max(2, int(math.ceil(width / resolution)) + 1)
@@ -115,7 +125,7 @@ def simulate_2p5d_stock_removal(
         try:
             start = tuple(float(value) for value in move.start)
             end = tuple(float(value) for value in move.end)
-        except (TypeError, ValueError):
+        except (OverflowError, TypeError, ValueError):
             raise ValueError(f"Движение {index}: координаты не являются числовыми тройками.") from None
         if len(start) != 3 or len(end) != 3:
             raise ValueError(f"Движение {index}: ожидались координаты X, Y, Z.")

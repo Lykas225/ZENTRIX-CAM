@@ -103,3 +103,47 @@ def test_turning_simulation_rejects_bad_bore_and_unsupported_geometry():
         )
     with pytest.raises(ValueError, match="поддерживаемая стратегия"):
         simulate_turning_stock_sequence(stock, [(path, "turning_thread", {})])
+
+
+
+@pytest.mark.parametrize("resolution", [True, "0.5", 10**400])
+def test_turning_simulation_rejects_boolean_text_and_overflow_resolution(resolution):
+    path = toolpath(ToolpathMove((10, 0, 0), (10, 0, 20), "cut", 100))
+    with pytest.raises(ValueError, match="Шаг осевой сетки"):
+        simulate_turning_stock_sequence(
+            cylindrical_stock(), [(path, "turning_od", {})], resolution_mm=resolution,
+        )
+
+
+@pytest.mark.parametrize("limit_name,kwargs", [
+    ("max_z_samples", {"max_z_samples": True}),
+    ("angular_segments", {"angular_segments": True}),
+])
+def test_turning_simulation_rejects_boolean_grid_limits(limit_name, kwargs):
+    path = toolpath(ToolpathMove((10, 0, 0), (10, 0, 20), "cut", 100))
+    message = "Лимит осевой сетки" if limit_name == "max_z_samples" else "угловых сегментов"
+    with pytest.raises(ValueError, match=message):
+        simulate_turning_stock_sequence(
+            cylindrical_stock(), [(path, "turning_od", {})], **kwargs,
+        )
+
+
+@pytest.mark.parametrize("value", [True, 10**400])
+def test_turning_simulation_rejects_invalid_id_bore_numeric_values(value):
+    path = toolpath(ToolpathMove((3, 0, 0), (6, 0, 10), "cut", 100))
+    with pytest.raises(ValueError, match="исходный диаметр и глубину"):
+        simulate_turning_stock_sequence(
+            cylindrical_stock(),
+            [(path, "turning_id", {
+                "initial_bore_diameter_mm": value,
+                "bore_depth_mm": 10,
+            })],
+        )
+
+
+def test_turning_simulation_rejects_overflowing_toolpath_coordinates():
+    path = toolpath(ToolpathMove((10, 0, 0), (10**400, 0, 20), "cut", 100))
+    with pytest.raises(ValueError, match="координаты некорректны"):
+        simulate_turning_stock_sequence(
+            cylindrical_stock(), [(path, "turning_od", {})],
+        )
