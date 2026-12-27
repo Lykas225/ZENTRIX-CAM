@@ -154,7 +154,11 @@ def generate_facing_turning_preview(
               max_feed_mm_min, center_clearance_mm)
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
         raise ValueError("Параметры торцевания должны быть числовыми значениями.")
-    if not all(math.isfinite(float(value)) for value in values):
+    try:
+        finite_values = tuple(float(value) for value in values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Параметры торцевания должны быть конечными числами.") from None
+    if not all(math.isfinite(value) for value in finite_values):
         raise ValueError("Параметры торцевания должны быть конечными числами.")
     if min(feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm,
            max_feed_mm_min, center_clearance_mm) <= 0:
@@ -171,7 +175,7 @@ def generate_facing_turning_preview(
         stock_radius = float(stock.dimensions[0]) / 2.0
         center_x, center_y = float(stock.center[0]), float(stock.center[1])
         model_zmin, model_zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
-    except (TypeError, ValueError, IndexError):
+    except (OverflowError, TypeError, ValueError, IndexError):
         raise ValueError("Геометрия цилиндрической заготовки повреждена.") from None
     if not all(math.isfinite(value) for value in (stock_radius, center_x, center_y, model_zmin, model_zmax)):
         raise ValueError("Геометрия заготовки содержит некорректные значения.")
