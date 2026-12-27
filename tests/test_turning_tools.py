@@ -82,3 +82,24 @@ def test_turning_tool_limits_reject_feed_and_rpm_above_selected_tool():
         validate_turning_tool_limits(tool, spindle_rpm=tool.max_rpm + 1, feed_rate_mm_min=100.0)
     with pytest.raises(ValueError, match="ограничение выбранного резца"):
         validate_turning_tool_limits(tool, spindle_rpm=1000, feed_rate_mm_min=tool.max_feed_mm_min + 1.0)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("nose_radius_mm", 10**400),
+        ("max_feed_mm_min", 10**400),
+    ],
+)
+def test_turning_tool_rejects_numeric_overflow(field, value):
+    from dataclasses import replace
+
+    tool = replace(TURNING_TOOL_LIBRARY["turn_cnmg_right"], **{field: value})
+    with pytest.raises(ValueError, match="конечными числами"):
+        tool.validate()
+
+
+def test_turning_tool_limit_validation_rejects_feed_overflow():
+    tool = TURNING_TOOL_LIBRARY["turn_cnmg_right"]
+    with pytest.raises(ValueError, match="Подача токарного инструмента"):
+        validate_turning_tool_limits(tool, spindle_rpm=1000, feed_rate_mm_min=10**400)

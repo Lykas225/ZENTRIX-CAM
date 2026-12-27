@@ -18,6 +18,18 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 _TOL = 1e-7
 
 
+def _finite_number(value, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label}: требуется числовое значение.")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{label}: требуется конечное число.") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{label}: требуется конечное число.")
+    return number
+
+
 @dataclass(frozen=True)
 class FixtureBox:
     """Axis-aligned clamp/fixture box in the same XYZ millimetre frame as CAM."""
@@ -31,9 +43,10 @@ class FixtureBox:
             raise ValueError("Зажим должен иметь ID и название.")
         if len(self.bounds) != 6:
             raise ValueError(f"Зажим «{self.name}»: ожидались шесть границ.")
-        values = tuple(float(v) for v in self.bounds)
-        if not all(math.isfinite(v) for v in values):
-            raise ValueError(f"Зажим «{self.name}»: границы должны быть конечными.")
+        try:
+            values = tuple(_finite_number(v, "Граница зажима") for v in self.bounds)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f"Зажим «{self.name}»: границы должны быть конечными числами.") from None
         if not (values[0] < values[1] and values[2] < values[3] and values[4] < values[5]):
             raise ValueError(f"Зажим «{self.name}»: размеры должны быть положительными.")
 
@@ -135,11 +148,9 @@ def check_fixture_collisions(
     deliberately errs on the conservative side.
     """
     tool.validate()
-    holder_diameter = float(holder_diameter_mm)
-    holder_length = float(holder_length_mm)
-    clearance = float(clearance_mm)
-    if not all(math.isfinite(v) for v in (holder_diameter, holder_length, clearance)):
-        raise ValueError("Размеры державки и зазор должны быть конечными числами.")
+    holder_diameter = _finite_number(holder_diameter_mm, "Диаметр державки")
+    holder_length = _finite_number(holder_length_mm, "Длина державки")
+    clearance = _finite_number(clearance_mm, "Зазор")
     if holder_diameter <= 0 or holder_length <= 0 or clearance < 0:
         raise ValueError("Диаметр и длина державки должны быть положительными, зазор — неотрицательным.")
     if not toolpath.moves:
@@ -152,15 +163,15 @@ def check_fixture_collisions(
             raise ValueError(f"Повторяется ID зажима: {fixture.fixture_id}.")
         ids.add(fixture.fixture_id)
 
-    tool_radius = float(tool.diameter_mm) / 2.0 + clearance
+    tool_radius = _finite_number(tool.diameter_mm, "Диаметр инструмента") / 2.0 + clearance
     holder_radius = holder_diameter / 2.0 + clearance
-    stickout = float(tool.stickout_mm)
+    stickout = _finite_number(tool.stickout_mm, "Вылет инструмента")
     issues = []
     for move_index, move in enumerate(toolpath.moves, start=1):
         try:
-            start = tuple(float(v) for v in move.start)
-            end = tuple(float(v) for v in move.end)
-        except (TypeError, ValueError):
+            start = tuple(_finite_number(v, "Координата движения") for v in move.start)
+            end = tuple(_finite_number(v, "Координата движения") for v in move.end)
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"Движение {move_index}: некорректные координаты.") from None
         if len(start) != 3 or len(end) != 3 or not all(
             math.isfinite(v) for v in (*start, *end)
@@ -172,7 +183,13 @@ def check_fixture_collisions(
         # The holder must remain clear of the imported part envelope. The
         # model is represented by its AABB here, so this may report a
         # conservative false positive for non-box-shaped CAD geometry.
-        mx0, mx1, my0, my1, mz0, mz1 = tuple(float(v) for v in stock.model_bounds)
+        try:
+            model_bounds = tuple(_finite_number(v, "Граница CAD-модели") for v in stock.model_bounds)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("Границы CAD-модели должны быть конечными числами.") from None
+        if len(model_bounds) != 6:
+            raise ValueError("Границы CAD-модели должны содержать шесть координат.")
+        mx0, mx1, my0, my1, mz0, mz1 = model_bounds
         holder_z_min = tip_z_min + stickout
         holder_z_max = tip_z_max + stickout + holder_length
         part_xy_distance = _segment_rect_distance(
@@ -247,8 +264,8 @@ def make_mesh_obstacle(
     scale_to_mm: float = 1.0,
 ) -> MeshObstacle:
     """Copy, scale and validate an imported obstacle without mutating its source."""
-    scale = float(scale_to_mm)
-    if not math.isfinite(scale) or scale <= 0:
+    scale = _finite_number(scale_to_mm, "Масштаб 3D-препятствия")
+    if scale <= 0:
         raise ValueError("Масштаб 3D-препятствия должен быть конечным и положительным.")
     try:
         scaled_geometry = geometry.copy(deep=True)
@@ -345,12 +362,10 @@ def check_mesh_collisions(
     import pyvista as pv
 
     tool.validate()
-    holder_diameter = float(holder_diameter_mm)
-    holder_length = float(holder_length_mm)
-    sample_step = float(max_sample_step_mm)
-    clearance = float(clearance_mm)
-    if not all(math.isfinite(v) for v in (holder_diameter, holder_length, sample_step, clearance)):
-        raise ValueError("Размеры инструмента, шаг проверки и зазор должны быть конечными числами.")
+    holder_diameter = _finite_number(holder_diameter_mm, "Диаметр державки")
+    holder_length = _finite_number(holder_length_mm, "Длина державки")
+    sample_step = _finite_number(max_sample_step_mm, "Шаг проверки столкновений")
+    clearance = _finite_number(clearance_mm, "Зазор")
     if holder_diameter <= 0 or holder_length <= 0 or sample_step <= 0 or clearance < 0:
         raise ValueError("Диаметр, длина и шаг должны быть положительными, зазор — неотрицательным.")
     if not toolpath.moves:
@@ -365,9 +380,9 @@ def check_mesh_collisions(
         ids.add(obstacle.obstacle_id)
         prepared.append((obstacle, _validated_obstacle_mesh(obstacle)))
 
-    cutter_radius = float(tool.diameter_mm) / 2.0 + clearance
+    cutter_radius = _finite_number(tool.diameter_mm, "Диаметр инструмента") / 2.0 + clearance
     holder_radius = holder_diameter / 2.0 + clearance
-    stickout = float(tool.stickout_mm)
+    stickout = _finite_number(tool.stickout_mm, "Вылет инструмента")
     # Keep pose spacing fine enough relative to the smallest cylindrical
     # envelope. A caller may request a coarser step for speed, but that must
     # never silently reduce collision coverage below this conservative cap.
@@ -394,9 +409,9 @@ def check_mesh_collisions(
     checked_poses = 0
     for move_index, move in enumerate(toolpath.moves, start=1):
         try:
-            start = tuple(float(v) for v in move.start)
-            end = tuple(float(v) for v in move.end)
-        except (TypeError, ValueError):
+            start = tuple(_finite_number(v, "Координата движения") for v in move.start)
+            end = tuple(_finite_number(v, "Координата движения") for v in move.end)
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"Движение {move_index}: некорректные координаты.") from None
         if len(start) != 3 or len(end) != 3 or not all(
             math.isfinite(v) for v in (*start, *end)
@@ -404,6 +419,8 @@ def check_mesh_collisions(
             raise ValueError(f"Движение {move_index}: нужны конечные координаты XYZ.")
 
         distance = math.dist(start, end)
+        if not math.isfinite(distance):
+            raise ValueError(f"Движение {move_index}: длина перемещения выходит за числовой диапазон.")
         sample_count = max(1, int(math.ceil(distance / sample_step)))
         move_reported = set()
         for sample_index in range(sample_count + 1):
@@ -495,8 +512,8 @@ def check_turning_fixture_collisions(
     real turret and chuck.
     """
     tool.validate()
-    clearance = float(clearance_mm)
-    if not math.isfinite(clearance) or clearance < 0:
+    clearance = _finite_number(clearance_mm, "Зазор")
+    if clearance < 0:
         raise ValueError("Зазор должен быть конечным неотрицательным числом.")
     if not toolpath.moves:
         raise ValueError("Траектория пуста.")
@@ -513,9 +530,9 @@ def check_turning_fixture_collisions(
     issues = []
     for move_index, move in enumerate(toolpath.moves, start=1):
         try:
-            start = tuple(float(value) for value in move.start)
-            end = tuple(float(value) for value in move.end)
-        except (TypeError, ValueError):
+            start = tuple(_finite_number(value, "Координата токарной траектории") for value in move.start)
+            end = tuple(_finite_number(value, "Координата токарной траектории") for value in move.end)
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"Движение {move_index}: некорректные координаты.") from None
         if (
             len(start) != 3 or len(end) != 3

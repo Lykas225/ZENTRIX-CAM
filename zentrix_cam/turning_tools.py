@@ -65,7 +65,11 @@ class TurningToolDefinition:
             for value in numeric
         ):
             raise ValueError("Геометрия и ограничения резца должны быть числовыми значениями.")
-        if not all(math.isfinite(float(value)) for value in numeric):
+        try:
+            finite_values = tuple(float(value) for value in numeric)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError("Геометрия и ограничения резца должны быть конечными числами.") from None
+        if not all(math.isfinite(value) for value in finite_values):
             raise ValueError("Геометрия и ограничения резца должны быть конечными числами.")
         if not isinstance(self.holder_model, str):
             raise ValueError("Модель державки должна быть текстом.")
@@ -265,7 +269,11 @@ def validate_turning_tool_limits(
         )
     if isinstance(feed_rate_mm_min, bool) or not isinstance(feed_rate_mm_min, (int, float)):
         raise ValueError("Подача токарного инструмента должна быть числом.")
-    if not math.isfinite(float(feed_rate_mm_min)) or feed_rate_mm_min <= 0:
+    try:
+        feed = float(feed_rate_mm_min)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Подача токарного инструмента должна быть конечным положительным числом.") from None
+    if not math.isfinite(feed) or feed <= 0:
         raise ValueError("Подача токарного инструмента должна быть положительным числом.")
     if feed_rate_mm_min > tool.max_feed_mm_min:
         raise ValueError(

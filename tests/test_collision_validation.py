@@ -299,3 +299,48 @@ def test_mesh_collision_caps_coarse_requested_sampling_to_detect_narrow_obstacle
     assert any(issue.component == "cutter" for issue in report.issues)
     assert any(warning.startswith("Проверено 41 дискретных") for warning in report.warnings)
     assert any("автоматически уменьшен" in warning for warning in report.warnings)
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        (True, 1, 0, 1, 0, 1),
+        (10**400, 10**400 + 1, 0, 1, 0, 1),
+    ],
+)
+def test_fixture_validation_rejects_boolean_and_overflow_bounds(bounds):
+    with pytest.raises(ValueError, match="границы"):
+        FixtureBox("bad", "Некорректный зажим", bounds).validate()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("holder_diameter_mm", True),
+        ("holder_length_mm", 10**400),
+        ("clearance_mm", True),
+    ],
+)
+def test_fixture_collision_rejects_boolean_and_overflow_dimensions(field, value):
+    kwargs = {"holder_diameter_mm": 20, "holder_length_mm": 20, "clearance_mm": 0}
+    kwargs[field] = value
+    with pytest.raises(ValueError):
+        check_fixture_collisions(make_path(), TOOL_LIBRARY["em6"], make_stock(), [], **kwargs)
+
+
+def test_fixture_collision_rejects_boolean_and_overflow_coordinates():
+    for coordinate in (True, 10**400):
+        with pytest.raises(ValueError, match="координаты"):
+            check_fixture_collisions(
+                make_path(start=(coordinate, 0, 25)), TOOL_LIBRARY["em6"], make_stock(), [],
+                holder_diameter_mm=20, holder_length_mm=20,
+            )
+
+
+def test_mesh_obstacle_rejects_boolean_and_overflow_scale():
+    import pyvista as pv
+    from zentrix_cam.collision_validation import make_mesh_obstacle
+
+    for scale in (True, 10**400):
+        with pytest.raises(ValueError):
+            make_mesh_obstacle("bad-scale", "Плохой масштаб", pv.Cube(), scale_to_mm=scale)

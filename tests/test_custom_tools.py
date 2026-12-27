@@ -84,3 +84,21 @@ def test_custom_tool_name_rejects_blank_names():
     )
     with pytest.raises(ValueError, match="название"):
         validate_custom_tool_name(blank, {})
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("diameter_mm", True, "числовыми значениями"),
+        ("diameter_mm", 10**400, "конечными числами"),
+        ("max_feed_mm_min", 10**400, "конечными числами"),
+        ("max_rpm", True, "целым числом"),
+        ("max_rpm", 12000.5, "целым числом"),
+        ("flute_count", True, "целым числом"),
+    ],
+)
+def test_tool_validation_rejects_boolean_fractional_and_overflow_values(field, value, message):
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match=message):
+        replace(sample_tool(), **{field: value}).validate()

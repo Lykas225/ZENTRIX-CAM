@@ -17,14 +17,26 @@ class ToolDefinition:
     center_cutting: bool
 
     def validate(self) -> None:
-        numeric = (
-            float(self.diameter_mm),
-            float(self.max_rpm),
-            float(self.max_feed_mm_min),
-            float(self.stickout_mm),
+        raw_numeric = (
+            self.diameter_mm,
+            self.max_feed_mm_min,
+            self.stickout_mm,
         )
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            for value in raw_numeric
+        ):
+            raise ValueError("Размеры и ограничения инструмента должны быть числовыми значениями.")
+        try:
+            numeric = tuple(float(value) for value in raw_numeric)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError("Размеры и ограничения инструмента должны быть конечными числами.") from None
         if not all(math.isfinite(value) for value in numeric):
             raise ValueError("Размеры и ограничения инструмента должны быть конечными числами.")
+        if isinstance(self.max_rpm, bool) or not isinstance(self.max_rpm, int):
+            raise ValueError("Максимальные обороты инструмента должны быть целым числом.")
+        if isinstance(self.flute_count, bool) or not isinstance(self.flute_count, int):
+            raise ValueError("Количество зубьев должно быть целым числом.")
         if self.diameter_mm <= 0:
             raise ValueError("Диаметр инструмента должен быть больше нуля.")
         if self.flute_count < 1:
