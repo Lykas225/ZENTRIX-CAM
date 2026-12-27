@@ -24,7 +24,7 @@ def _fmt(value: float) -> str:
 def _finite_point(point, label: str) -> tuple[float, float, float]:
     try:
         values = tuple(float(value) for value in point)
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         raise ValueError(f"{label}: координаты должны быть числовыми.") from None
     if len(values) != 3 or not all(math.isfinite(value) for value in values):
         raise ValueError(f"{label}: нужны три конечные координаты X/Y/Z.")
@@ -90,7 +90,7 @@ def generate_fanuc_turning_program(
         stock_radius = float(stock.dimensions[0]) / 2.0
         zmin, zmax = float(stock.bounds[4]), float(stock.bounds[5])
         origin = _finite_point(wcs_origin, "WCS")
-    except (TypeError, ValueError, IndexError):
+    except (OverflowError, TypeError, ValueError, IndexError):
         raise ValueError("Не удалось прочитать геометрию заготовки или WCS.") from None
     if not all(math.isfinite(v) for v in (center_x, center_y, stock_radius, zmin, zmax)):
         raise ValueError("Геометрия заготовки содержит некорректные значения.")
@@ -174,7 +174,13 @@ def generate_fanuc_turning_program(
                         raise ValueError("ID-проход должен начинаться на переднем торце и оставаться в длине CAD-модели.")
                     if start_radius <= initial_radius or start_radius >= stock_radius:
                         raise ValueError("ID-осевой проход должен идти по радиусу, предварительно расширенному радиальным врезом.")
-            feed = float(move.feed_rate_mm_min)
+            raw_feed = move.feed_rate_mm_min
+            if isinstance(raw_feed, bool) or not isinstance(raw_feed, (int, float)):
+                raise ValueError("Подача траектории должна быть конечным числом в пределах токарного станка.")
+            try:
+                feed = float(raw_feed)
+            except (OverflowError, TypeError, ValueError):
+                raise ValueError("Подача траектории должна быть конечным числом в пределах токарного станка.") from None
             if not math.isfinite(feed) or feed <= 0 or feed > machine.max_feed_mm_min:
                 raise ValueError("Подача траектории превышает ограничение токарного станка.")
         else:
@@ -308,7 +314,7 @@ def generate_fanuc_turning_sequence_program(
         stock_radius = float(stock.dimensions[0]) / 2.0
         stock_zmin = float(stock.bounds[4])
         origin_z = float(_finite_point(wcs_origin, "WCS")[2])
-    except (TypeError, ValueError, IndexError):
+    except (OverflowError, TypeError, ValueError, IndexError):
         raise ValueError("Не удалось прочитать геометрию заготовки для переходов последовательности.") from None
     if not all(math.isfinite(value) for value in (center_x, stock_radius, stock_zmin, origin_z)):
         raise ValueError("Геометрия заготовки для переходов содержит некорректные значения.")
