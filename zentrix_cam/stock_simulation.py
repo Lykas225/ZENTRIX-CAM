@@ -202,7 +202,10 @@ def simulate_2p5d_stock_removal(
     weights = np.ones_like(heights)
     weights[[0, -1], :] *= 0.5
     weights[:, [0, -1]] *= 0.5
-    removed_volume = float(np.sum(removed_depth * weights) * dx * dy)
+    with np.errstate(over="ignore", invalid="ignore"):
+        removed_volume = float(np.sum(removed_depth * weights) * dx * dy)
+    if not math.isfinite(removed_volume):
+        raise ValueError("Расчётный объём снятого материала выходит за числовой диапазон.")
 
     x_values.setflags(write=False)
     y_values.setflags(write=False)

@@ -139,7 +139,7 @@ def simulate_turning_stock_sequence(
 
     initial_area = math.pi * (outer * outer - inner * inner)
     with np.errstate(over="ignore", invalid="ignore"):
-        initial_volume = float(np.trapz(initial_area, z_values))
+        initial_volume = float(np.trapezoid(initial_area, z_values))
     if not math.isfinite(initial_volume):
         raise ValueError("Расчётный объём заготовки выходит за числовой диапазон.")
     current_zmin, current_zmax = stock_zmin, stock_zmax
@@ -154,9 +154,9 @@ def simulate_turning_stock_sequence(
             try:
                 start = tuple(float(value) for value in move.start)
                 end = tuple(float(value) for value in move.end)
-            except (TypeError, ValueError):
+            except (OverflowError, TypeError, ValueError):
                 raise ValueError(
-                    f"Операция {operation_index}, движение {move_index}: координаты нечисловые."
+                    f"Операция {operation_index}, движение {move_index}: координаты некорректны."
                 ) from None
             if len(start) != 3 or len(end) != 3 or not all(
                 math.isfinite(value) for value in (*start, *end)
@@ -234,7 +234,7 @@ def simulate_turning_stock_sequence(
     inner[~active] = 0.0
     remaining_area = math.pi * (outer * outer - inner * inner)
     with np.errstate(over="ignore", invalid="ignore"):
-        remaining_volume = float(np.trapz(remaining_area, z_values))
+        remaining_volume = float(np.trapezoid(remaining_area, z_values))
         removed_volume = max(0.0, initial_volume - remaining_volume)
     if not all(math.isfinite(value) for value in (remaining_volume, removed_volume)):
         raise ValueError("Расчётный объём снятого материала выходит за числовой диапазон.")
