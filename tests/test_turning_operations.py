@@ -4,7 +4,11 @@ import math
 import pytest
 
 from zentrix_cam.cam_setup import create_stock
-from zentrix_cam.turning_operations import generate_od_roughing_preview, generate_id_boring_preview
+from zentrix_cam.turning_operations import (
+    generate_facing_turning_preview,
+    generate_od_roughing_preview,
+    generate_id_boring_preview,
+)
 
 
 def cylindrical_stock():
@@ -141,6 +145,29 @@ def test_od_preview_rejects_rectangular_stock():
             spindle_rpm=900,
             max_spindle_rpm=4000,
         )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("feed_rate_mm_min", True, "числовыми значениями"),
+        ("center_clearance_mm", "0.25", "числовыми значениями"),
+        ("safe_clearance_mm", 10**400, "конечными числами"),
+        ("max_feed_mm_min", math.inf, "конечными числами"),
+    ],
+)
+def test_facing_preview_rejects_invalid_numeric_parameters(field, value, message):
+    options = dict(
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    options[field] = value
+    with pytest.raises(ValueError, match=message):
+        generate_facing_turning_preview(cylindrical_stock(), **options)
 
 
 def make_id_boring(**overrides):
