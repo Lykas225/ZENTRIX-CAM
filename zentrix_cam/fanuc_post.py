@@ -32,9 +32,14 @@ def _require_integer(value, label: str, minimum: int, maximum: int) -> int:
 
 
 def _finite_point(point, label: str) -> tuple[float, float, float]:
-    if len(point) != 3:
-        raise ValueError(f"{label}: ожидались координаты X, Y, Z.")
-    result = tuple(float(value) for value in point)
+    try:
+        if len(point) != 3:
+            raise ValueError(f"{label}: ожидались координаты X, Y, Z.")
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in point):
+            raise ValueError(f"{label}: координаты должны быть числовыми значениями.")
+        result = tuple(float(value) for value in point)
+    except (OverflowError, TypeError):
+        raise ValueError(f"{label}: координаты должны быть конечными числами.") from None
     if not all(math.isfinite(value) for value in result):
         raise ValueError(f"{label}: координаты должны быть конечными числами.")
     return result
@@ -71,7 +76,12 @@ def _validate_toolpath(toolpath: ToolpathResult) -> None:
         if previous_end is not None and math.dist(previous_end, start) > 1e-6:
             raise ValueError(f"Траектория разорвана перед движением {index + 1}; автоматическое соединение запрещено.")
         if move.motion == "cut":
-            feed = float(move.feed_rate_mm_min)
+            if isinstance(move.feed_rate_mm_min, bool) or not isinstance(move.feed_rate_mm_min, (int, float)):
+                raise ValueError(f"Движение резания {index + 1}: подача должна быть числовым значением.")
+            try:
+                feed = float(move.feed_rate_mm_min)
+            except (OverflowError, TypeError, ValueError):
+                raise ValueError(f"Движение резания {index + 1}: подача должна быть конечным числом.") from None
             if not math.isfinite(feed) or feed <= 0:
                 raise ValueError(f"Движение резания {index + 1}: подача должна быть положительной.")
         if move.motion == "rapid":

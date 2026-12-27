@@ -220,3 +220,39 @@ def test_validator_uses_circular_envelope_for_cylindrical_stock():
     )
     with pytest.raises(ValueError, match="формы и радиуса инструмента"):
         validate(corner_path, cylinder, tool)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("safe_clearance_mm", True, "числовое значение"),
+        ("safe_clearance_mm", 10**400, "конечное число"),
+        ("spindle_rpm", False, "числовое значение"),
+    ],
+)
+def test_validator_rejects_boolean_and_overflow_setup_values(field, value, message):
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_linear_slot_toolpath(stock, tool, total_depth_mm=0.5, depth_per_pass_mm=0.5)
+    kwargs = {"safe_clearance_mm": 5.0, "spindle_rpm": 1000}
+    kwargs[field] = value
+    with pytest.raises(ValueError, match=message):
+        validate_toolpath_result(path, stock, tool, MACHINE_LIBRARY["mill"], **kwargs)
+
+
+def test_validator_rejects_overflow_and_boolean_move_coordinates_and_feed():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_linear_slot_toolpath(stock, tool, total_depth_mm=0.5, depth_per_pass_mm=0.5)
+    move = path.moves[0]
+    bad_coordinate = replace(path, moves=(replace(move, start=(10**400, *move.start[1:])), *path.moves[1:]))
+    with pytest.raises(ValueError, match="координаты"):
+        validate(bad_coordinate, stock, tool)
+    bad_boolean = replace(path, moves=(replace(move, start=(True, *move.start[1:])), *path.moves[1:]))
+    with pytest.raises(ValueError, match="числовое значение"):
+        validate(bad_boolean, stock, tool)
+    cut_index = next(i for i, item in enumerate(path.moves) if item.motion == "cut")
+    moves = list(path.moves)
+    moves[cut_index] = replace(moves[cut_index], feed_rate_mm_min=10**400)
+    with pytest.raises(ValueError, match="конечное число"):
+        validate(replace(path, moves=tuple(moves)), stock, tool)

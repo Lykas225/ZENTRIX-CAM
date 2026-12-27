@@ -343,3 +343,28 @@ def test_multi_tool_sequence_rejects_fractional_program_tool_and_rpm_numbers():
             [fractional], {fractional["id"]: path}, TOOL_LIBRARY, MACHINE_LIBRARY["mill"],
             stock, get_wcs_origin(stock, "bottom_center"), {"em10": (1, 1)}
         )
+
+
+@pytest.mark.parametrize("coordinate", [True, 10**400])
+def test_fanuc_post_rejects_boolean_and_overflow_coordinates(coordinate):
+    path, stock = sample_toolpath()
+    moves = list(path.moves)
+    moves[0] = replace(moves[0], start=(coordinate, *moves[0].start[1:]))
+    with pytest.raises(ValueError, match="координаты"):
+        generate_fanuc_milling_program(
+            replace(path, moves=tuple(moves)), TOOL_LIBRARY["em10"],
+            MACHINE_LIBRARY["mill"], get_wcs_origin(stock, "bottom_center"),
+        )
+
+
+def test_fanuc_post_rejects_boolean_and_overflow_cut_feed():
+    path, stock = sample_toolpath()
+    cut_index = next(i for i, move in enumerate(path.moves) if move.motion == "cut")
+    for feed in (True, 10**400):
+        moves = list(path.moves)
+        moves[cut_index] = replace(moves[cut_index], feed_rate_mm_min=feed)
+        with pytest.raises(ValueError, match="Подача"):
+            generate_fanuc_milling_program(
+                replace(path, moves=tuple(moves)), TOOL_LIBRARY["em10"],
+                MACHINE_LIBRARY["mill"], get_wcs_origin(stock, "bottom_center"),
+            )

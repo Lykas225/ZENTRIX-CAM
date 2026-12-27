@@ -15,6 +15,18 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 _TOL = 1e-7
 
 
+def _finite_number(value, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label}: требуется числовое значение.")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{label}: требуется конечное число.") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{label}: требуется конечное число.")
+    return number
+
+
 def validate_toolpath_result(
     toolpath: ToolpathResult,
     stock: StockResult,
@@ -26,23 +38,23 @@ def validate_toolpath_result(
 ) -> None:
     """Reject malformed, disconnected, out-of-stock, or unsafe preview moves."""
     tool.validate()
-    clearance = float(safe_clearance_mm)
-    if not math.isfinite(clearance) or clearance <= 0:
+    clearance = _finite_number(safe_clearance_mm, "Безопасный зазор")
+    if clearance <= 0:
         raise ValueError("Безопасный зазор должен быть конечным числом больше нуля.")
 
     machine_values = (
-        float(machine.max_feed_mm_min),
-        float(machine.rapid_rate_mm_min),
+        _finite_number(machine.max_feed_mm_min, "Максимальная подача станка"),
+        _finite_number(machine.rapid_rate_mm_min, "Скорость быстрого хода станка"),
     )
-    if not all(math.isfinite(value) and value > 0 for value in machine_values):
+    if not all(value > 0 for value in machine_values):
         raise ValueError("Ограничения подачи и быстрого хода станка должны быть положительными.")
-    machine_rpm_limit = float(machine.max_spindle_rpm)
-    if not math.isfinite(machine_rpm_limit) or machine_rpm_limit < 1:
+    machine_rpm_limit = _finite_number(machine.max_spindle_rpm, "Предел оборотов станка")
+    if machine_rpm_limit < 1:
         raise ValueError("Предел оборотов станка должен быть положительным.")
     if spindle_rpm is not None:
-        rpm = float(spindle_rpm)
-        rpm_limit = min(float(tool.max_rpm), machine_rpm_limit)
-        if not math.isfinite(rpm) or rpm < 1:
+        rpm = _finite_number(spindle_rpm, "Обороты шпинделя")
+        rpm_limit = min(_finite_number(tool.max_rpm, "Предел оборотов инструмента"), machine_rpm_limit)
+        if rpm < 1:
             raise ValueError("Обороты шпинделя должны быть конечным положительным числом.")
         if rpm > rpm_limit:
             raise ValueError(
@@ -51,14 +63,18 @@ def validate_toolpath_result(
 
     if not toolpath.moves:
         raise ValueError("Траектория пуста.")
-    if not math.isfinite(float(toolpath.estimated_time_seconds)) or toolpath.estimated_time_seconds < 0:
+    estimated_time = _finite_number(toolpath.estimated_time_seconds, "Оценка времени траектории")
+    if estimated_time < 0:
         raise ValueError("Оценка времени траектории некорректна.")
 
-    bounds = tuple(float(value) for value in stock.bounds)
-    if len(bounds) != 6 or not all(math.isfinite(value) for value in bounds):
+    try:
+        bounds = tuple(_finite_number(value, "Граница заготовки") for value in stock.bounds)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Границы заготовки содержат некорректные координаты.") from None
+    if len(bounds) != 6:
         raise ValueError("Границы заготовки содержат некорректные координаты.")
     xmin, xmax, ymin, ymax, zmin, zmax = bounds
-    radius = float(tool.diameter_mm) / 2.0
+    radius = _finite_number(tool.diameter_mm, "Диаметр инструмента") / 2.0
     xlo, xhi = xmin + radius, xmax - radius
     ylo, yhi = ymin + radius, ymax - radius
     if stock.kind == "block":
@@ -71,8 +87,9 @@ def validate_toolpath_result(
             )
     elif stock.kind == "cylinder":
         try:
-            stock_radius = float(stock.dimensions[0]) / 2.0
-            center_x, center_y = float(stock.center[0]), float(stock.center[1])
+            stock_radius = _finite_number(stock.dimensions[0], "Диаметр цилиндрической заготовки") / 2.0
+            center_x = _finite_number(stock.center[0], "Центр цилиндрической заготовки X")
+            center_y = _finite_number(stock.center[1], "Центр цилиндрической заготовки Y")
         except (IndexError, TypeError, ValueError):
             raise ValueError("Не удалось определить геометрию цилиндрической заготовки.") from None
         if (
@@ -88,15 +105,20 @@ def validate_toolpath_result(
     else:
         raise ValueError(f"Неподдерживаемый тип заготовки: {stock.kind!r}.")
     safe_z = zmax + clearance
-    feed_limit = min(float(tool.max_feed_mm_min), float(machine.max_feed_mm_min))
+    if not math.isfinite(safe_z):
+        raise ValueError("Безопасная высота выходит за числовой диапазон.")
+    feed_limit = min(
+        _finite_number(tool.max_feed_mm_min, "Предел подачи инструмента"),
+        machine_values[0],
+    )
 
     previous_end = None
     cut_count = 0
     for index, move in enumerate(toolpath.moves, start=1):
         try:
-            start = tuple(float(value) for value in move.start)
-            end = tuple(float(value) for value in move.end)
-        except (TypeError, ValueError):
+            start = tuple(_finite_number(value, "Координата движения") for value in move.start)
+            end = tuple(_finite_number(value, "Координата движения") for value in move.end)
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"Движение {index}: координаты должны быть тройками чисел.") from None
         if len(start) != 3 or len(end) != 3:
             raise ValueError(f"Движение {index}: ожидались координаты X, Y, Z.")
@@ -135,8 +157,8 @@ def validate_toolpath_result(
                 )
         elif move.motion == "cut":
             cut_count += 1
-            feed = float(move.feed_rate_mm_min)
-            if not math.isfinite(feed) or feed <= 0:
+            feed = _finite_number(move.feed_rate_mm_min, "Подача движения резания")
+            if feed <= 0:
                 raise ValueError(f"Движение резания {index}: подача должна быть положительной.")
             if feed > feed_limit + _TOL:
                 raise ValueError(
@@ -165,6 +187,6 @@ def validate_toolpath_result(
         raise ValueError("Траектория не содержит движений резания.")
 
     for level in toolpath.pass_levels_mm:
-        level = float(level)
-        if not math.isfinite(level) or not zmin - _TOL <= level <= zmax + _TOL:
+        level = _finite_number(level, "Уровень обработки")
+        if not zmin - _TOL <= level <= zmax + _TOL:
             raise ValueError("Уровень обработки выходит за границы заготовки.")
