@@ -258,7 +258,7 @@ def test_contour_rejects_invalid_dimensions_and_mode():
     ("kwargs", "message"),
     [
         ({"center_x_mm": True}, "конечными числами"),
-        ({"width_mm": "24"}, "конечными числами"),
+        ({"diameter_mm": "24"}, "конечными числами"),
         ({"safe_clearance_mm": 10**400}, "конечными числами"),
         ({"max_segments_per_circle": True}, "целым числом"),
     ],
