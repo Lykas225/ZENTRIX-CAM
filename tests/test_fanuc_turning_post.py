@@ -137,6 +137,29 @@ def test_turning_post_rejects_feed_above_machine_limit():
         make_program(path=bad_path)
 
 
+@pytest.mark.parametrize("invalid_coordinate", [10**400])
+def test_turning_post_rejects_coordinate_overflow(invalid_coordinate):
+    path, _stock, _origin = sample_turning()
+    moves = list(path.moves)
+    moves[0] = replace(
+        moves[0],
+        start=(invalid_coordinate, moves[0].start[1], moves[0].start[2]),
+    )
+    bad_path = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="координаты должны быть числовыми"):
+        make_program(path=bad_path)
+
+
+def test_turning_post_rejects_feed_overflow():
+    path, _stock, _origin = sample_turning()
+    moves = list(path.moves)
+    cut_index = next(i for i, move in enumerate(moves) if move.motion == "cut")
+    moves[cut_index] = replace(moves[cut_index], feed_rate_mm_min=10**400)
+    bad_path = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="Подача траектории"):
+        make_program(path=bad_path)
+
+
 def sample_facing(face="front", allowance=2.0):
     model = SimpleNamespace(n_points=8, bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0))
     stock = create_stock(model, kind="cylinder", allowance=allowance)
