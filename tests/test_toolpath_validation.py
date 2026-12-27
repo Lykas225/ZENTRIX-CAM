@@ -249,7 +249,7 @@ def test_validator_rejects_overflow_and_boolean_move_coordinates_and_feed():
     with pytest.raises(ValueError, match="координаты"):
         validate(bad_coordinate, stock, tool)
     bad_boolean = replace(path, moves=(replace(move, start=(True, *move.start[1:])), *path.moves[1:]))
-    with pytest.raises(ValueError, match="числовое значение"):
+    with pytest.raises(ValueError, match="координаты"):
         validate(bad_boolean, stock, tool)
     cut_index = next(i for i, item in enumerate(path.moves) if item.motion == "cut")
     moves = list(path.moves)

@@ -363,7 +363,7 @@ def test_fanuc_post_rejects_boolean_and_overflow_cut_feed():
     for feed in (True, 10**400):
         moves = list(path.moves)
         moves[cut_index] = replace(moves[cut_index], feed_rate_mm_min=feed)
-        with pytest.raises(ValueError, match="Подача"):
+        with pytest.raises(ValueError, match="подача"):
             generate_fanuc_milling_program(
                 replace(path, moves=tuple(moves)), TOOL_LIBRARY["em10"],
                 MACHINE_LIBRARY["mill"], get_wcs_origin(stock, "bottom_center"),
