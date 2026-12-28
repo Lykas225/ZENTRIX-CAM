@@ -3267,13 +3267,22 @@ class MainWindow(QMainWindow):
             self.operation_count = len(self.operation_records)
             self.refresh_operation_list()
 
+            operation_recalculation_failures = []
             if self.operation_records and self.stock_result is not None:
-                self.recalculate_active_operation_history(
+                operation_recalculation_failures = self.recalculate_active_operation_history(
                     preferred_operation_id=self.operation_records[-1]["id"]
                 )
 
             self.refresh_project_tree()
-            self.file_label.setText(f"CAM-проект открыт: {Path(filename).name}")
+            if operation_recalculation_failures:
+                self.file_label.setText(
+                    f"CAM-проект открыт: {Path(filename).name}. "
+                    f"Траектории восстановлены не для всех операций "
+                    f"({len(operation_recalculation_failures)} ошибок). "
+                    "Подробности указаны в сообщении о пересчёте."
+                )
+            else:
+                self.file_label.setText(f"CAM-проект открыт: {Path(filename).name}")
             if missing_project_files:
                 details = "\n".join(
                     f"• {item['kind']}: {item['name']}\n  {item['path']}"
