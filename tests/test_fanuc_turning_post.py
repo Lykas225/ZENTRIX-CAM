@@ -25,7 +25,7 @@ def sample_turning():
     path = generate_od_roughing_preview(
         stock,
         target_diameter_mm=30.0,
-        radial_depth_per_pass_mm=radial_depth_per_pass_mm,
+        radial_depth_per_pass_mm=0.5,
         feed_rate_mm_min=180.0,
         rapid_rate_mm_min=6000.0,
         safe_clearance_mm=5.0,
@@ -443,7 +443,7 @@ def sample_grooving(radial_depth_per_pass_mm=0.5):
     stock = create_stock(model, kind="cylinder", allowance=2.0)
     path = generate_od_grooving_preview(
         stock,
-        target_diameter_mm=21.0,
+        target_diameter_mm=stock.dimensions[0] - 2.0 * stock.allowance + 1.0,
         groove_start_from_front_mm=5.0,
         groove_width_mm=3.0,
         radial_depth_per_pass_mm=0.5,
@@ -477,7 +477,7 @@ def test_turning_post_outputs_single_od_groove_as_g75_with_integer_p():
         path, MACHINE_LIBRARY["lathe"], stock, origin, grooving_config(),
     )
     assert "G75 R0.5" in program
-    assert "G75 X21 P500 F180" in program
+    assert f"G75 X{(stock.dimensions[0] - 2.0 * stock.allowance + 1.0):.3f} P500 F180" in program
     assert "(Z AND Q OMITTED FOR ONE GROOVE AT CURRENT Z)" in program
     assert "G01 X" not in program
     assert program.endswith("M05\nM30\n%\n")
@@ -543,7 +543,7 @@ def test_g75_supports_ordered_same_tool_turning_sequence():
         [(facing, facing_config), (groove, groove_config)],
         MACHINE_LIBRARY["lathe"], stock, origin,
     )
-    assert program.count("G75 X21 P500 F180") == 1
+    assert program.count(f"G75 X{(stock.dimensions[0] - 2.0 * stock.allowance + 1.0):.3f} P500 F180") == 1
     assert program.count("M30") == 1
     assert program.count("T0304") == 2
 

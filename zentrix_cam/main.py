@@ -765,8 +765,9 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Осевой/радиальный зазор:", self.turning_clearance)
         self.turning_capability_note = QLabel(
             "Доступны ограниченные OD/ID, торцевание и геометрический preview наружной канавки. "
-            "Ширина канавки задаётся вручную; геометрия пластины, патрон и кинематика не моделируются. "
-            "FANUC NC preview канавку не поддерживает."
+            "FANUC preview поддерживает одну наружную канавку циклом G75 только с отдельной "
+            "GROOVING-пластиной и выбранным шагом ввода X оси CNC. Z/Q не задаются, "
+            "многопозиционная канавка не поддерживается. Геометрия пластины, патрон и кинематика не моделируются."
         )
         self.turning_capability_note.setObjectName("muted")
         self.turning_capability_note.setWordWrap(True)
@@ -776,6 +777,7 @@ class MainWindow(QMainWindow):
             self.turning_target_diameter, self.turning_radial_step,
             self.turning_initial_bore, self.turning_bore_depth,
             self.turning_groove_start, self.turning_groove_width,
+            self.turning_g75_input_increment, self.turning_g75_return,
             self.turning_feed, self.turning_rpm, self.turning_clearance,
         ]
         self.turning_strategy_combo.currentIndexChanged.connect(
@@ -1742,8 +1744,9 @@ class MainWindow(QMainWindow):
         elif profile.profile_id == "fanuc_turning":
             export_status = (
                 "ZENTRIX: доступен ограниченный 2-осевой FANUC turning NC preview "
-                "только для сохранённой операции OD. X выводится в диаметральном формате. "
-                "Autodesk CPS не выполняется; станок не верифицирован."
+                "для OD, торцевания, ограниченного ID и одной наружной канавки G75. "
+                "Для G75 требуется GROOVING-пластина и установленный шаг ввода X оси CNC; "
+                "X выводится в диаметральном формате. Autodesk CPS не выполняется; станок не верифицирован."
             )
         else:
             export_status = (

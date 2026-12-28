@@ -269,7 +269,7 @@ def test_od_grooving_preview_creates_connected_radial_plunge_passes():
     for previous, current in zip(result.moves, result.moves[1:]):
         assert previous.end == pytest.approx(current.start)
     assert any("ширина канавки задаётся вручную" in warning.lower() for warning in result.warnings)
-    assert any("NC preview не поддерживает канавки" in warning for warning in result.warnings)
+    assert any("может вывести одну наружную канавку циклом G75" in warning for warning in result.warnings)
 
 
 @pytest.mark.parametrize(
