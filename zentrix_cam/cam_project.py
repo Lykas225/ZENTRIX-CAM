@@ -18,6 +18,7 @@ def _rewrite_project_path(
     *,
     for_save: bool,
     assets_dir: Path | None = None,
+    asset_reference_dir: Path | None = None,
 ) -> Any:
     """Store local paths relatively and copy external dependencies into project assets."""
     if not isinstance(value, str) or not value.strip():
@@ -38,9 +39,11 @@ def _rewrite_project_path(
                 safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", resolved.stem).strip("._")
                 safe_stem = safe_stem or "dependency"
                 asset_name = f"{safe_stem}-{digest.hexdigest()[:12]}{resolved.suffix}"
-                assets_dir.mkdir(parents=True, exist_ok=True)
-                destination = assets_dir / asset_name
-                if not destination.is_file():
+                reference_dir = asset_reference_dir or assets_dir
+                reference_path = reference_dir / asset_name
+                staged_path = assets_dir / asset_name
+                if not reference_path.is_file() and not staged_path.is_file():
+                    assets_dir.mkdir(parents=True, exist_ok=True)
                     temporary_path = None
                     try:
                         with tempfile.NamedTemporaryFile(
@@ -49,11 +52,11 @@ def _rewrite_project_path(
                         ) as temporary:
                             temporary_path = Path(temporary.name)
                         shutil.copy2(resolved, temporary_path)
-                        temporary_path.replace(destination)
+                        temporary_path.replace(staged_path)
                     finally:
                         if temporary_path is not None and temporary_path.exists():
                             temporary_path.unlink()
-                return (Path(assets_dir.name) / asset_name).as_posix()
+                return (Path(reference_dir.name) / asset_name).as_posix()
             # Preserve a missing external path so the application can report it.
             return str(resolved)
 
@@ -68,6 +71,7 @@ def _rewrite_known_paths(
     *,
     for_save: bool,
     assets_dir: Path | None = None,
+    asset_reference_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Copy the project tree and rewrite supported file references."""
     result = dict(payload)
@@ -76,7 +80,8 @@ def _rewrite_known_paths(
     if isinstance(part, dict) and "path" in part:
         result["part"] = dict(part)
         result["part"]["path"] = _rewrite_project_path(
-            part["path"], project_dir, for_save=for_save, assets_dir=assets_dir
+            part["path"], project_dir, for_save=for_save, assets_dir=assets_dir,
+            asset_reference_dir=asset_reference_dir
         )
 
     obstacles = result.get("mesh_obstacles")
@@ -89,7 +94,8 @@ def _rewrite_known_paths(
             item = dict(obstacle)
             if "path" in item:
                 item["path"] = _rewrite_project_path(
-                    item["path"], project_dir, for_save=for_save, assets_dir=assets_dir
+                    item["path"], project_dir, for_save=for_save, assets_dir=assets_dir,
+            asset_reference_dir=asset_reference_dir
                 )
             rewritten.append(item)
         result["mesh_obstacles"] = rewritten
@@ -98,7 +104,8 @@ def _rewrite_known_paths(
     if isinstance(postprocessor, dict) and "path" in postprocessor:
         result["postprocessor"] = dict(postprocessor)
         result["postprocessor"]["path"] = _rewrite_project_path(
-            postprocessor["path"], project_dir, for_save=for_save, assets_dir=assets_dir
+            postprocessor["path"], project_dir, for_save=for_save, assets_dir=assets_dir,
+            asset_reference_dir=asset_reference_dir
         )
 
     return result
@@ -336,7 +343,7 @@ def _reject_json_constant(value: str):
 
 
 def save_cam_project(filename: str | Path, project_data: dict[str, Any]) -> Path:
-    """Write a versioned CAM project atomically with portable relative paths."""
+    """Write a versioned CAM project atomically with staged portable dependencies."""
     target = Path(filename).expanduser().resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
 
@@ -347,32 +354,62 @@ def save_cam_project(filename: str | Path, project_data: dict[str, Any]) -> Path
     if missing:
         raise ValueError(f"В CAM-проекте отсутствуют разделы: {', '.join(missing)}")
     _validate_project_data(payload)
-    assets_dir = target.parent / f"{target.stem}_assets"
-    payload = _rewrite_known_paths(
-        payload, target.parent, for_save=True, assets_dir=assets_dir
-    )
 
-    serialized = json.dumps(
-        payload, ensure_ascii=False, indent=2, allow_nan=False
-    )
-    temporary_path = None
+    # Check the complete payload before copying any external CAD or CAM files.
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-            temporary.write(serialized)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        temporary_path.replace(target)
+        json.dumps(payload, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Данные CAM-проекта не могут быть сохранены в JSON: {exc}") from exc
+
+    assets_dir = target.parent / f"{target.stem}_assets"
+    temporary_project_path = None
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix=f".{assets_dir.name}.", dir=target.parent
+        ) as staging_root:
+            staged_assets_dir = Path(staging_root) / assets_dir.name
+            payload = _rewrite_known_paths(
+                payload,
+                target.parent,
+                for_save=True,
+                assets_dir=staged_assets_dir,
+                asset_reference_dir=assets_dir,
+            )
+            serialized = json.dumps(
+                payload, ensure_ascii=False, indent=2, allow_nan=False
+            )
+
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=target.parent,
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary:
+                temporary_project_path = Path(temporary.name)
+                temporary.write(serialized)
+                temporary.flush()
+                os.fsync(temporary.fileno())
+
+            # Publish copied dependencies only after every copy and JSON write
+            # has succeeded. A failed copy therefore leaves no partial assets.
+            if staged_assets_dir.is_dir():
+                if not assets_dir.exists():
+                    staged_assets_dir.replace(assets_dir)
+                else:
+                    for staged_asset in staged_assets_dir.iterdir():
+                        final_asset = assets_dir / staged_asset.name
+                        if not final_asset.exists():
+                            staged_asset.replace(final_asset)
+                    staged_assets_dir.rmdir()
+
+            temporary_project_path.replace(target)
+            temporary_project_path = None
     finally:
-        if temporary_path is not None and temporary_path.exists():
-            temporary_path.unlink()
+        if temporary_project_path is not None and temporary_project_path.exists():
+            temporary_project_path.unlink()
+
     return target
 
 
