@@ -22,6 +22,7 @@ STRATEGY_IDS = {
     "drilling": "drilling_pattern",
 }
 STRATEGY_TYPES = {value: key for key, value in STRATEGY_IDS.items()}
+LEGACY_STRATEGY_TYPES = {"face": "facing"}
 
 
 def make_operation_record(
@@ -96,7 +97,10 @@ def normalize_operation_records(operations: Any) -> list[dict[str, Any]]:
             raise ValueError(f"Операция №{index} должна быть объектом.")
         operation_type = item.get("operation_type")
         if operation_type not in STRATEGY_IDS:
-            operation_type = STRATEGY_TYPES.get(item.get("strategy"))
+            strategy = item.get("strategy")
+            operation_type = STRATEGY_TYPES.get(
+                strategy, LEGACY_STRATEGY_TYPES.get(strategy)
+            )
         if operation_type not in STRATEGY_IDS:
             raise ValueError(f"Неизвестная стратегия в операции №{index}.")
         if isinstance(item.get("parameters"), dict):
