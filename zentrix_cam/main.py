@@ -1795,7 +1795,7 @@ class MainWindow(QMainWindow):
             )
 
     def update_post_profile_details(self, *_args):
-        self.update_nc_export_availability()
+        MainWindow.update_nc_export_availability(self)
         profile = find_post_profile(self.post_profile_combo.currentData())
         if profile is None:
             self.controller_label.setText("Не выбран")
@@ -1968,7 +1968,7 @@ class MainWindow(QMainWindow):
             else "РАССЧИТАТЬ ТРАЕКТОРИЮ" if milling_enabled
             else "РАСЧЁТ MILL-TURN ПОКА НЕДОСТУПЕН"
         )
-        self.update_nc_export_availability()
+        MainWindow.update_nc_export_availability(self)
 
         if turning_enabled:
             message = (
