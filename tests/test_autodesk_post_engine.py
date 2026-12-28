@@ -192,7 +192,7 @@ def test_autodesk_runner_rejects_nonzero_exit_failed_marker_and_error_log(tmp_pa
         return subprocess.CompletedProcess(command, 100, stdout="", stderr="bad post")
 
     monkeypatch.setattr("zentrix_cam.autodesk_post_engine.subprocess.run", failed_run)
-    with pytest.raises(AutodeskPostError, match="код 100"):
+    with pytest.raises(AutodeskPostError, match="кодом 100"):
         run_autodesk_post_engine(
             engine, cps, "APT\n", tmp_path / "failed.nc",
         )
