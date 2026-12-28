@@ -556,6 +556,68 @@ class _EnabledControl:
         self.enabled = value
 
 
+def test_calculate_stock_preserves_selected_operation_for_rebuild(qapp, monkeypatch):
+    import zentrix_cam.main as main_module
+
+    machine = QComboBox()
+    machine.addItem("Фрезерный", "mill")
+    stock_type = QComboBox()
+    stock_type.addItem("Прямоугольная", "block")
+    wcs_mode = QComboBox()
+    wcs_mode.addItem("Центр снизу", "bottom_center")
+    allowance = QDoubleSpinBox()
+    allowance.setRange(0.0, 100.0)
+    allowance.setValue(2.0)
+    stock = SimpleNamespace(
+        dimensions=(24.0, 20.0, 16.0),
+        allowance=2.0,
+        kind="block",
+    )
+    monkeypatch.setattr(
+        main_module, "create_stock",
+        lambda _mesh, kind, allowance: stock if kind == "block" and allowance == 2.0 else None,
+    )
+    monkeypatch.setattr(
+        main_module, "get_wcs_origin",
+        lambda _stock, mode: (0.0, 0.0, 0.0) if mode == "bottom_center" else None,
+    )
+
+    refreshed_rows = []
+    recalculated_ids = []
+    instance = SimpleNamespace(
+        mesh=object(),
+        machine_type=machine,
+        stock_type=stock_type,
+        wcs_mode=wcs_mode,
+        allowance=allowance,
+        stock_result=None,
+        wcs_origin=None,
+        toolpath_result=object(),
+        stock_simulation_result=object(),
+        turning_simulation_result=object(),
+        operation_toolpaths={"old-path": object()},
+        selected_operation_id="selected-operation",
+        operation_records=[{"id": "selected-operation"}],
+        collision_report=None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=QLabel(),
+        refresh_operation_list=lambda selected_id=None: refreshed_rows.append(selected_id),
+        refresh_project_tree=lambda: None,
+        recalculate_active_operation_history=lambda preferred_operation_id=None: recalculated_ids.append(
+            preferred_operation_id
+        ),
+        file_label=QLabel(),
+    )
+
+    MainWindow.calculate_stock(instance)
+
+    assert instance.stock_result is stock
+    assert instance.wcs_origin == (0.0, 0.0, 0.0)
+    assert refreshed_rows == ["selected-operation"]
+    assert recalculated_ids == ["selected-operation"]
+    assert instance.operation_toolpaths == {}
+
+
 def test_recalculate_active_history_rebuilds_paths_and_restores_selection(qapp):
     from zentrix_cam.cam_operations import make_operation_record
 
