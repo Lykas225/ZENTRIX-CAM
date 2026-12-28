@@ -270,13 +270,17 @@ def generate_id_boring_preview(
         raise ValueError("Параметры растачивания должны быть конечными числами.") from None
     if not all(math.isfinite(value) for value in finite_values):
         raise ValueError("Параметры растачивания должны быть конечными числами.")
-    if min(values) <= 0:
+    if min(values[:-2]) <= 0:
         raise ValueError("Диаметры, глубина, габарит державки, подачи и зазоры должны быть больше нуля.")
     if target_bore_diameter_mm <= initial_bore_diameter_mm:
         raise ValueError("Чистовой диаметр отверстия должен быть больше исходного отверстия.")
     if initial_bore_diameter_mm <= boring_bar_width_mm:
         raise ValueError("Исходное отверстие слишком мало для указанной ширины расточной державки.")
-    if feed_rate_mm_min > max_feed_mm_min:
+    if finish_allowance_mm < 0:
+        raise ValueError("Чистовой припуск должен быть неотрицательным.")
+    if finish_feed <= 0:
+        raise ValueError("Подача чистового прохода должна быть больше нуля.")
+    if feed_rate_mm_min > max_feed_mm_min or finish_feed > max_feed_mm_min:
         raise ValueError(f"Подача превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
     if not isinstance(spindle_rpm, int) or isinstance(spindle_rpm, bool):
         raise ValueError("Обороты должны быть целым числом.")

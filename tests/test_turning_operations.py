@@ -269,7 +269,7 @@ def test_id_boring_preview_adds_separate_finish_radial_and_axial_passes():
     assert result.name.startswith("Внутреннее растачивание ID с чистовым проходом")
     assert result.lane_count == 5
     assert result.pass_levels_mm[-1] == pytest.approx(6.0)
-    assert radial_cuts[-1].end[0] - radial_cuts[-1].start[0] == pytest.approx(2.0)
+    assert radial_cuts[-1].end[0] - radial_cuts[-2].end[0] == pytest.approx(0.25)
     assert radial_cuts[-1].feed_rate_mm_min == pytest.approx(90.0)
     assert axial_cuts[-1].feed_rate_mm_min == pytest.approx(90.0)
     assert axial_cuts[-1].start[0] == pytest.approx(6.0)

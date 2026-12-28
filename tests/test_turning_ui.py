@@ -520,6 +520,7 @@ def test_switching_to_id_selects_boring_tool_and_safe_bore_dimensions(qapp):
 
 def test_calculate_turning_id_preview_persists_separate_finish_pass(qapp):
     machine, controls = make_lathe_controls()
+    controls["turning_strategy_combo"].addItem("ID", "turning_id")
     controls["turning_strategy_combo"].setCurrentIndex(
         controls["turning_strategy_combo"].findData("turning_id")
     )
@@ -528,6 +529,8 @@ def test_calculate_turning_id_preview_persists_separate_finish_pass(qapp):
     controls["turning_finish_allowance"].setValue(0.25)
     controls["turning_finish_feed"].setValue(90.0)
     summary, status = QLabel(), QLabel()
+    boring_tool = QComboBox()
+    boring_tool.addItem("Расточная оправка CCMT", "turn_ccmt_boring_right")
     instance = SimpleNamespace(
         stock_result=cylindrical_stock(),
         current_machine=lambda: MACHINE_LIBRARY["lathe"],
@@ -544,6 +547,8 @@ def test_calculate_turning_id_preview_persists_separate_finish_pass(qapp):
         operation_toolpaths={},
         selected_operation_id=None,
         machine_type=machine,
+        turning_form_tool_combo=boring_tool,
+        available_turning_tools=lambda: TURNING_TOOL_LIBRARY,
         **controls,
     )
     instance.capture_operation_parameters = lambda: MainWindow.capture_operation_parameters(instance)
