@@ -2153,7 +2153,11 @@ class MainWindow(QMainWindow):
         machine_mode = self.machine_type.currentData()
         if machine_mode not in {"mill", "lathe"}:
             return None
-        if self.stock_result is None or not self.operation_records:
+        if not self.operation_records:
+            if machine_mode == "lathe":
+                self.stock_summary.setText("Токарная последовательность пуста; профиль остатка сброшен.")
+            return None
+        if self.stock_result is None:
             return None
         missing = [
             record["name"] for record in self.operation_records
