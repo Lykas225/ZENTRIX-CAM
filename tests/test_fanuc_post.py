@@ -368,3 +368,8 @@ def test_fanuc_post_rejects_boolean_and_overflow_cut_feed():
                 replace(path, moves=tuple(moves)), TOOL_LIBRARY["em10"],
                 MACHINE_LIBRARY["mill"], get_wcs_origin(stock, "bottom_center"),
             )
+
+
+def test_fanuc_post_rejects_non_string_profile_id():
+    with pytest.raises(ValueError):
+        make_program(FanucPostConfig(post_profile_id=[]))

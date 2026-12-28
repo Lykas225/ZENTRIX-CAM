@@ -427,3 +427,8 @@ def test_turning_post_rejects_boolean_and_text_coordinates(point):
 
     with pytest.raises(ValueError, match="координаты"):
         _finite_point(point, "Некорректная точка")
+
+
+def test_turning_post_rejects_non_string_operation_mode():
+    with pytest.raises(ValueError):
+        make_program(FanucTurningPostConfig(operation_mode=[]))
