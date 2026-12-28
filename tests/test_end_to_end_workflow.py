@@ -591,3 +591,23 @@ def test_direct_drilling_ui_uses_one_feed_per_hole(qapp, tmp_path):
     finally:
         window.close()
         qapp.processEvents()
+
+
+def test_mill_turn_mode_stays_locked_until_kinematics_and_post_support_exist(qapp):
+    window = MainWindow()
+    try:
+        mill_turn_index = window.machine_type.findData("mill_turn")
+        assert mill_turn_index >= 0
+
+        window.machine_type.setCurrentIndex(mill_turn_index)
+
+        assert window.milling_operation_group.isEnabled() is False
+        assert window.turning_operation_group.isEnabled() is False
+        assert window.path_button.isEnabled() is False
+        assert window.export_nc_button.isEnabled() is False
+        assert window.nc_group.isEnabled() is False
+        assert window.path_button.text() == "РАСЧЁТ MILL-TURN ПОКА НЕДОСТУПЕН"
+        assert "Mill/Turn пока не поддерживается" in window.machine_capability_note.text()
+    finally:
+        window.close()
+        qapp.processEvents()
