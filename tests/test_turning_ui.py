@@ -1058,3 +1058,64 @@ def test_move_selected_turning_operation_rebuilds_profile_in_new_history_order(q
     assert simulated_orders == [[second_path, first_path]]
     assert instance.turning_simulation_result is expected
     assert "Порядок операций изменён" in instance.file_label.text()
+
+def test_update_selected_turning_operation_recalculates_saved_history(qapp):
+    machine, controls = make_lathe_controls()
+    original = make_operation_record(
+        "turning_od", {
+            "target_diameter_mm": 30.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+        },
+        "turn_cnmg_right", "Черновая", "edit-recalc",
+    )
+    other = make_operation_record(
+        "turning_facing", {"turning_face": "front"},
+        "turn_cnmg_right", "Торцевание", "edit-other",
+    )
+    recalculated = []
+    instance = SimpleNamespace(
+        selected_operation_index=lambda: 0,
+        operation_records=[original, other],
+        operation_toolpaths={"edit-recalc": object(), "edit-other": object()},
+        selected_operation_id="edit-recalc",
+        toolpath_result=object(),
+        stock_result=cylindrical_stock(),
+        stock_simulation_result=object(),
+        turning_simulation_result=object(),
+        turning_simulation_error="старое сообщение",
+        collision_report=object(),
+        collision_summary=QLabel(),
+        capture_operation_parameters=lambda: {
+            "target_diameter_mm": 31.0,
+            "radial_depth_per_pass_mm": 0.4,
+            "feed_rate_mm_min": 200.0,
+            "spindle_rpm": 1000,
+            "safe_clearance_mm": 6.0,
+        },
+        recalculate_active_operation_history=lambda preferred_operation_id=None: recalculated.append(
+            preferred_operation_id
+        ),
+        refresh_scene=lambda **_kwargs: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        refresh_project_tree=lambda: None,
+        file_label=QLabel(),
+        machine_type=machine,
+        **controls,
+    )
+
+    MainWindow.update_selected_operation(instance)
+
+    updated = instance.operation_records[0]
+    assert updated["id"] == "edit-recalc"
+    assert updated["parameters"]["target_diameter_mm"] == pytest.approx(31.0)
+    assert instance.selected_operation_id == "edit-recalc"
+    assert "edit-recalc" not in instance.operation_toolpaths
+    assert "edit-other" in instance.operation_toolpaths
+    assert recalculated == ["edit-recalc"]
+    assert instance.stock_simulation_result is None
+    assert instance.turning_simulation_result is None
+    assert instance.turning_simulation_error is None
+    assert instance.collision_report is None
