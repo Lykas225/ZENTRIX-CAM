@@ -849,3 +849,67 @@ def test_milling_mode_shows_only_milling_workbench(qapp):
     assert instance.path_button.enabled is True
     assert instance.export_nc_button.enabled is True
     assert instance.stock_type.enabled is True
+
+@pytest.mark.parametrize(
+    ("selected_index", "expected_selected_id"),
+    [(1, "third"), (2, "second")],
+)
+def test_delete_operation_recalculates_remaining_history_and_keeps_nearest_selection(
+    qapp, monkeypatch, selected_index, expected_selected_id
+):
+    records = [
+        make_operation_record(
+            "facing", {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
+            "em10", "Первая", "first",
+        ),
+        make_operation_record(
+            "facing", {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
+            "em10", "Удаляемая", "deleted",
+        ),
+        make_operation_record(
+            "facing", {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
+            "em10", "Последняя", "last" if selected_index == 1 else "second",
+        ),
+    ]
+    machine = QComboBox()
+    machine.addItem("Фрезерный", "mill")
+    recalculated = []
+    instance = SimpleNamespace(
+        selected_operation_index=lambda: selected_index,
+        operation_records=records.copy(),
+        operation_toolpaths={record["id"]: object() for record in records},
+        operation_count=len(records),
+        selected_operation_id="deleted",
+        toolpath_result=object(),
+        stock_result=object(),
+        stock_simulation_result=object(),
+        turning_simulation_result=object(),
+        collision_report=object(),
+        collision_summary=QLabel("Старая проверка"),
+        machine_type=machine,
+        recalculate_active_operation_history=lambda preferred_operation_id=None: recalculated.append(
+            preferred_operation_id
+        ),
+        refresh_scene=lambda **_kwargs: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        refresh_project_tree=lambda: None,
+        file_label=QLabel(),
+    )
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes,
+    )
+
+    MainWindow.delete_selected_operation(instance)
+
+    assert [record["id"] for record in instance.operation_records] == [
+        "first", expected_selected_id,
+    ]
+    assert instance.operation_count == 2
+    assert "deleted" not in instance.operation_toolpaths
+    assert recalculated == [expected_selected_id]
+    assert instance.selected_operation_id == expected_selected_id
+    assert instance.toolpath_result is None
+    assert instance.stock_simulation_result is None
+    assert instance.turning_simulation_result is None
+    assert instance.collision_report is None
