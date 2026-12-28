@@ -802,3 +802,78 @@ def test_normalize_operation_records_rejects_blank_existing_id(operation_id):
             "tool_id": "em10",
             "parameters": {},
         }])
+
+
+def test_cam_project_does_not_copy_dependencies_before_json_validation(tmp_path):
+    import json
+
+    project_dir = tmp_path / "atomic-save"
+    project_dir.mkdir()
+    external_dir = tmp_path / "external"
+    external_dir.mkdir()
+    model = external_dir / "part.step"
+    model.write_bytes(b"STEP geometry fixture")
+
+    destination = project_dir / "project.zcam"
+    destination.write_text('{"existing":"project"}', encoding="utf-8")
+
+    data = {
+        "part": {"path": str(model), "source_units": "mm"},
+        "machine": {"type": "mill"},
+        "stock": {"kind": "block", "allowance_mm": 2.0},
+        "tool": {"tool_id": "em10"},
+        "operations": [],
+        "unexpected_metadata": object(),
+    }
+
+    with pytest.raises(ValueError, match="не могут быть сохранены|JSON|serial"):
+        save_cam_project(destination, data)
+
+    assert destination.read_text(encoding="utf-8") == '{"existing":"project"}'
+    assert not (project_dir / "project_assets").exists()
+
+
+def test_cam_project_does_not_copy_partial_assets_when_later_dependency_fails(tmp_path, monkeypatch):
+    from pathlib import Path
+    import zentrix_cam.cam_project as project_module
+
+    project_dir = tmp_path / "partial-copy"
+    project_dir.mkdir()
+    external_dir = tmp_path / "external"
+    external_dir.mkdir()
+    model = external_dir / "part.step"
+    obstacle = external_dir / "clamp.stl"
+    model.write_bytes(b"STEP geometry fixture")
+    obstacle.write_bytes(b"STL obstacle fixture")
+
+    destination = project_dir / "project.zcam"
+    original_copy = project_module.shutil.copy2
+    calls = []
+
+    def fail_second_copy(source, target):
+        calls.append(Path(source))
+        if len(calls) == 2:
+            raise OSError("simulated dependency copy failure")
+        return original_copy(source, target)
+
+    monkeypatch.setattr(project_module.shutil, "copy2", fail_second_copy)
+    data = {
+        "part": {"path": str(model), "source_units": "mm"},
+        "machine": {"type": "mill"},
+        "stock": {"kind": "block", "allowance_mm": 2.0},
+        "tool": {"tool_id": "em10"},
+        "operations": [],
+        "mesh_obstacles": [{
+            "obstacle_id": "clamp-01",
+            "name": "Clamp",
+            "path": str(obstacle),
+            "scale_to_mm": 1.0,
+        }],
+    }
+
+    with pytest.raises(OSError, match="simulated dependency copy failure"):
+        save_cam_project(destination, data)
+
+    assert not destination.exists()
+    assets_dir = project_dir / "project_assets"
+    assert not assets_dir.exists() or not list(assets_dir.iterdir())
