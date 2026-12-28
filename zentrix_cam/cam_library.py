@@ -270,9 +270,6 @@ def tool_from_record(record: dict) -> ToolDefinition:
 
 
 def normalize_custom_tools(records) -> dict[str, ToolDefinition]:
-
-
-def normalize_custom_tools(records) -> dict[str, ToolDefinition]:
     """Restore project custom tools and reject duplicate or builtin IDs."""
     if not isinstance(records, list):
         raise ValueError("Раздел custom_tools должен быть списком.")
