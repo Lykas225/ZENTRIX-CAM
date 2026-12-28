@@ -76,6 +76,7 @@ _TURNING_ENUM_PARAMETER_VALUES = {
 }
 _MILLING_ENUM_PARAMETER_VALUES = {
     "contour_mode": frozenset({"external", "internal"}),
+    "pocket_entry_mode": frozenset({"vertical", "ramp"}),
 }
 _MILLING_BOOLEAN_PARAMETER_FIELDS = frozenset({"drill_peck_enabled"})
 TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving"})
