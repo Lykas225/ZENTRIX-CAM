@@ -159,15 +159,83 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
     # Validate all values that the GUI would otherwise parse after it has
     # already cleared the currently loaded project.
     from zentrix_cam.cam_operations import normalize_operation_records
-    from zentrix_cam.cam_library import normalize_custom_tools
-    from zentrix_cam.turning_tools import normalize_custom_turning_tools
+    from zentrix_cam.cam_library import (
+        MATERIAL_LIBRARY,
+        TOOL_LIBRARY,
+        normalize_custom_tools,
+    )
+    from zentrix_cam.turning_tools import (
+        TURNING_TOOL_LIBRARY,
+        normalize_custom_turning_tools,
+    )
+    from zentrix_cam.post_profiles import find_post_profile
     from zentrix_cam.collision_validation import FixtureBox
 
-    normalize_operation_records(operations)
-    if "custom_tools" in data:
-        normalize_custom_tools(data["custom_tools"])
-    if "turning_tools" in data:
-        normalize_custom_turning_tools(data["turning_tools"])
+    source_units = data["part"].get("source_units", "mm")
+    if source_units not in {"mm", "inch"}:
+        raise ValueError(f"Единицы CAD-модели не поддерживаются: {source_units!r}.")
+
+    machine_type = data["machine"].get("type", "mill")
+    if machine_type not in {"mill", "lathe", "mill_turn"}:
+        raise ValueError(f"Тип станка не поддерживается: {machine_type!r}.")
+    post_profile_id = data["machine"].get("post_profile_id")
+    if post_profile_id is not None:
+        profile = find_post_profile(post_profile_id)
+        if profile is None:
+            raise ValueError(f"Профиль станка не найден: {post_profile_id!r}.")
+        if profile.machine_type != machine_type:
+            raise ValueError(
+                f"Профиль {post_profile_id!r} не совместим с типом станка {machine_type!r}."
+            )
+
+    stock = data["stock"]
+    stock_kind = stock.get("kind", "block")
+    if stock_kind not in {"block", "cylinder"}:
+        raise ValueError(f"Тип заготовки не поддерживается: {stock_kind!r}.")
+    material_id = stock.get("material_id", "steel")
+    if material_id not in MATERIAL_LIBRARY:
+        raise ValueError(f"Материал заготовки не найден: {material_id!r}.")
+    wcs_mode = stock.get("wcs_mode", "bottom_center")
+    if wcs_mode not in {"bottom_center", "top_center", "stock_center", "lower_corner"}:
+        raise ValueError(f"Положение G54 не поддерживается: {wcs_mode!r}.")
+    if "calculated" in stock and not isinstance(stock["calculated"], bool):
+        raise ValueError("Признак рассчитанной заготовки должен быть логическим.")
+
+    custom_tools = normalize_custom_tools(data.get("custom_tools", []))
+    custom_turning_tools = normalize_custom_turning_tools(data.get("turning_tools", []))
+    valid_milling_tools = set(TOOL_LIBRARY) | set(custom_tools)
+    valid_turning_tools = set(TURNING_TOOL_LIBRARY) | set(custom_turning_tools)
+
+    selected_tool_id = data["tool"].get("tool_id", "em10")
+    if not isinstance(selected_tool_id, str) or selected_tool_id not in valid_milling_tools:
+        raise ValueError(f"Инструмент фрезерной библиотеки не найден: {selected_tool_id!r}.")
+    selected_turning_tool_id = data.get("turning_tool_id", "turn_cnmg_right")
+    if selected_turning_tool_id is not None and (
+        not isinstance(selected_turning_tool_id, str)
+        or selected_turning_tool_id not in valid_turning_tools
+    ):
+        raise ValueError(
+            f"Токарный инструмент не найден: {selected_turning_tool_id!r}."
+        )
+
+    normalized_operations = normalize_operation_records(operations)
+    turning_types = {"turning_od", "turning_facing", "turning_id"}
+    for index, operation in enumerate(normalized_operations, start=1):
+        available = (
+            valid_turning_tools
+            if operation["operation_type"] in turning_types
+            else valid_milling_tools
+        )
+        if operation["tool_id"] not in available:
+            raise ValueError(
+                f"Операция №{index}: инструмент {operation['tool_id']!r} не найден."
+            )
+        if operation["operation_type"] in turning_types:
+            parameter_tool_id = operation["parameters"].get("turning_tool_id")
+            if parameter_tool_id is not None and parameter_tool_id not in valid_turning_tools:
+                raise ValueError(
+                    f"Операция №{index}: токарный инструмент {parameter_tool_id!r} не найден."
+                )
 
     for section in ("fixtures", "mesh_obstacles"):
         if section in data:
