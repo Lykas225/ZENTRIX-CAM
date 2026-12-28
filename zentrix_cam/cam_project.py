@@ -218,9 +218,28 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
             f"Токарный инструмент не найден: {selected_turning_tool_id!r}."
         )
 
+    expected_stock_kind = {"mill": "block", "lathe": "cylinder"}.get(machine_type)
+    if expected_stock_kind is not None and stock_kind != expected_stock_kind:
+        raise ValueError(
+            f"Для станка {machine_type!r} требуется заготовка типа {expected_stock_kind!r}."
+        )
+
     normalized_operations = normalize_operation_records(operations)
     turning_types = {"turning_od", "turning_facing", "turning_id"}
     for index, operation in enumerate(normalized_operations, start=1):
+        operation_type = operation["operation_type"]
+        if machine_type == "mill_turn":
+            raise ValueError(
+                "Операции для Mill/Turn пока не поддерживаются; используйте отдельный проект Mill или Lathe."
+            )
+        if operation_type in turning_types and machine_type != "lathe":
+            raise ValueError(
+                f"Операция №{index}: токарная стратегия несовместима с типом станка {machine_type!r}."
+            )
+        if operation_type not in turning_types and machine_type != "mill":
+            raise ValueError(
+                f"Операция №{index}: фрезерная стратегия несовместима с типом станка {machine_type!r}."
+            )
         available = (
             valid_turning_tools
             if operation["operation_type"] in turning_types

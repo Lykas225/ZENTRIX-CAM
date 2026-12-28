@@ -738,7 +738,7 @@ def test_make_operation_record_rejects_parameters_outside_gui_ranges():
         make_operation_record("pocket", {"stepover_percent": 90}, "em10")
 
 
-@pytest.mark.parametrize("name", ["", " ", "\\t"])
+@pytest.mark.parametrize("name", ["", " ", chr(9)])
 def test_make_operation_record_rejects_blank_name(name):
     from zentrix_cam.cam_operations import make_operation_record
 
