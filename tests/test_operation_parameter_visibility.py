@@ -255,9 +255,9 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
         },
     )
 
-    for control, default, _stale in values.values():
-        assert control.value() == pytest.approx(default)
-    assert instance.total_depth.value() == pytest.approx(2.0)
+    for name, (control, default, _stale) in values.items():
+        expected = 2.0 if name == "total_depth" else default
+        assert control.value() == pytest.approx(expected)
     assert contour.currentData() == "external"
 
 
@@ -308,8 +308,8 @@ def test_restoring_partial_turning_record_resets_missing_controls_to_defaults(qa
         },
     )
 
-    for control, default, _stale in values.values():
-        assert control.value() == pytest.approx(default)
-    assert instance.turning_target_diameter.value() == pytest.approx(24.0)
+    for name, (control, default, _stale) in values.items():
+        expected = 24.0 if name == "target_diameter" else default
+        assert control.value() == pytest.approx(expected)
     assert face.currentData() == "front"
     assert refreshed == ["turn_cnmg_right"]
