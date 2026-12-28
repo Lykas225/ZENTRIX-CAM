@@ -1,3 +1,4 @@
+import numpy as np
 import pyvista as pv
 import pytest
 
@@ -68,3 +69,14 @@ def test_get_wcs_origin_rejects_corrupted_stock_bounds():
     corrupted = replace(stock, bounds=(0.0, float("inf"), 0.0, 1.0, 0.0, 1.0))
     with pytest.raises(ValueError, match="Габариты заготовки"):
         get_wcs_origin(corrupted)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.int32, np.int64])
+def test_create_cylinder_stock_accepts_numpy_point_scalars(dtype):
+    model = pv.Cylinder(
+        center=(5.0, -3.0, 20.0), direction=(0.0, 0.0, 1.0),
+        radius=10.0, height=40.0, resolution=32,
+    )
+    model.points = model.points.astype(dtype)
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    assert stock.dimensions[0] == pytest.approx(24.0, abs=0.1)
