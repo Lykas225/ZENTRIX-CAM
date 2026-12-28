@@ -392,3 +392,35 @@ def test_contour_rejects_excessive_curve_segment_limit():
         generate_rectangular_contour_toolpath(
             stock(), TOOL_LIBRARY["em6"], max_segments_per_corner=10**9,
         )
+
+
+def test_rectangular_pocket_ramp_entry_uses_shallow_continuous_entry():
+    result = generate_rectangular_pocket_toolpath(
+        stock(), TOOL_LIBRARY["em6"], center_x_mm=0, center_y_mm=0,
+        width_mm=30, height_mm=18, total_depth_mm=1.0,
+        depth_per_pass_mm=0.5, entry_mode="ramp",
+    )
+    ramp_moves = [move for move in result.moves if move.motion == "cut"
+                  and abs(move.start[2] - move.end[2]) > 1e-9]
+    assert len(ramp_moves) == 2
+    assert all(move.end[2] < move.start[2] for move in ramp_moves)
+    assert all(move.start[1] == pytest.approx(move.end[1]) for move in ramp_moves)
+    assert all(move.feed_rate_mm_min < 500 for move in ramp_moves)
+    assert all(previous.end == pytest.approx(current.start)
+               for previous, current in zip(result.moves, result.moves[1:]))
+    assert any("Рамповый заход" in warning for warning in result.warnings)
+
+
+def test_rectangular_pocket_ramp_entry_rejects_insufficient_lane_length():
+    with pytest.raises(ValueError, match="недостаточна длина кармана"):
+        generate_rectangular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], width_mm=12, height_mm=18,
+            total_depth_mm=1.0, depth_per_pass_mm=1.0, entry_mode="ramp",
+        )
+
+
+def test_rectangular_pocket_rejects_unknown_entry_mode():
+    with pytest.raises(ValueError, match="vertical или ramp"):
+        generate_rectangular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], entry_mode="helix",
+        )
