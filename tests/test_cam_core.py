@@ -780,3 +780,25 @@ def test_cam_project_rejects_machine_operation_or_stock_mismatch(
 
     with pytest.raises(ValueError):
         load_cam_project(destination)
+
+
+@pytest.mark.parametrize("operation_id", [True, 17, [], ["bad-id"], "", " "])
+def test_make_operation_record_rejects_invalid_operation_id(operation_id):
+    from zentrix_cam.cam_operations import make_operation_record
+
+    with pytest.raises(ValueError):
+        make_operation_record("facing", {}, "em10", operation_id=operation_id)
+
+
+@pytest.mark.parametrize("operation_id", ["", " "])
+def test_normalize_operation_records_rejects_blank_existing_id(operation_id):
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    with pytest.raises(ValueError):
+        normalize_operation_records([{
+            "id": operation_id,
+            "name": "Invalid ID",
+            "operation_type": "facing",
+            "tool_id": "em10",
+            "parameters": {},
+        }])
