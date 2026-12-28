@@ -172,11 +172,11 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
     from zentrix_cam.collision_validation import FixtureBox
 
     source_units = data["part"].get("source_units", "mm")
-    if source_units not in {"mm", "inch"}:
+    if not isinstance(source_units, str) or source_units not in {"mm", "inch"}:
         raise ValueError(f"Единицы CAD-модели не поддерживаются: {source_units!r}.")
 
     machine_type = data["machine"].get("type", "mill")
-    if machine_type not in {"mill", "lathe", "mill_turn"}:
+    if not isinstance(machine_type, str) or machine_type not in {"mill", "lathe", "mill_turn"}:
         raise ValueError(f"Тип станка не поддерживается: {machine_type!r}.")
     post_profile_id = data["machine"].get("post_profile_id")
     if post_profile_id is not None:
@@ -190,13 +190,13 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
 
     stock = data["stock"]
     stock_kind = stock.get("kind", "block")
-    if stock_kind not in {"block", "cylinder"}:
+    if not isinstance(stock_kind, str) or stock_kind not in {"block", "cylinder"}:
         raise ValueError(f"Тип заготовки не поддерживается: {stock_kind!r}.")
     material_id = stock.get("material_id", "steel")
-    if material_id not in MATERIAL_LIBRARY:
+    if not isinstance(material_id, str) or material_id not in MATERIAL_LIBRARY:
         raise ValueError(f"Материал заготовки не найден: {material_id!r}.")
     wcs_mode = stock.get("wcs_mode", "bottom_center")
-    if wcs_mode not in {"bottom_center", "top_center", "stock_center", "lower_corner"}:
+    if not isinstance(wcs_mode, str) or wcs_mode not in {"bottom_center", "top_center", "stock_center", "lower_corner"}:
         raise ValueError(f"Положение G54 не поддерживается: {wcs_mode!r}.")
     if "calculated" in stock and not isinstance(stock["calculated"], bool):
         raise ValueError("Признак рассчитанной заготовки должен быть логическим.")
