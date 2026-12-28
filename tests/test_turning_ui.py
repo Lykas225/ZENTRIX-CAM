@@ -852,7 +852,7 @@ def test_milling_mode_shows_only_milling_workbench(qapp):
 
 @pytest.mark.parametrize(
     ("selected_index", "expected_selected_id"),
-    [(1, "third"), (2, "second")],
+    [(1, "last"), (2, "middle")],
 )
 def test_delete_operation_recalculates_remaining_history_and_keeps_nearest_selection(
     qapp, monkeypatch, selected_index, expected_selected_id
@@ -864,13 +864,14 @@ def test_delete_operation_recalculates_remaining_history_and_keeps_nearest_selec
         ),
         make_operation_record(
             "facing", {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
-            "em10", "Удаляемая", "deleted",
+            "em10", "Средняя", "middle",
         ),
         make_operation_record(
             "facing", {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
-            "em10", "Последняя", "last" if selected_index == 1 else "second",
+            "em10", "Последняя", "last",
         ),
     ]
+    removed_id = records[selected_index]["id"]
     machine = QComboBox()
     machine.addItem("Фрезерный", "mill")
     recalculated = []
@@ -879,7 +880,7 @@ def test_delete_operation_recalculates_remaining_history_and_keeps_nearest_selec
         operation_records=records.copy(),
         operation_toolpaths={record["id"]: object() for record in records},
         operation_count=len(records),
-        selected_operation_id="deleted",
+        selected_operation_id=removed_id,
         toolpath_result=object(),
         stock_result=object(),
         stock_simulation_result=object(),
@@ -902,11 +903,10 @@ def test_delete_operation_recalculates_remaining_history_and_keeps_nearest_selec
 
     MainWindow.delete_selected_operation(instance)
 
-    assert [record["id"] for record in instance.operation_records] == [
-        "first", expected_selected_id,
-    ]
+    expected_remaining_ids = ["first", expected_selected_id]
+    assert [record["id"] for record in instance.operation_records] == expected_remaining_ids
     assert instance.operation_count == 2
-    assert "deleted" not in instance.operation_toolpaths
+    assert removed_id not in instance.operation_toolpaths
     assert recalculated == [expected_selected_id]
     assert instance.selected_operation_id == expected_selected_id
     assert instance.toolpath_result is None
