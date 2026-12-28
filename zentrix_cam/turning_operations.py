@@ -120,16 +120,15 @@ def generate_od_roughing_preview(
         add((center_x + clearance_radius, center_y, z_end), "rapid")
         add((center_x + clearance_radius, center_y, z_start), "rapid")
 
-    cut_length = sum(
-        math.dist(move.start, move.end) for move in moves if move.motion == "cut"
+    cut_time = sum(
+        math.dist(move.start, move.end) / move.feed_rate_mm_min * 60.0
+        for move in moves
+        if move.motion == "cut"
     )
     rapid_length = sum(
         math.dist(move.start, move.end) for move in moves if move.motion == "rapid"
     )
-    estimated = (
-        cut_length / feed_rate_mm_min * 60.0
-        + rapid_length / rapid_rate_mm_min * 60.0
-    )
+    estimated = cut_time + rapid_length / rapid_rate_mm_min * 60.0
     return ToolpathResult(
         name=(
             "Наружное продольное точение с чистовым проходом — геометрический preview"
