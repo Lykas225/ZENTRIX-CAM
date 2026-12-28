@@ -1923,14 +1923,32 @@ class MainWindow(QMainWindow):
             str(getattr(info, field, "") or "")
             for field in ("name", "description")
         ).casefold()
-        normalized_identity = identity.replace("-", " ").replace("/", " ")
+        normalized_identity = " ".join(
+            part for part in __import__("re").sub(r"[^a-z0-9]+", " ", identity).split()
+        )
+        compact_identity = normalized_identity.replace(" ", "")
+        turning_markers = (
+            "mill turn",
+            "millturn",
+            "turn mill",
+            "turnmill",
+            "turning",
+            "lathe",
+            "sub spindle",
+            "subspindle",
+            "multi task",
+            "multitask",
+        )
         extension = str(getattr(info, "extension", "") or "").strip().lstrip(".").casefold()
         is_doosan_vmc_cps = (
             ("doosan" in identity or "dn solutions" in identity)
             and "vmc" in identity
             and "fanuc" in identity
-            and "mill turn" not in normalized_identity
-            and "lathe" not in normalized_identity
+            and not any(marker in normalized_identity for marker in turning_markers)
+            and not any(
+                marker.replace(" ", "") in compact_identity
+                for marker in turning_markers
+            )
             and extension == "nc"
         )
 

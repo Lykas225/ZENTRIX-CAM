@@ -123,3 +123,23 @@ def test_external_cps_is_never_run_when_confirmation_is_declined(qapp, tmp_path,
     MainWindow.run_autodesk_post(instance)
 
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "DN Solutions Doosan MillTurn FANUC",
+        "DN Solutions Doosan Turn-Mill FANUC",
+        "DN Solutions Doosan FANUC Turning",
+        "DN Solutions Doosan FANUC Lathe",
+        "DN Solutions Doosan FANUC Sub-Spindle VMC",
+        "DN Solutions Doosan FANUC MultiTask VMC",
+    ],
+)
+def test_local_autodesk_bridge_rejects_compact_or_alternate_turning_metadata(
+    qapp, tmp_path, description
+):
+    instance = make_instance(tmp_path, description=description)
+
+    assert MainWindow.update_autodesk_post_availability(instance) is False
+    assert not instance.autodesk_post_button.isEnabled()
