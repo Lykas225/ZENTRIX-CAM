@@ -1778,24 +1778,37 @@ class MainWindow(QMainWindow):
             return
         self.import_model_path(filename)
 
-    def import_model_path(self, filename):
+    @staticmethod
+    def prepare_cad_import(filename, source_units):
+        """Load and validate candidate CAD geometry without mutating the active project."""
+        if not isinstance(source_units, str) or source_units not in UNIT_TO_MM:
+            raise ValueError("Неизвестные единицы CAD-модели.")
+        mesh = load_cad(filename)
+        if mesh is None or mesh.n_points == 0:
+            raise RuntimeError("В выбранном файле не найдена геометрия.")
+
+        scale_to_mm = UNIT_TO_MM[source_units]
+        if scale_to_mm != 1.0:
+            mesh.points = mesh.points * scale_to_mm
+
+        bounds = tuple(float(value) for value in mesh.bounds)
+        if len(bounds) != 6 or not all(
+            math.isfinite(value) and abs(value) < 1e9 for value in bounds
+        ):
+            raise RuntimeError("Габариты модели выходят за допустимый диапазон.")
+        return mesh, bounds
+
+    def import_model_path(self, filename, *, prepared_cad=None):
         self.open_button.setEnabled(False)
         self.file_label.setText("Загрузка и проверка геометрии...")
         QApplication.processEvents()
 
         try:
-            mesh = load_cad(filename)
-            if mesh is None or mesh.n_points == 0:
-                raise RuntimeError("В выбранном файле не найдена геометрия.")
-
-            source_units = self.source_units.currentData()
-            scale_to_mm = UNIT_TO_MM[source_units]
-            if scale_to_mm != 1.0:
-                mesh.points = mesh.points * scale_to_mm
-
-            bounds = tuple(float(value) for value in mesh.bounds)
-            if not all(abs(value) < 1e9 for value in bounds):
-                raise RuntimeError("Габариты модели выходят за допустимый диапазон.")
+            if prepared_cad is None:
+                prepared_cad = self.prepare_cad_import(
+                    filename, self.source_units.currentData()
+                )
+            mesh, bounds = prepared_cad
 
             self.mesh = mesh
             self.part_path = str(Path(filename).expanduser().resolve())
@@ -2872,6 +2885,14 @@ class MainWindow(QMainWindow):
         try:
             data = load_cam_project(filename)
             missing_project_files = find_missing_project_files(data)
+            part_candidate = data["part"]
+            candidate_path = part_candidate.get("path", "")
+            prepared_cad = None
+            if candidate_path and Path(candidate_path).is_file():
+                prepared_cad = MainWindow.prepare_cad_import(
+                    candidate_path,
+                    part_candidate.get("source_units", "mm"),
+                )
             self.mesh = None
             self.part_path = None
             self.stock_result = None
@@ -2945,7 +2966,7 @@ class MainWindow(QMainWindow):
             part_path = part.get("path", "")
             self.source_units.setEnabled(True)
             if part_path and Path(part_path).is_file():
-                self.import_model_path(part_path)
+                self.import_model_path(part_path, prepared_cad=prepared_cad)
             else:
                 self.mesh = None
                 self.part_path = part_path or None
