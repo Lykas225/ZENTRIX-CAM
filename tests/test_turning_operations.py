@@ -85,6 +85,20 @@ def test_od_preview_adds_a_separate_finish_pass_after_roughing():
     assert result.pass_levels_mm[-1] == pytest.approx(final_radius)
     assert any("отдельный чистовой проход" in warning for warning in result.warnings)
 
+    rough_cut_length = sum(math.dist(move.start, move.end) for move in cuts[:-1])
+    finish_cut_length = math.dist(cuts[-1].start, cuts[-1].end)
+    rapid_length = sum(
+        math.dist(move.start, move.end)
+        for move in result.moves
+        if move.motion == "rapid"
+    )
+    expected_seconds = (
+        rough_cut_length / 180.0 * 60.0
+        + finish_cut_length / 90.0 * 60.0
+        + rapid_length / 6000.0 * 60.0
+    )
+    assert result.estimated_time_seconds == pytest.approx(expected_seconds)
+
 
 @pytest.mark.parametrize(
     ("finish_allowance_mm", "finish_feed_rate_mm_min", "message"),
