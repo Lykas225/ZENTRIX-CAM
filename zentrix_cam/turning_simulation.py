@@ -233,7 +233,10 @@ def simulate_turning_stock_sequence(
                 except (OverflowError, TypeError, ValueError):
                     raise ValueError("Защитный припуск заготовки некорректен.") from None
                 protected_radius = stock_radius - allowance + 0.5
-                if not math.isfinite(allowance) or allowance < 0 or end_radius < protected_radius - _TOL:
+                if (
+                    not math.isfinite(allowance) or allowance < 0
+                    or end_radius < protected_radius - max(_TOL, 0.001)
+                ):
                     raise ValueError("Канавка пересекает защитную границу CAD-модели.")
                 outer[groove_mask] = np.minimum(outer[groove_mask], end_radius)
                 cut_count += 1

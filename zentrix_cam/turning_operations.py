@@ -399,7 +399,8 @@ def generate_od_grooving_preview(
 
     protected_radius = stock_radius - allowance + minimum_skin_mm
     target_radius = float(target_diameter_mm) / 2.0
-    if target_radius < protected_radius - 1e-9:
+    # The UI stores diameters to 0.001 mm; allow half a display step in radius.
+    if target_radius < protected_radius - 0.001:
         raise ValueError(
             "Диаметр дна канавки пересекает защитную границу CAD-модели. "
             f"Минимум с защитным слоем: {2.0 * protected_radius:.3f} мм."
