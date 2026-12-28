@@ -249,9 +249,14 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
                 if not isinstance(item, dict):
                     raise ValueError(f"Элемент №{index} раздела {section} должен быть объектом.")
 
+    fixture_ids = set()
     for index, item in enumerate(data.get("fixtures", []), start=1):
-        if not isinstance(item.get("fixture_id"), str) or not item["fixture_id"].strip():
+        fixture_id = item.get("fixture_id")
+        if not isinstance(fixture_id, str) or not fixture_id.strip():
             raise ValueError(f"Зажим №{index}: отсутствует корректный ID.")
+        if fixture_id in fixture_ids:
+            raise ValueError(f"Повторяется ID зажима: {fixture_id}.")
+        fixture_ids.add(fixture_id)
         if not isinstance(item.get("name"), str) or not item["name"].strip():
             raise ValueError(f"Зажим №{index}: отсутствует название.")
         bounds = item.get("bounds")
@@ -262,10 +267,15 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
         except (AttributeError, TypeError, ValueError, OverflowError) as exc:
             raise ValueError(f"Некорректная геометрия зажима №{index}: {exc}") from exc
 
+    obstacle_ids = set()
     for index, item in enumerate(data.get("mesh_obstacles", []), start=1):
         for field in ("obstacle_id", "name", "path"):
             if not isinstance(item.get(field), str) or not item[field].strip():
                 raise ValueError(f"3D-препятствие №{index}: поле {field} должно быть заполнено.")
+        obstacle_id = item["obstacle_id"]
+        if obstacle_id in obstacle_ids:
+            raise ValueError(f"Повторяется ID 3D-препятствия: {obstacle_id}.")
+        obstacle_ids.add(obstacle_id)
         _finite_project_number(
             item.get("scale_to_mm", 1.0),
             f"Масштаб 3D-препятствия №{index}",
@@ -275,14 +285,23 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
         settings = data["nc_settings"]
         if not isinstance(settings, dict):
             raise ValueError("Раздел nc_settings должен быть объектом.")
-        for field in (
-            "program_number", "tool_number",
-            "length_offset_number", "turning_offset_number",
-        ):
+        nc_limits = {
+            "program_number": 9999,
+            "tool_number": 999,
+            "length_offset_number": 999,
+            "turning_offset_number": 99,
+        }
+        for field, maximum in nc_limits.items():
             if field in settings:
                 value = settings[field]
-                if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-                    raise ValueError(f"Параметр NC {field} должен быть положительным целым числом.")
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, int)
+                    or not 1 <= value <= maximum
+                ):
+                    raise ValueError(
+                        f"Параметр NC {field} должен быть целым числом от 1 до {maximum}."
+                    )
 
     if data.get("postprocessor") is not None:
         postprocessor = data["postprocessor"]

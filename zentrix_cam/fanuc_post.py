@@ -201,8 +201,14 @@ def generate_fanuc_sequence_program(
     assigned_tools = set()
     safe_z_values = []
     for index, operation in enumerate(operations, start=1):
+        if not isinstance(operation, dict):
+            raise ValueError(f"Операция №{index} должна быть объектом.")
         operation_id = operation.get("id")
         tool_id = operation.get("tool_id")
+        if not isinstance(operation_id, str) or not operation_id:
+            raise ValueError(f"Операция №{index}: некорректный ID.")
+        if not isinstance(tool_id, str) or not tool_id:
+            raise ValueError(f"Операция №{index}: некорректный ID инструмента.")
         if operation_id not in toolpaths:
             raise ValueError(f"Операция №{index}: траектория не рассчитана.")
         if tool_id not in tools:
