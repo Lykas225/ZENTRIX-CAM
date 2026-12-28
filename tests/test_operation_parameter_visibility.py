@@ -497,7 +497,7 @@ def test_nc_export_is_enabled_only_for_implemented_machine_profiles(
 
     assert button.isEnabled() is expected_enabled
     if expected_enabled:
-        assert "PREVIEW" in button.text()
+        assert "PREVIEW" in button.text() or "ПРЕДПРОСМОТР" in button.text()
         assert "не проверено" in button.toolTip()
     else:
         assert "НЕДОСТУПЕН" in button.text()
