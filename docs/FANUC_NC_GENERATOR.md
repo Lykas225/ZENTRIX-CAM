@@ -69,3 +69,15 @@ machine-specific turret orientation and must not be treated as production code.
 
 Autodesk CPS execution remains a separate future integration. The local CPS
 reader continues to inspect metadata only.
+
+
+## NC backplot limitations
+
+A separate strict backplot reader accepts only the ZENTRIX metric absolute
+XYZ preview subset: G0/G1 and G81/G83 with G98. Arc moves, incremental mode,
+inch units and other canned cycles are rejected. G83 is expanded into an
+idealized sequence of feed pecks with full retracts to the R plane for visual
+inspection; controller-specific drilling-cycle behavior is not simulated.
+G43/H tool length, kinematics, workholding and collisions are not applied.
+The displayed path must be aligned with the same G54/WCS origin used at export.
+This is not a general FANUC interpreter or a machine-specific NC simulator.

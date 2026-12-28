@@ -47,3 +47,16 @@ python -m zentrix_cam.main
 ```
 
 The Windows executable is generated separately by the GitHub Actions workflow.
+
+
+## NC backplot preview
+
+The built-in backplot loader reads only the limited ZENTRIX XYZ preview dialect:
+absolute metric G0/G1 moves and G81/G83 drilling cycles with G98 return. It
+rejects arcs, incremental coordinates, inch mode, other canned cycles and
+unknown addresses instead of guessing. G83 is expanded into an idealized
+full-retract-to-R visualization. Tool-length H offsets, machine kinematics,
+fixtures and collisions are not modelled. For visual alignment with the CAD
+part, select the same WCS origin that was used when the NC file was exported.
+This is a text-path visualization, not a controller simulator or a safety
+certificate.

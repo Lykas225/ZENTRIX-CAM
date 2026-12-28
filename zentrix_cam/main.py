@@ -1,5 +1,6 @@
 import math
 import sys
+from dataclasses import replace
 import uuid
 from pathlib import Path
 
@@ -88,6 +89,7 @@ from zentrix_cam.fanuc_turning_post import (
     generate_fanuc_turning_program,
     generate_fanuc_turning_sequence_program,
 )
+from zentrix_cam.nc_backplot import parse_zentrix_fanuc_nc
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
@@ -112,6 +114,8 @@ class MainWindow(QMainWindow):
         self.stock_result = None
         self.wcs_origin = None
         self.toolpath_result = None
+        self.nc_backplot_result = None
+        self.nc_backplot_file = None
         self.stock_simulation_result = None
         self.turning_simulation_result = None
         self.turning_simulation_error = None
@@ -621,6 +625,24 @@ class MainWindow(QMainWindow):
         layout.addWidget(nc_group)
         self.nc_group = nc_group
         self.nc_form = nc_form
+
+        backplot_group = QGroupBox("NC BACKPLOT — ПОВТОРНАЯ ПРОВЕРКА ФАЙЛА")
+        backplot_layout = QVBoxLayout(backplot_group)
+        self.load_nc_backplot_button = QPushButton("ЗАГРУЗИТЬ NC И ПОСТРОИТЬ BACKPLOT")
+        self.load_nc_backplot_button.clicked.connect(self.load_nc_backplot)
+        backplot_layout.addWidget(self.load_nc_backplot_button)
+        self.clear_nc_backplot_button = QPushButton("ОЧИСТИТЬ BACKPLOT")
+        self.clear_nc_backplot_button.clicked.connect(self.clear_nc_backplot)
+        backplot_layout.addWidget(self.clear_nc_backplot_button)
+        self.nc_backplot_note = QLabel(
+            "Ограниченный парсер собственных NC-файлов ZENTRIX: G0/G1, G81/G83 и G98. "
+            "H-корректоры, кинематика станка, оснастка и столкновения не моделируются. "
+            "Для совмещения с CAD выберите тот же WCS origin, что использовался при экспорте."
+        )
+        self.nc_backplot_note.setObjectName("muted")
+        self.nc_backplot_note.setWordWrap(True)
+        backplot_layout.addWidget(self.nc_backplot_note)
+        layout.addWidget(backplot_group)
 
         operation_group = QGroupBox("ФРЕЗЕРНЫЕ ОПЕРАЦИИ 2.5D")
         self.operation_form = QFormLayout(operation_group)
@@ -3027,6 +3049,54 @@ class MainWindow(QMainWindow):
         )
         self.refresh_scene(reset_camera=False)
 
+    def load_nc_backplot(self):
+        """Load a text NC file and overlay its parsed moves in the current WCS."""
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Открыть NC для backplot",
+            str(Path(self.nc_backplot_file).parent)
+            if self.nc_backplot_file else str(Path.home()),
+            "NC files (*.nc *.tap *.txt);;All files (*.*)",
+        )
+        if not filename:
+            return
+        try:
+            content = Path(filename).read_text(encoding="utf-8-sig")
+            result = parse_zentrix_fanuc_nc(content)
+            offset = getattr(self, "wcs_origin", None) or (0.0, 0.0, 0.0)
+            translated_moves = tuple(
+                replace(
+                    move,
+                    start=tuple(move.start[axis] + float(offset[axis]) for axis in range(3)),
+                    end=tuple(move.end[axis] + float(offset[axis]) for axis in range(3)),
+                )
+                for move in result.toolpath.moves
+            )
+            display_toolpath = replace(result.toolpath, moves=translated_moves)
+            self.nc_backplot_result = replace(result, toolpath=display_toolpath)
+            self.nc_backplot_file = Path(filename)
+            self.refresh_scene(reset_camera=False)
+            cycles = ", ".join(result.drilling_cycles) if result.drilling_cycles else "нет"
+            self.file_label.setText(
+                f"NC backplot: {self.nc_backplot_file.name}; "
+                f"движений {len(result.toolpath.moves)}, "
+                f"отверстий {result.drilled_hole_count}, циклы {cycles}. "
+                "Это ограниченный preview, не симуляция станка."
+            )
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "NC не поддерживается backplot-парсером",
+                str(exc),
+            )
+
+    def clear_nc_backplot(self):
+        """Remove the independently loaded NC overlay from the 3D viewport."""
+        self.nc_backplot_result = None
+        self.nc_backplot_file = None
+        self.refresh_scene(reset_camera=False)
+        self.file_label.setText("NC backplot очищен.")
+
     def refresh_scene(self, reset_camera=False):
         self.plotter.clear()
 
@@ -3084,6 +3154,24 @@ class MainWindow(QMainWindow):
                 show_edges=True,
                 line_width=2,
             )
+
+        if self.nc_backplot_result is not None:
+            backplot_rapid = path_polydata(self.nc_backplot_result.toolpath, "rapid")
+            backplot_cut = path_polydata(self.nc_backplot_result.toolpath, "cut")
+            if backplot_rapid is not None:
+                self.plotter.add_mesh(
+                    backplot_rapid,
+                    color="#b58be8",
+                    line_width=2,
+                    render_lines_as_tubes=True,
+                )
+            if backplot_cut is not None:
+                self.plotter.add_mesh(
+                    backplot_cut,
+                    color="#ff6f91",
+                    line_width=3,
+                    render_lines_as_tubes=True,
+                )
 
         if self.toolpath_result is not None:
             rapid = path_polydata(self.toolpath_result, "rapid")

@@ -1,0 +1,457 @@
+"""Strict backplot parser for the limited NC dialect emitted by ZENTRIX CAM.
+
+This is a visualization aid, not a general FANUC interpreter or machine simulator.
+Only absolute metric XYZ G0/G1 and G81/G83 drilling cycles with G98 are accepted.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+import re
+
+from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
+
+
+_WORD_RE = re.compile(r"([A-Z])([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
+_ALLOWED_WORDS = frozenset({"N", "O", "G", "M", "X", "Y", "Z", "R", "Q", "F", "T", "H", "S"})
+_ALLOWED_G_CODES = frozenset({0, 1, 17, 21, 40, 43, 49, 54, 80, 81, 83, 90, 94, 98})
+_ALLOWED_M_CODES = frozenset({0, 3, 5, 6, 30})
+_TOL = 1e-8
+_MAX_PROGRAM_CHARS = 2_000_000
+_MAX_PROGRAM_LINES = 100_000
+_MAX_PECKS_PER_HOLE = 10_000
+
+
+class NCBackplotError(ValueError):
+    """Raised when an NC file is outside the supported backplot dialect."""
+
+
+@dataclass(frozen=True)
+class NCBackplotResult:
+    """Parsed NC toolpath and basic source-program metadata."""
+
+    toolpath: ToolpathResult
+    program_number: int
+    drilling_cycles: tuple[str, ...]
+    drilled_hole_count: int
+    source_line_count: int
+
+
+@dataclass(frozen=True)
+class _DrillingCycle:
+    code: str
+    bottom_z: float
+    retract_z: float
+    initial_plane_z: float
+    peck_depth: float | None
+    feed_rate: float
+
+
+def _integer_word(value: float, letter: str, line_number: int) -> int:
+    if not math.isfinite(value) or abs(value - round(value)) > _TOL:
+        raise NCBackplotError(
+            f"Строка {line_number}: адрес {letter} должен быть целым числом."
+        )
+    return int(round(value))
+
+
+def _parse_words(raw_line: str, line_number: int) -> dict[str, list[float]]:
+    line = re.sub(r"\([^)]*\)", "", raw_line)
+    if "(" in line or ")" in line:
+        raise NCBackplotError(
+            f"Строка {line_number}: комментарий в круглых скобках не закрыт."
+        )
+    line = line.split(";", 1)[0].strip().upper()
+    if not line or line == "%":
+        return {}
+
+    matches = list(_WORD_RE.finditer(line))
+    remainder = _WORD_RE.sub("", line).strip()
+    if not matches or remainder:
+        raise NCBackplotError(
+            f"Строка {line_number}: обнаружен неподдерживаемый текст или формат NC-блока."
+        )
+
+    words: dict[str, list[float]] = {}
+    for match in matches:
+        letter = match.group(1)
+        if letter not in _ALLOWED_WORDS:
+            raise NCBackplotError(
+                f"Строка {line_number}: адрес {letter} не поддерживается backplot-парсером."
+            )
+        try:
+            value = float(match.group(2))
+        except (OverflowError, TypeError, ValueError):
+            raise NCBackplotError(
+                f"Строка {line_number}: некорректное значение {letter}."
+            ) from None
+        if not math.isfinite(value):
+            raise NCBackplotError(
+                f"Строка {line_number}: значение {letter} должно быть конечным."
+            )
+        if letter in {"G", "M"}:
+            words.setdefault(letter, []).append(value)
+        else:
+            if letter in words:
+                raise NCBackplotError(
+                    f"Строка {line_number}: адрес {letter} повторяется."
+                )
+            words[letter] = [value]
+    return words
+
+
+def parse_zentrix_fanuc_nc(source: str) -> NCBackplotResult:
+    """Parse only the XYZ motion dialect emitted by ZENTRIX's generic FANUC writer.
+
+    G83 is displayed as an idealized full-retract peck sequence to the R plane.
+    Tool-length offsets, machine kinematics and collisions are not modelled.
+    """
+    if not isinstance(source, str):
+        raise NCBackplotError("Содержимое NC-файла должно быть текстом.")
+    if not source.strip():
+        raise NCBackplotError("NC-файл пуст.")
+    if len(source) > _MAX_PROGRAM_CHARS:
+        raise NCBackplotError("NC-файл превышает лимит backplot-парсера.")
+    lines = source.splitlines()
+    if len(lines) > _MAX_PROGRAM_LINES:
+        raise NCBackplotError("В NC-файле слишком много строк для backplot-парсера.")
+
+    units_mm = False
+    absolute_mode = False
+    xy_plane = False
+    feed_per_minute = False
+    g54_selected = False
+    current: tuple[float | None, float | None, float | None] = (None, None, None)
+    moves: list[ToolpathMove] = []
+    pass_levels: list[float] = []
+    cycles_used: list[str] = []
+    drilled_holes = 0
+    program_number = None
+    active_cycle: _DrillingCycle | None = None
+    saw_program_end = False
+    saw_program_start = False
+
+    def append_move(
+        target: tuple[float, float, float],
+        motion: str,
+        feed_rate: float = 0.0,
+        line_number: int = 0,
+    ) -> None:
+        nonlocal current
+        if any(value is None for value in current):
+            raise NCBackplotError(
+                f"Строка {line_number}: для построения движения не хватает начальных XYZ-координат."
+            )
+        start = tuple(float(value) for value in current)
+        end = tuple(float(value) for value in target)
+        if math.dist(start, end) > _TOL:
+            moves.append(ToolpathMove(start, end, motion, float(feed_rate)))
+        current = end
+
+    def require_motion_header(line_number: int) -> None:
+        if not (units_mm and absolute_mode and xy_plane and feed_per_minute and g54_selected):
+            raise NCBackplotError(
+                f"Строка {line_number}: перед движениями требуются G21, G17, G90, G94 и G54."
+            )
+
+    def drill_hole(
+        x_value: float,
+        y_value: float,
+        cycle: _DrillingCycle,
+        line_number: int,
+    ) -> None:
+        nonlocal drilled_holes
+        if any(value is None for value in current):
+            raise NCBackplotError(
+                f"Строка {line_number}: перед циклом сверления должны быть заданы XYZ."
+            )
+        current_z = float(current[2])
+        if abs(current_z - cycle.initial_plane_z) > _TOL:
+            raise NCBackplotError(
+                f"Строка {line_number}: текущая Z не совпадает с исходной плоскостью G98."
+            )
+
+        append_move(
+            (x_value, y_value, cycle.initial_plane_z),
+            "rapid",
+            line_number=line_number,
+        )
+        append_move(
+            (x_value, y_value, cycle.retract_z),
+            "rapid",
+            line_number=line_number,
+        )
+
+        if cycle.code == "G81":
+            append_move(
+                (x_value, y_value, cycle.bottom_z),
+                "cut",
+                cycle.feed_rate,
+                line_number,
+            )
+            pass_levels.append(cycle.bottom_z)
+            append_move(
+                (x_value, y_value, cycle.initial_plane_z),
+                "rapid",
+                line_number=line_number,
+            )
+        else:
+            assert cycle.peck_depth is not None
+            travel = cycle.retract_z - cycle.bottom_z
+            peck_count = int(math.ceil(travel / cycle.peck_depth - _TOL))
+            if peck_count < 1 or peck_count > _MAX_PECKS_PER_HOLE:
+                raise NCBackplotError(
+                    f"Строка {line_number}: количество G83 peck-проходов вне допустимого диапазона."
+                )
+            for peck_index in range(1, peck_count + 1):
+                target_z = max(
+                    cycle.bottom_z,
+                    cycle.retract_z - cycle.peck_depth * peck_index,
+                )
+                append_move(
+                    (x_value, y_value, target_z),
+                    "cut",
+                    cycle.feed_rate,
+                    line_number,
+                )
+                pass_levels.append(target_z)
+                append_move(
+                    (x_value, y_value, cycle.retract_z),
+                    "rapid",
+                    line_number=line_number,
+                )
+            append_move(
+                (x_value, y_value, cycle.initial_plane_z),
+                "rapid",
+                line_number=line_number,
+            )
+        drilled_holes += 1
+
+    for line_number, raw_line in enumerate(lines, start=1):
+        words = _parse_words(raw_line, line_number)
+        if not words:
+            continue
+        if saw_program_end:
+            raise NCBackplotError(
+                f"Строка {line_number}: после M30 не допускаются дополнительные NC-блоки."
+            )
+
+        g_codes = [_integer_word(value, "G", line_number) for value in words.get("G", [])]
+        m_codes = [_integer_word(value, "M", line_number) for value in words.get("M", [])]
+        if len(g_codes) != len(set(g_codes)) or len(m_codes) != len(set(m_codes)):
+            raise NCBackplotError(f"Строка {line_number}: повторяющийся G- или M-код.")
+        unsupported_g = set(g_codes) - _ALLOWED_G_CODES
+        if unsupported_g:
+            codes = ", ".join(f"G{code}" for code in sorted(unsupported_g))
+            raise NCBackplotError(
+                f"Строка {line_number}: команды {codes} не поддерживаются этим backplot-парсером."
+            )
+        unsupported_m = set(m_codes) - _ALLOWED_M_CODES
+        if unsupported_m:
+            codes = ", ".join(f"M{code}" for code in sorted(unsupported_m))
+            raise NCBackplotError(
+                f"Строка {line_number}: команды {codes} не поддерживаются этим backplot-парсером."
+            )
+
+        if "O" in words:
+            if saw_program_start:
+                raise NCBackplotError(f"Строка {line_number}: найден повторный номер программы O.")
+            program_number = _integer_word(words["O"][0], "O", line_number)
+            if not 1 <= program_number <= 9999:
+                raise NCBackplotError(
+                    f"Строка {line_number}: номер программы O вне диапазона 1–9999."
+                )
+            saw_program_start = True
+        if "N" in words:
+            _integer_word(words["N"][0], "N", line_number)
+        if "T" in words:
+            _integer_word(words["T"][0], "T", line_number)
+        if "H" in words:
+            _integer_word(words["H"][0], "H", line_number)
+        if "S" in words and words["S"][0] <= 0:
+            raise NCBackplotError(f"Строка {line_number}: обороты S должны быть положительными.")
+
+        for code in g_codes:
+            if code == 17:
+                xy_plane = True
+            elif code == 21:
+                units_mm = True
+            elif code == 90:
+                absolute_mode = True
+            elif code == 94:
+                feed_per_minute = True
+            elif code == 54:
+                g54_selected = True
+
+        if 30 in m_codes:
+            if active_cycle is not None:
+                raise NCBackplotError(
+                    f"Строка {line_number}: перед M30 необходимо отменить цикл сверления командой G80."
+                )
+            if any(letter in words for letter in ("X", "Y", "Z", "R", "Q", "F")):
+                raise NCBackplotError(f"Строка {line_number}: M30 не должен содержать координаты.")
+            saw_program_end = True
+            continue
+
+        if 80 in g_codes:
+            if any(letter in words for letter in ("X", "Y", "Z", "R", "Q", "F")):
+                raise NCBackplotError(f"Строка {line_number}: G80 не должен содержать координаты.")
+            active_cycle = None
+            continue
+
+        cycle_codes = [code for code in g_codes if code in {81, 83}]
+        if cycle_codes:
+            if len(cycle_codes) != 1:
+                raise NCBackplotError(f"Строка {line_number}: допускается только один цикл сверления.")
+            if active_cycle is not None:
+                raise NCBackplotError(
+                    f"Строка {line_number}: предыдущий цикл сверления не отменён командой G80."
+                )
+            require_motion_header(line_number)
+            if 98 not in g_codes:
+                raise NCBackplotError(
+                    f"Строка {line_number}: поддерживаются только циклы сверления с возвратом G98."
+                )
+            if any(code in g_codes for code in {0, 1}):
+                raise NCBackplotError(f"Строка {line_number}: G81/G83 нельзя смешивать с G0/G1.")
+            if any(value is None for value in current):
+                raise NCBackplotError(
+                    f"Строка {line_number}: перед циклом сверления должны быть заданы XYZ."
+                )
+            required = {"X", "Y", "Z", "R", "F"}
+            if not required.issubset(words):
+                missing = ", ".join(sorted(required - set(words)))
+                raise NCBackplotError(
+                    f"Строка {line_number}: для цикла сверления отсутствуют адреса {missing}."
+                )
+            code = cycle_codes[0]
+            peck_depth = words.get("Q", [None])[0]
+            if code == 81 and peck_depth is not None:
+                raise NCBackplotError(f"Строка {line_number}: G81 не должен содержать Q.")
+            if code == 83 and (
+                peck_depth is None or peck_depth <= 0
+            ):
+                raise NCBackplotError(f"Строка {line_number}: для G83 требуется Q больше нуля.")
+            feed = words["F"][0]
+            if feed <= 0:
+                raise NCBackplotError(f"Строка {line_number}: подача F должна быть больше нуля.")
+            initial_z = float(current[2])
+            retract_z = words["R"][0]
+            bottom_z = words["Z"][0]
+            if retract_z >= initial_z - _TOL:
+                raise NCBackplotError(
+                    f"Строка {line_number}: плоскость R должна быть ниже исходной плоскости G98."
+                )
+            if bottom_z >= retract_z - _TOL:
+                raise NCBackplotError(
+                    f"Строка {line_number}: глубина Z должна находиться ниже плоскости R."
+                )
+            active_cycle = _DrillingCycle(
+                code=f"G{code}",
+                bottom_z=bottom_z,
+                retract_z=retract_z,
+                initial_plane_z=initial_z,
+                peck_depth=peck_depth,
+                feed_rate=feed,
+            )
+            cycles_used.append(active_cycle.code)
+            drill_hole(words["X"][0], words["Y"][0], active_cycle, line_number)
+            continue
+
+        if 98 in g_codes:
+            raise NCBackplotError(
+                f"Строка {line_number}: G98 поддерживается только вместе с G81 или G83."
+            )
+
+        if active_cycle is not None:
+            allowed_modal = {"N", "X", "Y"}
+            unexpected = set(words) - allowed_modal
+            if unexpected or not {"X", "Y"}.issubset(words):
+                raise NCBackplotError(
+                    f"Строка {line_number}: в модальном цикле сверления ожидаются только новые координаты X/Y."
+                )
+            drill_hole(words["X"][0], words["Y"][0], active_cycle, line_number)
+            continue
+
+        motion_codes = [code for code in g_codes if code in {0, 1}]
+        axes = {
+            axis: words[axis][0]
+            for axis in ("X", "Y", "Z")
+            if axis in words
+        }
+        if not axes:
+            if motion_codes:
+                raise NCBackplotError(f"Строка {line_number}: G0/G1 без координат.")
+            continue
+        if len(motion_codes) != 1:
+            raise NCBackplotError(
+                f"Строка {line_number}: для XYZ-движения требуется ровно один G0 или G1."
+            )
+        require_motion_header(line_number)
+        if 43 in g_codes and 0 not in motion_codes:
+            raise NCBackplotError(f"Строка {line_number}: G43 допускается только вместе с G0.")
+        if "Q" in words or "R" in words:
+            raise NCBackplotError(
+                f"Строка {line_number}: Q/R допускаются только в цикле G83/G81."
+            )
+        motion = "rapid" if motion_codes[0] == 0 else "cut"
+        feed = words.get("F", [0.0])[0]
+        if motion == "cut" and feed <= 0:
+            raise NCBackplotError(
+                f"Строка {line_number}: для G1 требуется положительная подача F."
+            )
+        if motion == "rapid" and "F" in words:
+            raise NCBackplotError(f"Строка {line_number}: для G0 адрес F не поддерживается.")
+
+        previous = current
+        candidate = list(current)
+        axis_indices = {"X": 0, "Y": 1, "Z": 2}
+        for axis, value in axes.items():
+            candidate[axis_indices[axis]] = value
+        if all(value is not None for value in previous) and all(
+            value is not None for value in candidate
+        ):
+            start = tuple(float(value) for value in previous)
+            end = tuple(float(value) for value in candidate)
+            xy_changed = abs(end[0] - start[0]) > _TOL or abs(end[1] - start[1]) > _TOL
+            z_changed = abs(end[2] - start[2]) > _TOL
+            if xy_changed and z_changed:
+                raise NCBackplotError(
+                    f"Строка {line_number}: одновременное изменение XY и Z не поддерживается."
+                )
+            if math.dist(start, end) > _TOL:
+                moves.append(ToolpathMove(start, end, motion, feed))
+        current = tuple(candidate)
+
+    if not saw_program_start or program_number is None:
+        raise NCBackplotError("Не найден заголовок программы O####.")
+    if not saw_program_end:
+        raise NCBackplotError("Не найден завершающий блок M30.")
+    if active_cycle is not None:
+        raise NCBackplotError("Цикл сверления не отменён командой G80.")
+    if not moves or not any(move.motion == "cut" for move in moves):
+        raise NCBackplotError("В NC-файле не найдены движения для backplot.")
+
+    warnings = (
+        "Backplot разбирает только ограниченный XYZ-диалект ZENTRIX: G0/G1 и G81/G83 с G98.",
+        "G83 раскрыт как идеализированная последовательность полных отводов к R-плоскости; точная логика конкретного ЧПУ может отличаться.",
+        "G43/H, длина инструмента, станочная кинематика, оснастка и столкновения не моделируются.",
+        "Координаты NC показаны относительно G54; для совмещения с CAD требуется выбрать тот же WCS origin, что использовался при экспорте.",
+        "Это визуальная проверка текстовой траектории, а не симулятор конкретного ЧПУ и не подтверждение безопасности программы.",
+    )
+    toolpath = ToolpathResult(
+        name="NC backplot — ограниченный FANUC preview",
+        moves=tuple(moves),
+        pass_levels_mm=tuple(sorted(set(pass_levels))),
+        lane_count=sum(move.motion == "cut" for move in moves),
+        stepover_mm=0.0,
+        estimated_time_seconds=0.0,
+        warnings=warnings,
+    )
+    return NCBackplotResult(
+        toolpath=toolpath,
+        program_number=program_number,
+        drilling_cycles=tuple(dict.fromkeys(cycles_used)),
+        drilled_hole_count=drilled_holes,
+        source_line_count=len(lines),
+    )
