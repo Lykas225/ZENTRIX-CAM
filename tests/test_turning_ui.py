@@ -913,3 +913,94 @@ def test_delete_operation_recalculates_remaining_history_and_keeps_nearest_selec
     assert instance.stock_simulation_result is None
     assert instance.turning_simulation_result is None
     assert instance.collision_report is None
+
+def test_refresh_turning_stock_simulation_uses_reordered_operation_history(qapp, monkeypatch):
+    import zentrix_cam.main as main_module
+
+    first = make_operation_record(
+        "turning_od", {"target_diameter_mm": 27.0},
+        "turn_cnmg_right", "OD", "lathe-first",
+    )
+    second = make_operation_record(
+        "turning_facing", {"turning_face": "front"},
+        "turn_cnmg_right", "Face", "lathe-second",
+    )
+    first_path, second_path = object(), object()
+    expected = SimpleNamespace(
+        removed_volume_mm3=125.0, remaining_volume_mm3=875.0,
+        warnings=("Осесимметричный профиль для проверки.",),
+    )
+    calls = []
+
+    def simulate(stock, steps, resolution_mm):
+        calls.append((stock, steps, resolution_mm))
+        return expected
+
+    monkeypatch.setattr(main_module, "simulate_turning_stock_sequence", simulate)
+    machine = QComboBox()
+    machine.addItem("Токарный", "lathe")
+    stock = object()
+    instance = SimpleNamespace(
+        machine_type=machine,
+        stock_result=stock,
+        operation_records=[second, first],
+        operation_toolpaths={"lathe-first": first_path, "lathe-second": second_path},
+        stock_simulation_result=object(),
+        turning_simulation_result=object(),
+        turning_simulation_error="старое сообщение",
+        stock_summary=QLabel(),
+        file_label=QLabel(),
+    )
+
+    result = MainWindow.refresh_stock_simulation_sequence(instance)
+
+    assert result is expected
+    assert instance.turning_simulation_result is expected
+    assert instance.stock_simulation_result is None
+    assert instance.turning_simulation_error is None
+    assert calls[0][0] is stock
+    assert calls[0][2] == pytest.approx(0.5)
+    assert [step[0] for step in calls[0][1]] == [second_path, first_path]
+    assert [step[1] for step in calls[0][1]] == ["turning_facing", "turning_od"]
+    assert "125.0 мм³" in instance.stock_summary.text()
+    assert "875.0 мм³" in instance.stock_summary.text()
+
+
+def test_refresh_turning_stock_simulation_reports_missing_or_invalid_paths(qapp, monkeypatch):
+    import zentrix_cam.main as main_module
+
+    record = make_operation_record(
+        "turning_od", {"target_diameter_mm": 27.0},
+        "turn_cnmg_right", "OD", "lathe-missing",
+    )
+    machine = QComboBox()
+    machine.addItem("Токарный", "lathe")
+    instance = SimpleNamespace(
+        machine_type=machine,
+        stock_result=object(),
+        operation_records=[record],
+        operation_toolpaths={},
+        stock_simulation_result=object(),
+        turning_simulation_result=object(),
+        turning_simulation_error=None,
+        stock_summary=QLabel(),
+        file_label=QLabel(),
+    )
+
+    missing_result = MainWindow.refresh_stock_simulation_sequence(instance)
+    assert missing_result is None
+    assert instance.turning_simulation_result is None
+    assert "OD" in instance.turning_simulation_error
+    assert "не рассчитаны траектории" in instance.stock_summary.text()
+
+    instance.operation_toolpaths[record["id"]] = object()
+    monkeypatch.setattr(
+        main_module, "simulate_turning_stock_sequence",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("недопустимая траектория")),
+    )
+    failed_result = MainWindow.refresh_stock_simulation_sequence(instance)
+    assert failed_result is None
+    assert instance.turning_simulation_result is None
+    assert instance.turning_simulation_error == "недопустимая траектория"
+    assert "недопустимая траектория" in instance.stock_summary.text()
+    assert "недоступен" in instance.file_label.text()
