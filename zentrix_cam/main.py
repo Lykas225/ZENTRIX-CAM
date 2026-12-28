@@ -1777,23 +1777,26 @@ class MainWindow(QMainWindow):
         self.export_nc_button.setEnabled(enabled)
         if enabled and machine_type == "lathe":
             self.export_nc_button.setText("СФОРМИРОВАТЬ FANUC TURNING NC (PREVIEW)")
-            self.export_nc_button.setToolTip(
+            tooltip = (
                 "Ограниченный общий FANUC turning preview. Это не официальный "
                 "Doosan post и не проверено на конкретном станке."
             )
         elif enabled:
             self.export_nc_button.setText("СФОРМИРОВАТЬ FANUC MILLING NC (ПРЕДПРОСМОТР)")
-            self.export_nc_button.setToolTip(
+            tooltip = (
                 "Ограниченный общий 3-осевой FANUC preview. Это не официальный "
                 "Doosan post и не проверено на конкретном станке."
             )
         else:
             self.export_nc_button.setText("NC-ЭКСПОРТ ДЛЯ ПРОФИЛЯ НЕДОСТУПЕН")
-            self.export_nc_button.setToolTip(
+            tooltip = (
                 "Для выбранного профиля генератор NC ещё не реализован. "
                 "Профили Doosan VMC и Doosan Mill/Turn пока являются только "
                 "каталожными метаданными; локальный CPS не выполняется."
             )
+        set_tooltip = getattr(self.export_nc_button, "setToolTip", None)
+        if callable(set_tooltip):
+            set_tooltip(tooltip)
 
     def update_post_profile_details(self, *_args):
         MainWindow.update_nc_export_availability(self)
