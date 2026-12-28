@@ -15,6 +15,7 @@ STRATEGY_IDS = {
     "turning_od": "od_roughing",
     "turning_facing": "turning_facing",
     "turning_id": "id_boring",
+    "turning_grooving": "od_grooving",
     "facing": "face_raster",
     "pocket": "rectangular_pocket",
     "circular_pocket": "circular_pocket",
@@ -57,16 +58,18 @@ _TURNING_NUMERIC_PARAMETER_RANGES = {
     "bore_depth_mm": (0.1, 100000.0),
     "feed_rate_mm_min": (1.0, 100000.0),
     "safe_clearance_mm": (0.1, 1000.0),
+    "groove_start_from_front_mm": (0.0, 100000.0),
+    "groove_width_mm": (0.1, 100000.0),
 }
 _TURNING_INTEGER_PARAMETER_RANGES = {"spindle_rpm": (1, 100000)}
 _TURNING_ENUM_PARAMETER_VALUES = {
     "turning_face": frozenset({"front", "back"}),
-    "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id"}),
+    "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving"}),
 }
 _MILLING_ENUM_PARAMETER_VALUES = {
     "contour_mode": frozenset({"external", "internal"}),
 }
-TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id"})
+TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving"})
 
 
 def validate_operation_parameters(

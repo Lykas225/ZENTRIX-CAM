@@ -76,7 +76,7 @@ from zentrix_cam.stock_simulation import simulate_2p5d_stock_sequence
 from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
 from zentrix_cam.turning_operations import (
     generate_od_roughing_preview, generate_facing_turning_preview,
-    generate_id_boring_preview,
+    generate_id_boring_preview, generate_od_grooving_preview,
 )
 from zentrix_cam.turning_tools import (
     TURNING_TOOL_LIBRARY, normalize_custom_turning_tools, turning_tool_to_record,
@@ -711,6 +711,7 @@ class MainWindow(QMainWindow):
         self.turning_strategy_combo.addItem("Наружное продольное точение OD", "turning_od")
         self.turning_strategy_combo.addItem("Торцевание", "turning_facing")
         self.turning_strategy_combo.addItem("Внутреннее растачивание ID", "turning_id")
+        self.turning_strategy_combo.addItem("Наружная радиальная канавка", "turning_grooving")
         self.turning_face_combo = QComboBox()
         self.turning_face_combo.addItem("Передний торец (Z−)", "front")
         self.turning_face_combo.addItem("Задний торец (Z+)", "back")
@@ -722,6 +723,10 @@ class MainWindow(QMainWindow):
         self.turning_bore_depth = self.make_spin(0.1, 100000.0, 20.0, 1.0, 3, " мм")
         turning_form.addRow("Исходный диаметр отверстия:", self.turning_initial_bore)
         turning_form.addRow("Глубина растачивания:", self.turning_bore_depth)
+        self.turning_groove_start = self.make_spin(0.0, 100000.0, 10.0, 1.0, 3, " мм")
+        self.turning_groove_width = self.make_spin(0.1, 1000.0, 3.0, 0.5, 3, " мм")
+        turning_form.addRow("Отступ канавки от переднего торца:", self.turning_groove_start)
+        turning_form.addRow("Ширина канавки:", self.turning_groove_width)
         self.turning_feed = self.make_spin(1.0, 100000.0, 200.0, 25.0, 1, " мм/мин")
         self.turning_rpm = self.make_spin(1, 100000, 1000, 100, 0, " об/мин")
         self.turning_offset_number = self.make_spin(1, 99, 1, 1, 0)
@@ -751,8 +756,9 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Параметры:", self.turning_tool_details)
         turning_form.addRow("Осевой/радиальный зазор:", self.turning_clearance)
         self.turning_capability_note = QLabel(
-            "Доступны ограниченные OD-продольный проход и торцевание. Радиус вершины, "
-            "ориентация резца, патрон и кинематика станка не моделируются. FANUC NC preview ограничен."
+            "Доступны ограниченные OD/ID, торцевание и геометрический preview наружной канавки. "
+            "Ширина канавки задаётся вручную; геометрия пластины, патрон и кинематика не моделируются. "
+            "FANUC NC preview канавку не поддерживает."
         )
         self.turning_capability_note.setObjectName("muted")
         self.turning_capability_note.setWordWrap(True)
@@ -761,6 +767,7 @@ class MainWindow(QMainWindow):
             self.turning_strategy_combo, self.turning_face_combo,
             self.turning_target_diameter, self.turning_radial_step,
             self.turning_initial_bore, self.turning_bore_depth,
+            self.turning_groove_start, self.turning_groove_width,
             self.turning_feed, self.turning_rpm, self.turning_clearance,
         ]
         self.turning_strategy_combo.currentIndexChanged.connect(
@@ -1013,7 +1020,7 @@ class MainWindow(QMainWindow):
             return
         old_record = self.operation_records[index]
         try:
-            if old_record["operation_type"] in {"turning_od", "turning_facing", "turning_id"}:
+            if old_record["operation_type"] in {"turning_od", "turning_facing", "turning_id", "turning_grooving"}:
                 if self.machine_type.currentData() != "lathe":
                     raise ValueError("Для изменения токарной операции выберите токарный станок.")
                 turning_combo = getattr(self, "turning_form_tool_combo", None)
@@ -1197,6 +1204,7 @@ class MainWindow(QMainWindow):
         strategy = self.turning_strategy_combo.currentData()
         is_facing = strategy == "turning_facing"
         is_id = strategy == "turning_id"
+        is_grooving = strategy == "turning_grooving"
         if is_id:
             selected_tool_id = self.turning_form_tool_combo.currentData()
             if selected_tool_id in {"turn_cnmg_right", "turn_dnmg_right", "turn_ccmt_boring_right"}:
@@ -1230,6 +1238,16 @@ class MainWindow(QMainWindow):
         face_label = self.turning_operation_group.layout().labelForField(self.turning_face_combo)
         if face_label is not None:
             face_label.setVisible(is_facing)
+        for widget in (self.turning_groove_start, self.turning_groove_width):
+            widget.setVisible(is_grooving)
+            label = self.turning_operation_group.layout().labelForField(widget)
+            if label is not None:
+                label.setVisible(is_grooving)
+        target_label = self.turning_operation_group.layout().labelForField(self.turning_target_diameter)
+        if target_label is not None:
+            target_label.setText(
+                "Диаметр дна канавки X:" if is_grooving else "Чистовой диаметр X:"
+            )
 
     def update_turning_tool_details(self, *_args):
         if not hasattr(self, "turning_tool_details"):
@@ -1856,10 +1874,9 @@ class MainWindow(QMainWindow):
 
         if turning_enabled:
             message = (
-                "ТОКАРНЫЙ РЕЖИМ: доступны OD-продольное точение, торцевание и "
-                "ID-расточка; фрезерные инструменты и стратегии скрыты. Работа выполняется "
-                "по одной операции с одним инструментом и корректором. Канавки, отрезка "
-                "и резьба ещё не реализованы."
+                "ТОКАРНЫЙ РЕЖИМ: доступны ограниченные OD/ID, торцевание и геометрический preview наружной канавки. "
+                "Ширина канавки задаётся вручную; FANUC NC preview её пока не поддерживает. "
+                "Фрезерные инструменты и стратегии скрыты. Отрезка и резьба ещё не реализованы."
             )
         elif mill_turn_selected:
             message = (
@@ -2303,6 +2320,15 @@ class MainWindow(QMainWindow):
                     radial_depth_per_pass_mm=self.turning_radial_step.value(),
                     **common_limits,
                 )
+            elif operation_type == "turning_grooving":
+                self.toolpath_result = generate_od_grooving_preview(
+                    self.stock_result,
+                    target_diameter_mm=self.turning_target_diameter.value(),
+                    groove_start_from_front_mm=self.turning_groove_start.value(),
+                    groove_width_mm=self.turning_groove_width.value(),
+                    radial_depth_per_pass_mm=self.turning_radial_step.value(),
+                    **common_limits,
+                )
             elif operation_type == "turning_facing":
                 face_combo = getattr(self, "turning_face_combo", None)
                 face = face_combo.currentData() if face_combo is not None else "front"
@@ -2321,7 +2347,7 @@ class MainWindow(QMainWindow):
             self.stock_simulation_result = None
             self.turning_simulation_result = None
             if any(
-                record.get("operation_type") not in {"turning_od", "turning_facing", "turning_id"}
+                record.get("operation_type") not in {"turning_od", "turning_facing", "turning_id", "turning_grooving"}
                 for record in self.operation_records
             ):
                 raise ValueError(
@@ -2376,6 +2402,10 @@ class MainWindow(QMainWindow):
                     if operation_type == "turning_od" else
                     f"Диаметр отверстия: {self.turning_target_diameter.value():.3f} мм\nИсходное отверстие: {self.turning_initial_bore.value():.3f} мм\n"
                     if operation_type == "turning_id" else
+                    f"Канавка от переднего торца: {self.turning_groove_start.value():.3f} мм; "
+                    f"ширина: {self.turning_groove_width.value():.3f} мм; "
+                    f"диаметр дна: {self.turning_target_diameter.value():.3f} мм\n"
+                    if operation_type == "turning_grooving" else
                     f"Сторона: {self.turning_face_combo.currentText()}\n"
                 )
                 + turning_simulation_summary
@@ -2933,6 +2963,8 @@ class MainWindow(QMainWindow):
                 "radial_depth_per_pass_mm": self.turning_radial_step.value(),
                 "initial_bore_diameter_mm": self.turning_initial_bore.value(),
                 "bore_depth_mm": self.turning_bore_depth.value(),
+                "groove_start_from_front_mm": self.turning_groove_start.value(),
+                "groove_width_mm": self.turning_groove_width.value(),
                 "feed_rate_mm_min": self.turning_feed.value(),
                 "spindle_rpm": int(self.turning_rpm.value()),
                 "safe_clearance_mm": self.turning_clearance.value(),
@@ -2979,13 +3011,15 @@ class MainWindow(QMainWindow):
     def apply_operation_parameters(self, operation):
         """Restore strategy, tool and parameter values from a saved record."""
         operation_type = operation["operation_type"]
-        if operation_type in {"turning_od", "turning_facing", "turning_id"}:
+        if operation_type in {"turning_od", "turning_facing", "turning_id", "turning_grooving"}:
             parameters = operation.get("parameters", {})
             controls = {
                 "target_diameter_mm": self.turning_target_diameter,
                 "radial_depth_per_pass_mm": self.turning_radial_step,
                 "initial_bore_diameter_mm": self.turning_initial_bore,
                 "bore_depth_mm": self.turning_bore_depth,
+                "groove_start_from_front_mm": self.turning_groove_start,
+                "groove_width_mm": self.turning_groove_width,
                 "feed_rate_mm_min": self.turning_feed,
                 "spindle_rpm": self.turning_rpm,
                 "safe_clearance_mm": self.turning_clearance,
@@ -2995,6 +3029,8 @@ class MainWindow(QMainWindow):
                 "radial_depth_per_pass_mm": 0.5,
                 "initial_bore_diameter_mm": 14.0,
                 "bore_depth_mm": 20.0,
+                "groove_start_from_front_mm": 10.0,
+                "groove_width_mm": 3.0,
                 "feed_rate_mm_min": 200.0,
                 "spindle_rpm": 1000,
                 "safe_clearance_mm": 5.0,

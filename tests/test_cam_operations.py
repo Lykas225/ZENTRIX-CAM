@@ -112,3 +112,33 @@ def test_legacy_turning_id_placeholder_migrates_to_boring_bar():
     restored = normalize_operation_records([record])[0]
     assert restored["tool_id"] == "turn_ccmt_boring_right"
     assert restored["parameters"]["turning_tool_id"] == "turn_ccmt_boring_right"
+
+
+def test_turning_grooving_operation_record_round_trips_with_manual_band_parameters():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    original = make_operation_record(
+        "turning_grooving",
+        {
+            "target_diameter_mm": 22.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "groove_start_from_front_mm": 5.0,
+            "groove_width_mm": 3.0,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+            "turning_strategy": "turning_grooving",
+            "turning_tool_id": "turn_cnmg_right",
+        },
+        "turn_cnmg_right",
+        "OD groove",
+        "groove-1",
+    )
+    assert original["strategy"] == "od_grooving"
+    restored = normalize_operation_records([original])[0]
+    duplicate = duplicate_operation_record(restored)
+    assert restored["operation_type"] == "turning_grooving"
+    assert restored["parameters"]["groove_width_mm"] == pytest.approx(3.0)
+    assert duplicate["id"] != restored["id"]
+    assert duplicate["parameters"] == restored["parameters"]
+

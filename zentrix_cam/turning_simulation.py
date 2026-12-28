@@ -16,7 +16,7 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 
 _TOL = 1e-7
-_SUPPORTED = {"turning_od", "turning_facing", "turning_id"}
+_SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving"}
 
 
 @dataclass(frozen=True)
@@ -145,7 +145,7 @@ def simulate_turning_stock_sequence(
     current_zmin, current_zmax = stock_zmin, stock_zmax
     cut_count = 0
 
-    for operation_index, (toolpath, operation_type, _parameters) in enumerate(
+    for operation_index, (toolpath, operation_type, operation_parameters) in enumerate(
         normalized_steps, start=1
     ):
         for move_index, move in enumerate(toolpath.moves, start=1):
@@ -182,6 +182,60 @@ def simulate_turning_stock_sequence(
                     current_zmax = min(current_zmax, face_z)
                 else:
                     raise ValueError("Торцевание должно совпадать с передним или задним торцом CAD-модели.")
+                cut_count += 1
+                continue
+
+            if operation_type == "turning_grooving":
+                raw_start = operation_parameters.get("groove_start_from_front_mm")
+                raw_width = operation_parameters.get("groove_width_mm")
+                if (
+                    isinstance(raw_start, bool) or not isinstance(raw_start, (int, float))
+                    or isinstance(raw_width, bool) or not isinstance(raw_width, (int, float))
+                ):
+                    raise ValueError(
+                        f"Операция {operation_index}: для канавки нужны отступ от переднего торца и ширина."
+                    )
+                try:
+                    groove_start = float(raw_start)
+                    groove_width = float(raw_width)
+                except (OverflowError, TypeError, ValueError):
+                    raise ValueError(f"Операция {operation_index}: параметры канавки некорректны.") from None
+                if (
+                    not math.isfinite(groove_start) or not math.isfinite(groove_width)
+                    or groove_start < 0 or groove_width <= 0
+                    or groove_start + groove_width > model_zmax - model_zmin + _TOL
+                ):
+                    raise ValueError(f"Операция {operation_index}: канавка выходит за длину CAD-модели.")
+                groove_low = model_zmin + groove_start
+                groove_high = groove_low + groove_width
+                groove_center = (groove_low + groove_high) / 2.0
+                groove_mask = (
+                    (z_values >= groove_low - _TOL)
+                    & (z_values <= groove_high + _TOL)
+                )
+                if not np.any(groove_mask):
+                    groove_mask[int(np.argmin(np.abs(z_values - groove_center)))] = True
+                start_radius = sx - center_x
+                end_radius = ex - center_x
+                if (
+                    abs(dz) > _TOL or dx >= -_TOL
+                    or abs((sz + ez) / 2.0 - groove_center) > max(1e-5, resolution)
+                    or abs(start_radius - stock_radius) > 1e-5
+                    or end_radius <= 0 or end_radius >= stock_radius
+                ):
+                    raise ValueError(
+                        f"Операция {operation_index}, движение {move_index}: "
+                        "канавка должна быть радиальным plunge-проходом от наружной поверхности."
+                    )
+                raw_allowance = getattr(stock, "allowance", 0.0)
+                try:
+                    allowance = float(raw_allowance)
+                except (OverflowError, TypeError, ValueError):
+                    raise ValueError("Защитный припуск заготовки некорректен.") from None
+                protected_radius = stock_radius - allowance + 0.5
+                if not math.isfinite(allowance) or allowance < 0 or end_radius < protected_radius - _TOL:
+                    raise ValueError("Канавка пересекает защитную границу CAD-модели.")
+                outer[groove_mask] = np.minimum(outer[groove_mask], end_radius)
                 cut_count += 1
                 continue
 
@@ -268,6 +322,7 @@ def simulate_turning_stock_sequence(
             "Показан осесимметричный профиль остатка, построенный по дискретной осевой сетке.",
             "Исходное отверстие для ID-расточки берётся из введённых пользователем параметров; CAD-отверстия автоматически не распознаются.",
             "Не моделируются радиус вершины пластины, державка, револьвер, патрон, кулачки, задняя бабка и кинематика станка.",
+            "Ширина наружной канавки берётся из ручного параметра; режущая кромка не моделируется.",
             "Это визуализация снятия материала, а не непрерывная проверка столкновений или безопасный машинный симулятор.",
         ),
     )

@@ -25,6 +25,8 @@ def make_lathe_controls():
         "turning_radial_step": 0.5,
         "turning_initial_bore": 8.0,
         "turning_bore_depth": 20.0,
+        "turning_groove_start": 10.0,
+        "turning_groove_width": 3.0,
         "turning_feed": 180.0,
         "turning_rpm": 900.0,
         "turning_clearance": 5.0,
@@ -38,6 +40,7 @@ def make_lathe_controls():
     strategy = QComboBox()
     strategy.addItem("OD", "turning_od")
     strategy.addItem("Facing", "turning_facing")
+    strategy.addItem("Grooving", "turning_grooving")
     face = QComboBox()
     face.addItem("Front", "front")
     face.addItem("Back", "back")
@@ -68,6 +71,8 @@ def test_capture_turning_operation_parameters(qapp):
         "feed_rate_mm_min": 180.0,
         "spindle_rpm": 900,
         "safe_clearance_mm": 5.0,
+        "groove_start_from_front_mm": 10.0,
+        "groove_width_mm": 3.0,
         "turning_strategy": "turning_od",
         "turning_face": "front",
         "turning_tool_id": "turn_cnmg_right",
@@ -1119,3 +1124,73 @@ def test_update_selected_turning_operation_recalculates_saved_history(qapp):
     assert instance.turning_simulation_result is None
     assert instance.turning_simulation_error is None
     assert instance.collision_report is None
+
+
+def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining_profile(qapp):
+    machine, controls = make_lathe_controls()
+    controls["turning_strategy_combo"].setCurrentIndex(
+        controls["turning_strategy_combo"].findData("turning_grooving")
+    )
+    controls["turning_target_diameter"].setValue(22.0)
+    controls["turning_groove_start"].setValue(5.0)
+    controls["turning_groove_width"].setValue(3.0)
+    summary, status = QLabel(), QLabel()
+    instance = SimpleNamespace(
+        stock_result=cylindrical_stock(),
+        current_machine=lambda: MACHINE_LIBRARY["lathe"],
+        stock_simulation_result=None,
+        turning_simulation_result=None,
+        turning_simulation_error=None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=summary,
+        file_label=status,
+        refresh_project_tree=lambda: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        operation_records=[],
+        operation_count=0,
+        operation_toolpaths={},
+        selected_operation_id=None,
+        capture_operation_parameters=lambda: MainWindow.capture_operation_parameters(instance),
+        machine_type=machine,
+        **controls,
+    )
+
+    MainWindow.calculate_turning_preview(instance)
+
+    assert len(instance.operation_records) == 1
+    operation = instance.operation_records[0]
+    assert operation["operation_type"] == "turning_grooving"
+    assert operation["parameters"]["groove_width_mm"] == pytest.approx(3.0)
+    assert operation["id"] in instance.operation_toolpaths
+    assert instance.turning_simulation_result is not None
+    assert instance.turning_simulation_result.removed_volume_mm3 > 0
+    assert "канавка" in summary.text().lower()
+    assert "NC-код не сформирован" in status.text()
+
+
+def test_apply_turning_grooving_parameters_restores_strategy_and_axial_band(qapp):
+    machine, controls = make_lathe_controls()
+    instance = SimpleNamespace(**controls)
+    operation = make_operation_record(
+        "turning_grooving",
+        {
+            "target_diameter_mm": 22.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "groove_start_from_front_mm": 7.0,
+            "groove_width_mm": 4.0,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+            "turning_strategy": "turning_grooving",
+            "turning_tool_id": "turn_cnmg_right",
+        },
+        "turn_cnmg_right",
+        "OD канавка",
+        "groove-restore",
+    )
+
+    MainWindow.apply_operation_parameters(instance, operation)
+
+    assert instance.turning_strategy_combo.currentData() == "turning_grooving"
+    assert instance.turning_groove_start.value() == pytest.approx(7.0)
+    assert instance.turning_groove_width.value() == pytest.approx(4.0)

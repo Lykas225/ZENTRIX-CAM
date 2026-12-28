@@ -228,3 +228,60 @@ def test_id_boring_preview_respects_radial_step_and_caps_pass_count():
 def test_id_boring_preview_rejects_unsafe_dimensions_and_limits(field, value, message):
     with pytest.raises(ValueError, match=message):
         make_id_boring(**{field: value})
+
+
+def make_od_groove(**overrides):
+    options = dict(
+        target_diameter_mm=22.0,
+        groove_start_from_front_mm=5.0,
+        groove_width_mm=3.0,
+        radial_depth_per_pass_mm=0.5,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    options.update(overrides)
+    from zentrix_cam.turning_operations import generate_od_grooving_preview
+    return generate_od_grooving_preview(cylindrical_stock(), **options)
+
+
+def test_od_grooving_preview_creates_connected_radial_plunge_passes():
+    result = make_od_groove()
+
+    assert result.name.startswith("Наружная радиальная канавка")
+    assert result.lane_count == len(result.pass_levels_mm) == 2
+    assert result.pass_levels_mm == pytest.approx((11.5, 11.0))
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    assert len(cuts) == 2
+    assert all(move.start[0] > move.end[0] for move in cuts)
+    assert all(move.start[2] == pytest.approx(6.5) for move in cuts)
+    assert all(move.end[2] == pytest.approx(6.5) for move in cuts)
+    assert result.moves[0].start[2] < 0
+    assert result.moves[-1].end[2] < 0
+    assert result.estimated_time_seconds > 0
+    for previous, current in zip(result.moves, result.moves[1:]):
+        assert previous.end == pytest.approx(current.start)
+    assert any("ширина канавки задаётся вручную" in warning.lower() for warning in result.warnings)
+    assert any("NC preview не поддерживает канавки" in warning for warning in result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("target_diameter_mm", True, "числовыми значениями"),
+        ("groove_start_from_front_mm", -0.1, "не может быть отрицательным"),
+        ("groove_width_mm", 0.0, "ширина канавки должна быть положительной"),
+        ("groove_width_mm", math.nan, "конечными числами"),
+        ("groove_start_from_front_mm", 40.0, "выходит за длину"),
+        ("target_diameter_mm", 18.0, "защитную границу"),
+        ("feed_rate_mm_min", 3001.0, "превышает ограничение станка"),
+        ("radial_depth_per_pass_mm", 0.0, "должны быть больше нуля"),
+    ],
+)
+def test_od_grooving_preview_rejects_invalid_or_unsafe_parameters(field, value, message):
+    with pytest.raises(ValueError, match=message):
+        make_od_groove(**{field: value})
+
