@@ -17,6 +17,16 @@ _MAX_DEPTH_PASSES = 10_000
 _MAX_CURVE_SEGMENTS = 10_000
 
 
+def _bounded_ceil_ratio(numerator: float, denominator: float, label: str) -> int:
+    try:
+        ratio = numerator / denominator
+        if not math.isfinite(ratio):
+            raise ValueError
+        return max(1, int(math.ceil(ratio)))
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"Количество {label} выходит за допустимые пределы.") from None
+
+
 def _check_move_budget(estimated_moves: int) -> None:
     if estimated_moves > _MAX_TOOLPATH_MOVES:
         raise ValueError(
@@ -163,10 +173,11 @@ def generate_rectangular_pocket_toolpath(
     ):
         raise ValueError("Карман с учётом полного радиуса фрезы выходит за границы заготовки.")
     step = tool.diameter_mm * stepover_percent / 100.0
-    lanes = max(1, int(math.ceil((y1 - y0) / step)))
-    actual_step = (y1 - y0) / lanes if lanes else 0.0
-    ys = [y0 + actual_step * i for i in range(lanes + 1)]
+    lanes = _bounded_ceil_ratio(y1 - y0, step, "растровых проходов")
     levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
+    _check_move_budget((lanes + 1) * len(levels) * 4)
+    actual_step = (y1 - y0) / lanes
+    ys = [y0 + actual_step * i for i in range(lanes + 1)]
     safe_z = stock_top + safe_clearance_mm
     current = (x0, y0, safe_z)
     moves: list[ToolpathMove] = []
@@ -324,7 +335,7 @@ def generate_circular_pocket_toolpath(
     radial_step = tool.diameter_mm * stepover_percent / 100.0
     if not math.isfinite(radial_step) or radial_step <= 0:
         raise ValueError("Радиальный шаг обработки слишком мал для расчёта.")
-    ring_count = max(1, int(math.ceil(centerline_radius / radial_step)))
+    ring_count = _bounded_ceil_ratio(centerline_radius, radial_step, "концентрических колец")
     levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
     _check_move_budget(len(levels) * (3 + ring_count * (segment_count + 1)))
     ring_radii = tuple(
