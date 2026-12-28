@@ -490,3 +490,35 @@ def test_cam_project_rejects_invalid_fixture_geometry_before_ui_restore(tmp_path
 
     with pytest.raises(ValueError, match="размеры должны быть положительными"):
         load_cam_project(destination)
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("part", "source_units", "meter"),
+        ("machine", "type", "mill_turning"),
+        ("stock", "kind", "sphere"),
+        ("stock", "material_id", "unlisted_material"),
+        ("stock", "wcs_mode", "unknown_origin"),
+        ("tool", "tool_id", "missing_tool"),
+    ],
+)
+def test_cam_project_rejects_unknown_machine_setup_values(
+    tmp_path, section, field, value
+):
+    import json
+
+    destination = tmp_path / "invalid-setup.zcam"
+    data = {
+        "schema_version": 1,
+        "part": {},
+        "machine": {},
+        "stock": {},
+        "tool": {},
+        "operations": [],
+    }
+    data[section][field] = value
+    destination.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        load_cam_project(destination)
