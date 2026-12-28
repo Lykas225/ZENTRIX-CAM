@@ -711,7 +711,7 @@ class MainWindow(QMainWindow):
         self.contour_mode.addItem("Внутренний контур", "internal")
         self.pocket_entry_mode = QComboBox()
         self.pocket_entry_mode.addItem("Вертикальный", "vertical")
-        self.pocket_entry_mode.addItem("Рамповый 3°", "ramp")
+        self.pocket_entry_mode.addItem("Рамповый ≤3°", "ramp")
         self.slot_start_x = self.make_spin(-100000, 100000, -5, 1, 3, " мм")
         self.slot_start_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
         self.slot_end_x = self.make_spin(-100000, 100000, 5, 1, 3, " мм")
