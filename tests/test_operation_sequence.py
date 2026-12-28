@@ -81,6 +81,17 @@ def test_drilling_peck_depth_is_validated_in_saved_operation_records():
             )
 
 
+def test_drilling_peck_enabled_flag_requires_boolean():
+    for value in (0, 1, "true", None):
+        with pytest.raises(ValueError, match="drill_peck_enabled"):
+            make_operation_record(
+                "drilling",
+                {"drill_peck_enabled": value},
+                "drill8",
+                "Invalid drilling mode",
+            )
+
+
 def test_rejects_missing_operation_toolpath():
     stock = make_stock()
     operation = make_operation_record(

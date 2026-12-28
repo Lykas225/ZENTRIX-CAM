@@ -43,6 +43,8 @@ _MILLING_NUMERIC_PARAMETER_RANGES = {
     "slot_start_y_mm": (-100000.0, 100000.0),
     "slot_end_x_mm": (-100000.0, 100000.0),
     "slot_end_y_mm": (-100000.0, 100000.0),
+    "drill_start_x_mm": (-100000.0, 100000.0),
+    "drill_start_y_mm": (-100000.0, 100000.0),
     "drill_spacing_x_mm": (0.0, 100000.0),
     "drill_spacing_y_mm": (0.0, 100000.0),
     "drill_peck_depth_mm": (0.01, 100000.0),
@@ -74,6 +76,7 @@ _TURNING_ENUM_PARAMETER_VALUES = {
 _MILLING_ENUM_PARAMETER_VALUES = {
     "contour_mode": frozenset({"external", "internal"}),
 }
+_MILLING_BOOLEAN_PARAMETER_FIELDS = frozenset({"drill_peck_enabled"})
 TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving"})
 
 
@@ -123,6 +126,11 @@ def validate_operation_parameters(
                 f"Параметр операции {field} должен быть целым числом "
                 f"от {minimum} до {maximum}."
             )
+
+    if not is_turning:
+        for field in _MILLING_BOOLEAN_PARAMETER_FIELDS:
+            if field in parameters and not isinstance(parameters[field], bool):
+                raise ValueError(f"Параметр операции {field} должен быть логическим значением.")
 
     for field, allowed_values in enum_values.items():
         if field not in parameters:

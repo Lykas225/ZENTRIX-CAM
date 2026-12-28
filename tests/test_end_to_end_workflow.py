@@ -486,8 +486,11 @@ def test_peck_drilling_ui_and_project_roundtrip(qapp, tmp_path, monkeypatch):
         window.tool_combo.setCurrentIndex(drill_index)
         window.drill_columns.setValue(2)
         window.drill_rows.setValue(2)
-        window.slot_start_x.setValue(4.0)
-        window.slot_start_y.setValue(4.0)
+        window.drill_start_x.setValue(4.0)
+        window.drill_start_y.setValue(4.0)
+        peck_index = window.drill_peck_mode.findData(True)
+        assert peck_index >= 0
+        window.drill_peck_mode.setCurrentIndex(peck_index)
         window.drill_spacing_x.setValue(8.0)
         window.drill_spacing_y.setValue(8.0)
         window.total_depth.setValue(1.0)
@@ -497,6 +500,9 @@ def test_peck_drilling_ui_and_project_roundtrip(qapp, tmp_path, monkeypatch):
         assert len(window.operation_records) == 1
         record = window.operation_records[0]
         assert record["parameters"]["drill_peck_depth_mm"] == pytest.approx(0.4)
+        assert record["parameters"]["drill_peck_enabled"] is True
+        assert record["parameters"]["drill_start_x_mm"] == pytest.approx(4.0)
+        assert record["parameters"]["drill_start_y_mm"] == pytest.approx(4.0)
         path = window.operation_toolpaths[record["id"]]
         assert len([move for move in path.moves if move.motion == "cut"]) == 12
 
@@ -516,6 +522,9 @@ def test_peck_drilling_ui_and_project_roundtrip(qapp, tmp_path, monkeypatch):
         assert restored["operation_type"] == "drilling"
         assert restored["parameters"]["drill_peck_depth_mm"] == pytest.approx(0.4)
         assert reopened.drill_peck_depth.value() == pytest.approx(0.4)
+        assert reopened.drill_peck_mode.currentData() is True
+        assert reopened.drill_start_x.value() == pytest.approx(4.0)
+        assert reopened.drill_start_y.value() == pytest.approx(4.0)
         restored_path = reopened.operation_toolpaths[restored["id"]]
         assert len([move for move in restored_path.moves if move.motion == "cut"]) == 12
     finally:
