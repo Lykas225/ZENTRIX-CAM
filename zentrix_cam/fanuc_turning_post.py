@@ -304,13 +304,19 @@ def generate_fanuc_turning_program(
         if not cut_moves:
             raise ValueError("В траектории G75 отсутствуют проходы резания.")
         previous_end_radius = stock_radius
+        incremental_depths = []
         cut_feed = None
         for index, move in enumerate(cut_moves, start=1):
             start_radius = float(move.start[0]) - center_x
             end_radius = float(move.end[0]) - center_x
-            depth = start_radius - end_radius
-            if depth <= 0 or end_radius >= previous_end_radius - 1e-9:
+            # Each preview plunge starts at the original OD, but G75 P is the
+            # incremental increase in groove depth between successive pecks.
+            if abs(start_radius - stock_radius) > 1e-6:
+                raise ValueError("Каждый проход G75 должен начинаться на наружном радиусе заготовки.")
+            incremental_depth = previous_end_radius - end_radius
+            if incremental_depth <= 0:
                 raise ValueError("Радиальные уровни G75 должны последовательно углубляться.")
+            incremental_depths.append(incremental_depth)
             if cut_feed is None:
                 cut_feed = float(move.feed_rate_mm_min)
             elif not math.isclose(float(move.feed_rate_mm_min), cut_feed, rel_tol=0.0, abs_tol=1e-6):
@@ -323,6 +329,11 @@ def generate_fanuc_turning_program(
             raise ValueError("Для G75 не удалось определить глубину прохода или шаг ввода P.") from None
         if not math.isfinite(radial_step) or radial_step <= 0:
             raise ValueError("Глубина прохода G75 должна быть положительным конечным числом.")
+        if any(
+            not math.isclose(depth, radial_step, rel_tol=0.0, abs_tol=1e-6)
+            for depth in incremental_depths
+        ):
+            raise ValueError("Радиальные приращения G75 не соответствуют единой глубине P.")
         p_exact = radial_step / input_increment
         p_rounded = round(p_exact)
         if p_rounded < 1 or p_rounded > 999999999 or not math.isclose(
@@ -332,10 +343,6 @@ def generate_fanuc_turning_program(
                 "Глубина прохода не кратна выбранному шагу ввода CNC. "
                 "Измените глубину за проход или выберите правильный шаг ввода."
             )
-        for move in cut_moves:
-            depth = float(move.start[0]) - float(move.end[0])
-            if not math.isclose(depth, radial_step, rel_tol=0.0, abs_tol=1e-6):
-                raise ValueError("Радиальные проходы G75 не соответствуют единой глубине P.")
         g75_p_value = int(p_rounded)
 
     first = _finite_point(moves[0].start, "Начальная точка")
