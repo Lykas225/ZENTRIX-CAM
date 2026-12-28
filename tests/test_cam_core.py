@@ -736,3 +736,11 @@ def test_make_operation_record_rejects_parameters_outside_gui_ranges():
 
     with pytest.raises(ValueError):
         make_operation_record("pocket", {"stepover_percent": 90}, "em10")
+
+
+@pytest.mark.parametrize("name", ["", " ", "\\t"])
+def test_make_operation_record_rejects_blank_name(name):
+    from zentrix_cam.cam_operations import make_operation_record
+
+    with pytest.raises(ValueError):
+        make_operation_record("facing", {}, "em10", name=name)
