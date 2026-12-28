@@ -60,3 +60,15 @@ fixtures and collisions are not modelled. For visual alignment with the CAD
 part, select the same WCS origin that was used when the NC file was exported.
 This is a text-path visualization, not a controller simulator or a safety
 certificate.
+
+## Экспериментальный запуск Doosan VMC через Autodesk Post Engine
+
+Для профиля Doosan VMC добавлен ограниченный путь APT: пользователь выбирает
+локальные `post.exe` и `.cps`. Кнопка доступна только при 3-осевом режиме
+фрезерования, подходящих статических метаданных Doosan/VMC/FANUC, расширении
+`.nc`, существующих файлах движка и постпроцессора, а также рассчитанной
+траектории и WCS. Перед запуском CPS показывается отдельное подтверждение:
+`.cps` является внешним JavaScript-кодом. Хеш выбранного CPS сверяется
+непосредственно перед запуском. Doosan Mill/Turn остаётся заблокированным.
+Даже успешно созданный NC не проверен на конкретной модели станка и требует
+независимой проверки/симуляции.

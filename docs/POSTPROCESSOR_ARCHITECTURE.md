@@ -89,3 +89,14 @@ tool-change blocks, offsets, safe start/end behavior and reference NC output
 still require machine-specific validation. The Doosan Mill/Turn profile remains
 blocked: this APT writer does not handle rotary axes, spindle synchronization,
 turret logic or mill-turn kinematics.
+
+## Doosan VMC desktop bridge
+
+The desktop UI exposes the experimental APT runner only for the 3-axis
+`doosan_vmc_fanuc` profile. It requires a local existing `post.exe`, an
+existing `.cps` whose static metadata identifies Doosan VMC FANUC and
+declares `.nc` output, plus a calculated milling path and WCS origin.
+The selected CPS is checked against its previously inspected SHA-256 directly
+before launch. A separate confirmation dialog is mandatory because CPS is
+external JavaScript. Doosan Mill/Turn remains disabled. Successful engine
+completion is not machine compatibility or production approval.

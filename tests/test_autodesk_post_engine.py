@@ -244,3 +244,14 @@ def test_autodesk_runner_times_out_without_emitting_output(tmp_path, monkeypatch
         run_autodesk_post_engine(
             engine, cps, "APT\n", tmp_path / "timeout.nc", timeout_seconds=30,
         )
+
+def test_autodesk_runner_rejects_cps_file_changed_after_user_selection(tmp_path, monkeypatch):
+    engine, cps = write_fake_post_files(tmp_path)
+    with pytest.raises(ValueError, match="изменился после выбора"):
+        run_autodesk_post_engine(
+            engine,
+            cps,
+            "MODE/MILL\nFINI\n",
+            tmp_path / "changed.nc",
+            expected_cps_sha256="not-the-current-hash",
+        )

@@ -53,6 +53,7 @@ from zentrix_cam.cam_operations import (
     move_operation_record,
     normalize_operation_records,
 )
+from zentrix_cam.autodesk_post_engine import generate_autodesk_apt, run_autodesk_post_engine
 from zentrix_cam.fanuc_post import (
     FanucPostConfig,
     generate_fanuc_milling_program,
@@ -128,6 +129,7 @@ class MainWindow(QMainWindow):
         self.operation_toolpaths = {}
         self.selected_operation_id = None
         self.postprocessor_info = None
+        self.autodesk_post_engine_path = None
         self.fixture_boxes = []
         self.mesh_obstacles = []
         self._mesh_obstacle_sources = {}
@@ -597,6 +599,27 @@ class MainWindow(QMainWindow):
         self.postprocessor_button = QPushButton("ВЫБРАТЬ ЛОКАЛЬНЫЙ ФАЙЛ .CPS")
         self.postprocessor_button.clicked.connect(self.choose_postprocessor)
         post_layout.addWidget(self.postprocessor_button)
+        self.autodesk_post_engine_label = QLabel(
+            "Локальный Autodesk Post Engine не выбран. Путь к движку хранится только на этом компьютере."
+        )
+        self.autodesk_post_engine_label.setObjectName("muted")
+        self.autodesk_post_engine_label.setWordWrap(True)
+        post_layout.addWidget(self.autodesk_post_engine_label)
+        self.autodesk_post_engine_button = QPushButton("ВЫБРАТЬ AUTODESK post.exe")
+        self.autodesk_post_engine_button.clicked.connect(self.choose_autodesk_post_engine)
+        post_layout.addWidget(self.autodesk_post_engine_button)
+        self.autodesk_post_button = QPushButton("DOOSAN VMC NC ПОКА НЕДОСТУПЕН")
+        self.autodesk_post_button.setMinimumHeight(38)
+        self.autodesk_post_button.setEnabled(False)
+        self.autodesk_post_button.clicked.connect(self.run_autodesk_post)
+        post_layout.addWidget(self.autodesk_post_button)
+        self.autodesk_post_note = QLabel(
+            "Экспериментальный 3-осевой APT-маршрут для Doosan VMC. CPS — внешний JavaScript-код; "
+            "запуск возможен только после явного подтверждения. Doosan Mill/Turn не поддерживается."
+        )
+        self.autodesk_post_note.setObjectName("muted")
+        self.autodesk_post_note.setWordWrap(True)
+        post_layout.addWidget(self.autodesk_post_note)
         layout.addWidget(post_group)
         self.post_group = post_group
 
@@ -1822,6 +1845,7 @@ class MainWindow(QMainWindow):
 
     def update_post_profile_details(self, *_args):
         MainWindow.update_nc_export_availability(self)
+        MainWindow.update_autodesk_post_availability(self)
         profile = find_post_profile(self.post_profile_combo.currentData())
         if profile is None:
             self.controller_label.setText("Не выбран")
@@ -1853,6 +1877,13 @@ class MainWindow(QMainWindow):
                 "для торцевания. Autodesk CPS не выполняется; совместимость "
                 "с конкретным станком не подтверждена."
             )
+        elif profile.profile_id == "doosan_vmc_fanuc":
+            export_status = (
+                "ZENTRIX: экспериментальный 3-осевой APT-адаптер для локального Autodesk Post Engine. "
+                "Нужны локальные post.exe и Doosan VMC FANUC .cps с подходящими метаданными; "
+                "перед запуском требуется подтверждение. NC не проверен для конкретной модели станка. "
+                "Mill/Turn не поддерживается."
+            )
         elif profile.profile_id == "fanuc_turning":
             export_status = (
                 "ZENTRIX: доступен ограниченный 2-осевой FANUC turning NC preview "
@@ -1874,6 +1905,223 @@ class MainWindow(QMainWindow):
             f"{export_status}\n"
             "Профиль не допущен к производственному использованию.\n"
             f"Источник: {profile.source_url}"
+        )
+
+    def update_autodesk_post_availability(self):
+        """Enable the experimental bridge only for a recognised 3-axis Doosan VMC CPS."""
+        button = getattr(self, "autodesk_post_button", None)
+        if button is None:
+            return False
+
+        machine_combo = getattr(self, "machine_type", None)
+        machine_type = machine_combo.currentData() if machine_combo is not None else None
+        profile_combo = getattr(self, "post_profile_combo", None)
+        profile_id = profile_combo.currentData() if profile_combo is not None else None
+        info = getattr(self, "postprocessor_info", None)
+
+        identity = " ".join(
+            str(getattr(info, field, "") or "")
+            for field in ("name", "description")
+        ).casefold()
+        extension = str(getattr(info, "extension", "") or "").strip().lstrip(".").casefold()
+        is_doosan_vmc_cps = (
+            ("doosan" in identity or "dn solutions" in identity)
+            and "vmc" in identity
+            and "fanuc" in identity
+            and extension == "nc"
+        )
+
+        try:
+            cps_path = Path(info.path).expanduser() if info is not None else None
+            cps_ready = cps_path is not None and cps_path.is_file()
+        except (OSError, TypeError, ValueError):
+            cps_path = None
+            cps_ready = False
+
+        engine_value = getattr(self, "autodesk_post_engine_path", None)
+        try:
+            engine_path = Path(engine_value).expanduser() if engine_value else None
+            engine_ready = (
+                engine_path is not None
+                and engine_path.suffix.casefold() == ".exe"
+                and engine_path.is_file()
+            )
+        except (OSError, TypeError, ValueError):
+            engine_path = None
+            engine_ready = False
+
+        toolpath_ready = getattr(self, "toolpath_result", None) is not None
+        wcs_ready = getattr(self, "wcs_origin", None) is not None
+        enabled = (
+            machine_type == "mill"
+            and profile_id == "doosan_vmc_fanuc"
+            and is_doosan_vmc_cps
+            and cps_ready
+            and engine_ready
+            and toolpath_ready
+            and wcs_ready
+        )
+
+        if machine_type != "mill" or profile_id != "doosan_vmc_fanuc":
+            reason = (
+                "Этот APT-мост рассчитан только на 3-осевой Doosan VMC. "
+                "Doosan Mill/Turn остаётся заблокирован."
+            )
+        elif info is None or not cps_ready:
+            reason = "Выберите существующий локальный Doosan VMC FANUC .cps."
+        elif not is_doosan_vmc_cps:
+            reason = (
+                "Статические метаданные .cps не подтверждают Doosan VMC FANUC "
+                "и расширение .nc; запуск заблокирован."
+            )
+        elif not engine_ready:
+            reason = "Выберите существующий локальный Autodesk post.exe."
+        elif not toolpath_ready or not wcs_ready:
+            reason = "Сначала загрузите модель, рассчитайте заготовку, WCS и CAM-траекторию."
+        else:
+            reason = (
+                "Готов к ограниченному 3-осевому APT-выпуску. CPS будет исполнен "
+                "только после отдельного подтверждения."
+            )
+
+        button.setEnabled(enabled)
+        button.setText(
+            "СФОРМИРОВАТЬ DOOSAN VMC NC ЧЕРЕЗ POST ENGINE"
+            if enabled else "DOOSAN VMC POST НЕДОСТУПЕН"
+        )
+        set_tooltip = getattr(button, "setToolTip", None)
+        if callable(set_tooltip):
+            set_tooltip(
+                "Запускается локальный CPS через Autodesk Post Engine. "
+                "Это не подтверждает совместимость с конкретной моделью станка."
+            )
+
+        status_label = getattr(self, "autodesk_post_engine_label", None)
+        if status_label is not None:
+            engine_text = (
+                f"Post Engine: {engine_path}"
+                if engine_ready else "Post Engine: не выбран"
+            )
+            status_label.setText(f"{engine_text}\n{reason}")
+        return enabled
+
+    def choose_autodesk_post_engine(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Выбрать Autodesk Post Engine",
+            str(Path.home()),
+            "Autodesk Post Engine (post.exe);;Executable files (*.exe)",
+        )
+        if not filename:
+            return
+        engine_path = Path(filename)
+        if engine_path.suffix.casefold() != ".exe" or not engine_path.is_file():
+            QMessageBox.warning(
+                self,
+                "Неверный файл движка",
+                "Выберите существующий исполняемый файл Autodesk post.exe.",
+            )
+            return
+        self.autodesk_post_engine_path = engine_path
+        self.update_autodesk_post_availability()
+
+    def run_autodesk_post(self):
+        """Run the selected Doosan VMC CPS only after an explicit user confirmation."""
+        if not MainWindow.update_autodesk_post_availability(self):
+            QMessageBox.warning(
+                self,
+                "Doosan VMC post недоступен",
+                "Проверьте тип станка, профиль, .cps, post.exe и рассчитанную траекторию.",
+            )
+            return
+        if (
+            getattr(self, "stock_result", None) is None
+            or getattr(self, "toolpath_result", None) is None
+            or getattr(self, "wcs_origin", None) is None
+        ):
+            QMessageBox.warning(
+                self,
+                "Нет рассчитанной траектории",
+                "Сначала загрузите деталь, рассчитайте заготовку, WCS и CAM-траекторию.",
+            )
+            return
+
+        try:
+            apt_source = generate_autodesk_apt(
+                self.toolpath_result,
+                self.current_tool(),
+                self.current_machine(),
+                self.wcs_origin,
+                tool_number=int(self.nc_tool_number.value()),
+                spindle_rpm=int(self.spindle_rpm.value()),
+                part_name="ZENTRIX CAM",
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "APT не сформирован", str(exc))
+            return
+
+        info = self.postprocessor_info
+        extension = str(info.extension).strip().lstrip(".")
+        suggested = str(Path.home() / f"zentrix_doosan_vmc.{extension}")
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            "Сохранить NC после постпроцессора Doosan VMC",
+            suggested,
+            f"NC files (*.{extension})",
+        )
+        if not filename:
+            return
+        destination = Path(filename)
+        if not destination.suffix:
+            destination = destination.with_suffix(f".{extension}")
+        if destination.suffix.casefold() != f".{extension}".casefold():
+            QMessageBox.warning(
+                self,
+                "Неверное расширение",
+                f"Для выбранного CPS требуется расширение .{extension}.",
+            )
+            return
+
+        confirmation = QMessageBox.question(
+            self,
+            "Подтвердите запуск внешнего CPS",
+            "Autodesk Post Engine выполнит выбранный локальный .cps. Это внешний JavaScript-код. "
+            "Запускайте только доверенный файл. Полученный NC не проверен для конкретной модели "
+            "станка и не является разрешением на запуск. Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if confirmation != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            result = run_autodesk_post_engine(
+                self.autodesk_post_engine_path,
+                info.path,
+                apt_source,
+                destination,
+                timeout_seconds=300,
+                expected_cps_sha256=info.sha256,
+            )
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Autodesk Post Engine не создал NC",
+                str(exc),
+            )
+            return
+
+        size_bytes = result.output_path.stat().st_size
+        self.file_label.setText(
+            f"NC создан внешним Autodesk Post Engine: {result.output_path.name}; "
+            f"{size_bytes} байт. Проверьте программу на точной модели станка "
+            "и в независимом CNC-симуляторе."
+        )
+        QMessageBox.information(
+            self,
+            "NC-файл создан",
+            f"Файл: {result.output_path}\nРазмер: {size_bytes} байт.\n"
+            "Это не подтверждение безопасности или совместимости со станком.",
         )
 
     def choose_postprocessor(self):
@@ -1903,9 +2151,10 @@ class MainWindow(QMainWindow):
             f"{info.name} / {info.vendor}\n"
             f"Выходной формат: .{info.extension}\n"
             f"Минимальная ревизия движка: {revision}\n"
-            "Файл зарегистрирован как профиль. Выполнение CPS и выпуск NC "
-            "будут включены после реализации адаптера траектории и проверки движка."
+            "Метаданные прочитаны безопасно. Для Doosan VMC можно выбрать локальный "
+            "post.exe и явно подтвердить запуск CPS; другие профили пока не выполняются."
         )
+        self.update_autodesk_post_availability()
 
     def update_strategy_tool(self, *_args):
         if self.operation_strategy.currentData() == "drilling":
@@ -1995,6 +2244,7 @@ class MainWindow(QMainWindow):
             else "РАСЧЁТ MILL-TURN ПОКА НЕДОСТУПЕН"
         )
         MainWindow.update_nc_export_availability(self)
+        MainWindow.update_autodesk_post_availability(self)
 
         if turning_enabled:
             message = (
@@ -3214,6 +3464,7 @@ class MainWindow(QMainWindow):
 
         if reset_camera:
             self.plotter.reset_camera()
+        MainWindow.update_autodesk_post_availability(self)
 
     def capture_operation_parameters(self):
         """Capture every UI parameter needed to restore one CAM operation."""

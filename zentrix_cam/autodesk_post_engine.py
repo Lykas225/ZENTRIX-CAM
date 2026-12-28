@@ -203,6 +203,7 @@ def run_autodesk_post_engine(
     output_path: str | Path,
     *,
     timeout_seconds: int = 300,
+    expected_cps_sha256: str | None = None,
 ) -> AutodeskPostRunResult:
     """Run a local Autodesk post executable without shell expansion.
 
@@ -225,6 +226,10 @@ def run_autodesk_post_engine(
     if len(apt_source) > _MAX_APT_CHARS:
         raise ValueError("APT-программа превышает допустимый размер 5 МБ.")
     info = inspect_cps_file(cps)
+    if expected_cps_sha256 is not None and info.sha256.casefold() != str(expected_cps_sha256).casefold():
+        raise ValueError(
+            "Файл .cps изменился после выбора. Повторно выберите и проверьте постпроцессор."
+        )
     extension = info.extension.strip().lstrip(".")
     if not _EXTENSION_RE.fullmatch(extension):
         raise ValueError("CPS содержит недопустимое расширение выходного NC-файла.")
