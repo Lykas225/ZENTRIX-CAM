@@ -2332,7 +2332,7 @@ class MainWindow(QMainWindow):
             }:
                 self.operation_toolpaths[self.selected_operation_id] = result
 
-            turning_simulation = self.refresh_stock_simulation_sequence()
+            turning_simulation = MainWindow.refresh_stock_simulation_sequence(self)
             if turning_simulation is not None:
                 turning_simulation_summary = (
                     f"Остаток после точения: снято "
