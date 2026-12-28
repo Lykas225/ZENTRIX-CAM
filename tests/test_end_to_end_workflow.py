@@ -486,6 +486,8 @@ def test_peck_drilling_ui_and_project_roundtrip(qapp, tmp_path, monkeypatch):
         window.tool_combo.setCurrentIndex(drill_index)
         window.drill_columns.setValue(2)
         window.drill_rows.setValue(2)
+        window.slot_start_x.setValue(4.0)
+        window.slot_start_y.setValue(4.0)
         window.drill_spacing_x.setValue(8.0)
         window.drill_spacing_y.setValue(8.0)
         window.total_depth.setValue(1.0)
