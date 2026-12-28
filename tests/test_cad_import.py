@@ -41,3 +41,43 @@ def test_surface_validation_rejects_degenerate_triangles():
 def test_surface_validation_rejects_empty_surface():
     with pytest.raises(RuntimeError, match="не найдена поверхность"):
         _validate_surface_mesh(pv.PolyData(), "empty.stl")
+
+
+def test_ipt_import_converts_to_temporary_step_and_cleans_up(monkeypatch, tmp_path):
+    source = tmp_path / "part.ipt"
+    source.write_bytes(b"Inventor source placeholder")
+    expected_mesh = pv.Cube().triangulate()
+    observed = {}
+
+    def fake_convert_ipt_to_step(source_path, target_path):
+        assert source_path == source
+        target_path.write_text("temporary STEP")
+        observed["step_path"] = target_path
+        return target_path
+
+    def fake_read_ocp_shape(step_path, kind):
+        assert kind == "step"
+        assert step_path.is_file()
+        assert step_path.read_text() == "temporary STEP"
+        observed["shape_read"] = True
+        return object()
+
+    def fake_shape_to_mesh(shape):
+        assert observed["shape_read"]
+        return expected_mesh
+
+    monkeypatch.setattr(
+        "zentrix_cam.cad_import.convert_ipt_to_step", fake_convert_ipt_to_step
+    )
+    monkeypatch.setattr(
+        "zentrix_cam.cad_import._read_ocp_shape", fake_read_ocp_shape
+    )
+    monkeypatch.setattr(
+        "zentrix_cam.cad_import._shape_to_mesh", fake_shape_to_mesh
+    )
+
+    result = load_cad(str(source))
+
+    assert result is expected_mesh
+    assert observed["step_path"].name == "part.step"
+    assert not observed["step_path"].exists()
