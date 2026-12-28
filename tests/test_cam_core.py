@@ -689,3 +689,50 @@ def test_make_operation_record_rejects_non_string_name():
 
     with pytest.raises(ValueError):
         make_operation_record("facing", {}, "em10", name=["not", "a", "label"])
+
+
+@pytest.mark.parametrize(
+    ("operation_type", "machine_type", "stock_kind", "tool_id", "parameters"),
+    [
+        ("pocket", "mill", "block", "em10", {"width_mm": []}),
+        ("facing", "mill", "block", "em10", {"feed_rate_mm_min": "500"}),
+        ("facing", "mill", "block", "em10", {"spindle_rpm": 1200.5}),
+        ("drilling", "mill", "block", "drill8", {"drill_columns": 2.5}),
+        ("pocket", "mill", "block", "em10", {"stepover_percent": 90}),
+        ("contour", "mill", "block", "em10", {"contour_mode": "outside"}),
+        ("turning_facing", "lathe", "cylinder", "turn_cnmg_right", {"turning_face": "side"}),
+        ("turning_od", "lathe", "cylinder", "turn_cnmg_right", {"radial_depth_per_pass_mm": 1001}),
+        ("turning_id", "lathe", "cylinder", "turn_ccmt_boring_right", {"safe_clearance_mm": 0}),
+    ],
+)
+def test_cam_project_rejects_operation_parameters_that_cannot_be_restored(
+    tmp_path, operation_type, machine_type, stock_kind, tool_id, parameters
+):
+    import json
+
+    destination = tmp_path / "invalid-operation-parameters.zcam"
+    data = {
+        "schema_version": 1,
+        "part": {},
+        "machine": {"type": machine_type},
+        "stock": {"kind": stock_kind},
+        "tool": {"tool_id": "em10"},
+        "operations": [{
+            "id": "operation-01",
+            "name": "Invalid restore parameter",
+            "operation_type": operation_type,
+            "tool_id": tool_id,
+            "parameters": parameters,
+        }],
+    }
+    destination.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        load_cam_project(destination)
+
+
+def test_make_operation_record_rejects_parameters_outside_gui_ranges():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    with pytest.raises(ValueError):
+        make_operation_record("pocket", {"stepover_percent": 90}, "em10")
