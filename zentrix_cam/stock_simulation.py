@@ -44,13 +44,14 @@ def simulate_2p5d_stock_removal(
     resolution_mm: float = 0.5,
     max_grid_cells: int = 250_000,
     initial_height_map: np.ndarray | None = None,
+    drill_point_angle_deg: float = 118.0,
 ) -> StockSimulationResult:
-    """Approximate remaining rectangular stock from flat-end-mill cut moves."""
+    """Approximate remaining stock from flat-end-mill paths or drilled holes."""
     tool.validate()
     if stock.kind != "block":
         raise ValueError("Высотная визуализация первой версии поддерживает только прямоугольную заготовку.")
-    if tool.kind != "end_mill":
-        raise ValueError("Высотная визуализация поддерживает только плоскую концевую фрезу.")
+    if tool.kind not in {"end_mill", "drill"}:
+        raise ValueError("Высотная визуализация поддерживает плоскую концевую фрезу или сверло.")
     if isinstance(resolution_mm, bool) or not isinstance(resolution_mm, (int, float)):
         raise ValueError("Шаг высотной сетки должен быть конечным числом больше нуля.")
     try:
@@ -98,9 +99,20 @@ def simulate_2p5d_stock_removal(
     conservative_radius = cutter_radius - cell_half_diagonal
     if conservative_radius <= _TOL:
         raise ValueError(
-            "Сетка слишком грубая для выбранного диаметра фрезы. "
+            "Сетка слишком грубая для выбранного диаметра инструмента. "
             "Уменьшите шаг сетки или увеличьте лимит ячеек."
         )
+    drill_tan_half_angle = None
+    if tool.kind == "drill":
+        if isinstance(drill_point_angle_deg, bool) or not isinstance(drill_point_angle_deg, (int, float)):
+            raise ValueError("Угол вершины сверла должен быть конечным числом от 0 до 180 градусов.")
+        try:
+            drill_point_angle = float(drill_point_angle_deg)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError("Угол вершины сверла должен быть конечным числом от 0 до 180 градусов.") from None
+        if not math.isfinite(drill_point_angle) or not 0.0 < drill_point_angle < 180.0:
+            raise ValueError("Угол вершины сверла должен быть конечным числом от 0 до 180 градусов.")
+        drill_tan_half_angle = math.tan(math.radians(drill_point_angle / 2.0))
 
     if initial_height_map is None:
         heights = np.full((ny, nx), zmax, dtype=np.float64)
@@ -136,7 +148,12 @@ def simulate_2p5d_stock_removal(
         ex, ey, ez = end
         xy_changed = abs(ex - sx) > _TOL or abs(ey - sy) > _TOL
         z_changed = abs(ez - sz) > _TOL
-        if xy_changed and z_changed:
+        if tool.kind == "drill":
+            if xy_changed:
+                raise ValueError(f"Движение {index}: сверление в высотной модели должно идти строго по Z.")
+            if not z_changed or ez >= sz - _TOL:
+                raise ValueError(f"Движение {index}: ход сверления должен быть вертикальным и направленным вниз.")
+        elif xy_changed and z_changed:
             raise ValueError(
                 f"Движение {index}: наклонная 3D-резка не поддерживается высотной моделью."
             )
@@ -187,7 +204,15 @@ def simulate_2p5d_stock_removal(
         mask = distance_squared <= conservative_radius * conservative_radius + _TOL
         local_heights = heights[local_y0:local_y1, local_x0:local_x1]
         before = local_heights.copy()
-        np.minimum(local_heights, min(clipped_sz, clipped_ez), out=local_heights, where=mask)
+        if tool.kind == "drill":
+            radial_distance = np.sqrt(distance_squared)
+            drill_floor = np.minimum(
+                clipped_ez + radial_distance / drill_tan_half_angle,
+                zmax,
+            )
+            np.minimum(local_heights, drill_floor, out=local_heights, where=mask)
+        else:
+            np.minimum(local_heights, min(clipped_sz, clipped_ez), out=local_heights, where=mask)
         removed_nodes += int(np.count_nonzero(local_heights < before - _TOL))
         cut_segments += 1
 
@@ -222,7 +247,11 @@ def simulate_2p5d_stock_removal(
         warnings=(
             "Дискретная высотная сетка показывает только верхнюю поверхность прямоугольной заготовки.",
             "Ячейки снижаются только там, где их полудиагональ целиком помещается в радиус фрезы; остаток у границы прохода может быть завышен.",
-            "Моделируется только плоская концевая фреза; сверло, державка, тиски и столкновения не моделируются.",
+            (
+                "Сверло представлено идеальным конусом вершины с углом 118° по умолчанию; канавки, перемычка и реальная геометрия сверла не моделируются."
+                if tool.kind == "drill"
+                else "Моделируется только плоская концевая фреза; державка, тиски и столкновения не моделируются."
+            ),
             "CAD-геометрия не вычитается из этой сетки. Это не симуляция полного объёма материала и не проверка безопасности станка.",
         ),
     )
@@ -235,6 +264,7 @@ def simulate_2p5d_stock_sequence(
     *,
     resolution_mm: float = 0.5,
     max_grid_cells: int = 250_000,
+    drill_point_angle_deg: float = 118.0,
 ) -> StockSimulationResult:
     """Simulate ordered (tool, toolpath) pairs against cumulative remaining stock."""
     sequence = list(steps)
@@ -256,6 +286,7 @@ def simulate_2p5d_stock_sequence(
             resolution_mm=resolution_mm,
             max_grid_cells=max_grid_cells,
             initial_height_map=current_height_map,
+            drill_point_angle_deg=drill_point_angle_deg,
         )
         current_height_map = result.height_map_mm
         total_removed_volume += result.removed_volume_mm3

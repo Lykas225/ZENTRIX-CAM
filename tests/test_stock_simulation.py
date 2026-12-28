@@ -64,23 +64,50 @@ def test_pocket_and_slot_produce_discrete_remaining_stock_surfaces():
     assert slot_result.removed_volume_mm3 > 0
 
 
-def test_simulation_rejects_drill_geometry():
+def test_drill_simulation_builds_conical_hole_with_default_118_degree_tip():
     stock = make_stock()
     drill = TOOL_LIBRARY["drill8"]
+    top = stock.bounds[5]
     path = ToolpathResult(
         name="drill",
         moves=(
-            ToolpathMove((0, 0, stock.bounds[5] + 5), (0, 0, stock.bounds[5]), "rapid"),
-            ToolpathMove((0, 0, stock.bounds[5]), (0, 0, stock.bounds[5] - 0.5), "cut", 100),
+            ToolpathMove((0, 0, top + 5), (0, 0, top), "rapid"),
+            ToolpathMove((0, 0, top), (0, 0, top - 2.0), "cut", 100),
         ),
-        pass_levels_mm=(stock.bounds[5] - 0.5,),
+        pass_levels_mm=(top - 2.0,),
         lane_count=1,
         stepover_mm=0,
         estimated_time_seconds=1,
         warnings=(),
     )
-    with pytest.raises(ValueError, match="концевую фрезу"):
-        simulate_2p5d_stock_removal(stock, drill, path)
+    result = simulate_2p5d_stock_removal(stock, drill, path, resolution_mm=0.25)
+    center_x = int(np.argmin(np.abs(result.x_values_mm)))
+    center_y = int(np.argmin(np.abs(result.y_values_mm)))
+    radius_x = int(np.argmin(np.abs(result.x_values_mm - 2.0)))
+    outside_x = int(np.argmin(np.abs(result.x_values_mm - 5.0)))
+    assert result.height_map_mm[center_y, center_x] == pytest.approx(top - 2.0)
+    expected_cone_height = top - 2.0 + 2.0 / math.tan(math.radians(118.0 / 2.0))
+    assert result.height_map_mm[center_y, radius_x] == pytest.approx(expected_cone_height)
+    assert result.height_map_mm[center_y, outside_x] == pytest.approx(top)
+    assert result.removed_volume_mm3 > 0
+    assert any("118°" in warning for warning in result.warnings)
+
+
+def test_drill_simulation_rejects_invalid_point_angle():
+    stock = make_stock()
+    drill = TOOL_LIBRARY["drill8"]
+    top = stock.bounds[5]
+    path = ToolpathResult(
+        name="drill",
+        moves=(ToolpathMove((0, 0, top), (0, 0, top - 1), "cut", 100),),
+        pass_levels_mm=(top - 1,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="Угол вершины сверла"):
+        simulate_2p5d_stock_removal(stock, drill, path, drill_point_angle_deg=180)
 
 
 def test_simulation_rejects_cylindrical_stock():
