@@ -88,7 +88,7 @@ def test_capture_turning_operation_parameters(qapp):
 def test_calculate_turning_od_preview_persists_a_separate_finish_pass(qapp):
     machine, controls = make_lathe_controls()
     stock = cylindrical_stock()
-    target_diameter = stock.dimensions[0] - 2.0 * stock.allowance + 1.0
+    target_diameter = stock.dimensions[0] - 2.0 * stock.allowance + 1.01
     controls["turning_target_diameter"].setDecimals(3)
     controls["turning_target_diameter"].setValue(target_diameter)
     controls["turning_finish_allowance"].setValue(0.3)

@@ -1246,7 +1246,12 @@ class MainWindow(QMainWindow):
             label = self.turning_operation_group.layout().labelForField(widget)
             if label is not None:
                 label.setVisible(not is_facing)
-        for widget in (self.turning_finish_allowance, self.turning_finish_feed):
+        for widget in (
+            getattr(self, "turning_finish_allowance", None),
+            getattr(self, "turning_finish_feed", None),
+        ):
+            if widget is None:
+                continue
             widget.setVisible(is_od)
             label = self.turning_operation_group.layout().labelForField(widget)
             if label is not None:
@@ -3114,8 +3119,8 @@ class MainWindow(QMainWindow):
             controls = {
                 "target_diameter_mm": self.turning_target_diameter,
                 "radial_depth_per_pass_mm": self.turning_radial_step,
-                "finish_allowance_mm": self.turning_finish_allowance,
-                "finish_feed_rate_mm_min": self.turning_finish_feed,
+                "finish_allowance_mm": getattr(self, "turning_finish_allowance", None),
+                "finish_feed_rate_mm_min": getattr(self, "turning_finish_feed", None),
                 "initial_bore_diameter_mm": self.turning_initial_bore,
                 "bore_depth_mm": self.turning_bore_depth,
                 "feed_rate_mm_min": self.turning_feed,
@@ -3137,7 +3142,8 @@ class MainWindow(QMainWindow):
                 "safe_clearance_mm": 5.0,
             }
             for key, control in controls.items():
-                control.setValue(parameters.get(key, turning_defaults[key]))
+                if control is not None:
+                    control.setValue(parameters.get(key, turning_defaults[key]))
             for key, attribute in (
                 ("groove_start_from_front_mm", "turning_groove_start"),
                 ("groove_width_mm", "turning_groove_width"),
