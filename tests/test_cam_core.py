@@ -598,3 +598,75 @@ def test_cam_project_rejects_non_string_turning_tool_reference(tmp_path):
 
     with pytest.raises(ValueError):
         load_cam_project(destination)
+
+
+@pytest.mark.parametrize(
+    "nc_settings",
+    [
+        {"program_number": 10000},
+        {"tool_number": 1000},
+        {"length_offset_number": 1000},
+        {"turning_offset_number": 100},
+    ],
+)
+def test_cam_project_rejects_nc_settings_outside_supported_ranges(tmp_path, nc_settings):
+    import json
+
+    destination = tmp_path / "invalid-nc-settings.zcam"
+    data = {
+        "schema_version": 1,
+        "part": {},
+        "machine": {},
+        "stock": {},
+        "tool": {},
+        "operations": [],
+        "nc_settings": nc_settings,
+    }
+    destination.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        load_cam_project(destination)
+
+
+def test_cam_project_rejects_duplicate_fixture_ids(tmp_path):
+    import json
+
+    destination = tmp_path / "duplicate-fixtures.zcam"
+    data = {
+        "schema_version": 1,
+        "part": {},
+        "machine": {},
+        "stock": {},
+        "tool": {},
+        "operations": [],
+        "fixtures": [
+            {"fixture_id": "clamp-01", "name": "First", "bounds": [0, 1, 0, 1, 0, 1]},
+            {"fixture_id": "clamp-01", "name": "Second", "bounds": [2, 3, 2, 3, 2, 3]},
+        ],
+    }
+    destination.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Повторяется ID зажима"):
+        load_cam_project(destination)
+
+
+def test_cam_project_rejects_duplicate_mesh_obstacle_ids(tmp_path):
+    import json
+
+    destination = tmp_path / "duplicate-obstacles.zcam"
+    data = {
+        "schema_version": 1,
+        "part": {},
+        "machine": {},
+        "stock": {},
+        "tool": {},
+        "operations": [],
+        "mesh_obstacles": [
+            {"obstacle_id": "vise-01", "name": "First", "path": "first.stl"},
+            {"obstacle_id": "vise-01", "name": "Second", "path": "second.stl"},
+        ],
+    }
+    destination.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Повторяется ID 3D-препятствия"):
+        load_cam_project(destination)
