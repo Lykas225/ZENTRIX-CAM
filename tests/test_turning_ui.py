@@ -1132,6 +1132,7 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
         controls["turning_strategy_combo"].findData("turning_grooving")
     )
     stock = cylindrical_stock()
+    controls["turning_target_diameter"].setDecimals(3)
     controls["turning_target_diameter"].setValue(
         stock.dimensions[0] - 2.0 * stock.allowance + 1.0
     )
