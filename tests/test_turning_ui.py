@@ -335,8 +335,14 @@ class _FakeControl:
 
 
 def _capability_ui_instance(machine_type):
+    profile_id = {
+        "mill": "fanuc_milling",
+        "lathe": "fanuc_turning",
+        "mill_turn": "doosan_mill_turn_fanuc",
+    }[machine_type]
     return SimpleNamespace(
         machine_type=SimpleNamespace(currentData=lambda: machine_type),
+        post_profile_combo=SimpleNamespace(currentData=lambda: profile_id),
         milling_operation_controls=[_FakeControl(), _FakeControl()],
         turning_operation_group=_FakeControl(),
         milling_operation_group=_FakeControl(),
