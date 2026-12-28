@@ -10,6 +10,9 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 
 SUPPORTED_PROFILE_IDS = frozenset({"fanuc_milling"})
+SUPPORTED_MILLING_OPERATION_TYPES = frozenset({
+    "facing", "pocket", "circular_pocket", "contour", "slot", "drilling",
+})
 
 
 @dataclass(frozen=True)
@@ -99,6 +102,8 @@ def generate_fanuc_milling_program(
     config: FanucPostConfig = FanucPostConfig(),
 ) -> str:
     """Generate a guarded FANUC-style 3-axis preview program."""
+    if getattr(machine, "machine_id", None) != "mill":
+        raise ValueError("Фрезерный FANUC-пост требует фрезерный станок.")
     _validate_config(config)
     _validate_toolpath(toolpath)
     tool.validate()
@@ -190,6 +195,8 @@ def generate_fanuc_sequence_program(
 
     if not operations:
         raise ValueError("В CAM-проекте нет операций для NC-последовательности.")
+    if getattr(machine, "machine_id", None) != "mill":
+        raise ValueError("Фрезерная FANUC-последовательность требует фрезерный станок.")
     program_number = _require_integer(program_number, "Номер программы", 1, 9999)
     if work_offset != "G54":
         raise ValueError("В первой версии разрешена только рабочая система G54.")
@@ -209,6 +216,14 @@ def generate_fanuc_sequence_program(
             raise ValueError(f"Операция №{index}: некорректный ID.")
         if not isinstance(tool_id, str) or not tool_id:
             raise ValueError(f"Операция №{index}: некорректный ID инструмента.")
+        operation_type = operation.get("operation_type")
+        if (
+            not isinstance(operation_type, str)
+            or operation_type not in SUPPORTED_MILLING_OPERATION_TYPES
+        ):
+            raise ValueError(
+                f"Операция №{index}: FANUC Milling поддерживает только фрезерные операции."
+            )
         if operation_id not in toolpaths:
             raise ValueError(f"Операция №{index}: траектория не рассчитана.")
         if tool_id not in tools:
