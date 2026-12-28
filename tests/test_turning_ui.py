@@ -607,6 +607,65 @@ def test_turning_tool_dialog_uses_scrollable_content(qapp):
     assert scroll.verticalScrollBarPolicy().name == "ScrollBarAsNeeded"
 
 
+def test_switching_machine_mode_keeps_separate_operation_histories(qapp):
+    from PySide6.QtWidgets import QComboBox
+    from zentrix_cam.cam_operations import make_operation_record
+
+    milling = make_operation_record(
+        "facing", {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
+        "em10", "Face", "mill-1",
+    )
+    turning = make_operation_record(
+        "turning_od", {"target_diameter_mm": 28.0, "feed_rate_mm_min": 180.0},
+        "turn_cnmg_right", "OD", "lathe-1",
+    )
+    machine = QComboBox()
+    machine.addItem("Фрезерный", "mill")
+    machine.addItem("Токарный", "lathe")
+
+    instance = SimpleNamespace(
+        machine_type=machine,
+        _active_operation_mode="mill",
+        operation_records=[milling],
+        operation_records_by_mode={"mill": [], "lathe": [turning]},
+        operation_count=1,
+        selected_operation_id="mill-1",
+        operation_toolpaths={"mill-1": object()},
+        toolpath_result=object(),
+        stock_result=object(),
+        wcs_origin=object(),
+        stock_simulation_result=object(),
+        turning_simulation_result=object(),
+        collision_report=object(),
+        refresh_operation_list=lambda: None,
+        refresh_project_tree=lambda: None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=QLabel(),
+        file_label=QLabel(),
+    )
+
+    machine.setCurrentIndex(1)
+    MainWindow.switch_operation_mode(instance)
+
+    assert instance._active_operation_mode == "lathe"
+    assert [record["id"] for record in instance.operation_records] == ["lathe-1"]
+    assert instance.operation_records_by_mode["mill"] == [milling]
+    assert instance.operation_count == 1
+    assert instance.selected_operation_id is None
+    assert instance.operation_toolpaths == {}
+    assert instance.toolpath_result is None
+    assert instance.stock_result is None
+    assert instance.wcs_origin is None
+    assert instance.collision_report is None
+
+    machine.setCurrentIndex(0)
+    MainWindow.switch_operation_mode(instance)
+
+    assert instance._active_operation_mode == "mill"
+    assert [record["id"] for record in instance.operation_records] == ["mill-1"]
+    assert instance.operation_records_by_mode["lathe"] == [turning]
+
+
 def test_milling_mode_shows_only_milling_workbench(qapp):
     instance = _capability_ui_instance("mill")
 
