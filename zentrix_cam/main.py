@@ -3278,11 +3278,15 @@ class MainWindow(QMainWindow):
 
             self.refresh_project_tree()
             if operation_recalculation_failures:
+                failure_details = "; ".join(operation_recalculation_failures[:4])
+                more_failures = (
+                    f"; ещё {len(operation_recalculation_failures) - 4}"
+                    if len(operation_recalculation_failures) > 4 else ""
+                )
                 self.file_label.setText(
                     f"CAM-проект открыт: {Path(filename).name}. "
-                    f"Траектории восстановлены не для всех операций "
-                    f"({len(operation_recalculation_failures)} ошибок). "
-                    "Подробности указаны в сообщении о пересчёте."
+                    f"Не пересчитано операций: {len(operation_recalculation_failures)}. "
+                    f"{failure_details}{more_failures}"
                 )
             else:
                 self.file_label.setText(f"CAM-проект открыт: {Path(filename).name}")
