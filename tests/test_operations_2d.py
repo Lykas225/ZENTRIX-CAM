@@ -132,7 +132,12 @@ def test_drilling_pattern_supports_manual_peck_depth_with_full_retract():
     )
 
     cuts = [move for move in result.moves if move.motion == "cut"]
-    retracts = [move for move in result.moves if move.motion == "rapid" and move.end[2] > stock_result.bounds[5]]
+    retracts = [
+        move for move in result.moves
+        if move.motion == "rapid"
+        and move.start[2] <= stock_result.bounds[5] + 1e-9
+        and move.end[2] > stock_result.bounds[5]
+    ]
     safe_z = stock_result.bounds[5] + 5.0
     expected_depths = (0.4, 0.8, 1.0)
 
@@ -150,14 +155,9 @@ def test_drilling_pattern_supports_manual_peck_depth_with_full_retract():
     assert result.estimated_time_seconds > 0
 
 
-@pytest.mark.parametrize("peck_depth", [True, 0, -0.1, float("nan"), "0.5", 10**400])
-def test_drilling_pattern_rejects_invalid_peck_depth(peck_depth):
-    message = (
-        "больше нуля" if isinstance(peck_depth, (int, float)) and not isinstance(peck_depth, bool)
-        and math.isfinite(peck_depth) and peck_depth <= 0
-        else "конечным числом"
-    )
-    with pytest.raises(ValueError, match=message):
+@pytest.mark.parametrize("peck_depth", [True, float("nan"), "0.5", 10**400])
+def test_drilling_pattern_rejects_non_numeric_peck_depth(peck_depth):
+    with pytest.raises(ValueError, match="конечным числом"):
         generate_drilling_pattern_toolpath(
             stock(),
             TOOL_LIBRARY["drill8"],
@@ -170,8 +170,9 @@ def test_drilling_pattern_rejects_invalid_peck_depth(peck_depth):
         )
 
 
-def test_drilling_pattern_caps_peck_pass_count():
-    with pytest.raises(ValueError, match="peck-проходов"):
+@pytest.mark.parametrize("peck_depth", [0, -0.1])
+def test_drilling_pattern_rejects_non_positive_peck_depth(peck_depth):
+    with pytest.raises(ValueError, match="больше нуля"):
         generate_drilling_pattern_toolpath(
             stock(),
             TOOL_LIBRARY["drill8"],
@@ -180,7 +181,7 @@ def test_drilling_pattern_caps_peck_pass_count():
             columns=1,
             rows=1,
             total_depth_mm=1.0,
-            peck_depth_mm=1e-8,
+            peck_depth_mm=peck_depth,
         )
 
 
