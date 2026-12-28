@@ -231,40 +231,67 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
             f"Для станка {machine_type!r} требуется заготовка типа {expected_stock_kind!r}."
         )
 
-    normalized_operations = normalize_operation_records(operations)
     turning_types = {"turning_od", "turning_facing", "turning_id"}
-    for index, operation in enumerate(normalized_operations, start=1):
-        operation_type = operation["operation_type"]
-        if machine_type == "mill_turn":
+
+    def validate_mode_operations(records, selected_mode, section_name):
+        normalized = normalize_operation_records(records)
+        if selected_mode == "mill_turn" and normalized:
             raise ValueError(
                 "Операции для Mill/Turn пока не поддерживаются; используйте отдельный проект Mill или Lathe."
             )
-        if operation_type in turning_types and machine_type != "lathe":
-            raise ValueError(
-                f"Операция №{index}: токарная стратегия несовместима с типом станка {machine_type!r}."
-            )
-        if operation_type not in turning_types and machine_type != "mill":
-            raise ValueError(
-                f"Операция №{index}: фрезерная стратегия несовместима с типом станка {machine_type!r}."
-            )
-        available = (
-            valid_turning_tools
-            if operation["operation_type"] in turning_types
-            else valid_milling_tools
-        )
-        if operation["tool_id"] not in available:
-            raise ValueError(
-                f"Операция №{index}: инструмент {operation['tool_id']!r} не найден."
-            )
-        if operation["operation_type"] in turning_types:
-            parameter_tool_id = operation["parameters"].get("turning_tool_id")
-            if parameter_tool_id is not None and (
-                not isinstance(parameter_tool_id, str)
-                or parameter_tool_id not in valid_turning_tools
-            ):
+        for index, operation in enumerate(normalized, start=1):
+            operation_type = operation["operation_type"]
+            if operation_type in turning_types and selected_mode != "lathe":
                 raise ValueError(
-                    f"Операция №{index}: токарный инструмент {parameter_tool_id!r} не найден."
+                    f"{section_name}, операция №{index}: токарная стратегия "
+                    f"несовместима с типом станка {selected_mode!r}."
                 )
+            if operation_type not in turning_types and selected_mode != "mill":
+                raise ValueError(
+                    f"{section_name}, операция №{index}: фрезерная стратегия "
+                    f"несовместима с типом станка {selected_mode!r}."
+                )
+            available = (
+                valid_turning_tools
+                if operation_type in turning_types
+                else valid_milling_tools
+            )
+            if operation["tool_id"] not in available:
+                raise ValueError(
+                    f"{section_name}, операция №{index}: инструмент "
+                    f"{operation['tool_id']!r} не найден."
+                )
+            if operation_type in turning_types:
+                parameter_tool_id = operation["parameters"].get("turning_tool_id")
+                if parameter_tool_id is not None and (
+                    not isinstance(parameter_tool_id, str)
+                    or parameter_tool_id not in valid_turning_tools
+                ):
+                    raise ValueError(
+                        f"{section_name}, операция №{index}: токарный инструмент "
+                        f"{parameter_tool_id!r} не найден."
+                    )
+        return normalized
+
+    validate_mode_operations(operations, machine_type, "operations")
+
+    operation_histories = data.get("operation_histories")
+    if operation_histories is not None:
+        if not isinstance(operation_histories, dict):
+            raise ValueError("Раздел operation_histories должен быть объектом.")
+        unsupported_modes = set(operation_histories) - {"mill", "lathe"}
+        if unsupported_modes:
+            raise ValueError(
+                "В operation_histories доступны только режимы mill и lathe."
+            )
+        for history_mode, history_records in operation_histories.items():
+            if not isinstance(history_records, list):
+                raise ValueError(
+                    f"История режима {history_mode!r} должна быть списком."
+                )
+            validate_mode_operations(
+                history_records, history_mode, f"operation_histories[{history_mode!r}]"
+            )
 
     for section in ("fixtures", "mesh_obstacles"):
         if section in data:
