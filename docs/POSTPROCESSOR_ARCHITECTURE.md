@@ -64,3 +64,28 @@ post-engine integration. It emits only a limited set of generic FANUC milling
 commands and is blocked for lathe, mill-turn and non-generic FANUC profiles.
 It must not be used as a production post until validated against an exact
 machine/control configuration, backplot and prove-out.
+
+
+## Initial ISO APT adapter and local engine runner
+
+ZENTRIX now has a deliberately limited 3-axis APT writer and a separate
+launcher for a user-selected local Autodesk Post Engine. The writer emits the
+basic ISO APT record subset used by the Autodesk sample: MODE/MILL, PARTNO,
+UNITS/MM, MULTAX/OFF, CUTTER, LOADTL, SPINDL, RAPID, FEDRAT, GOTO, END and
+FINI. It accepts only connected XYZ linear moves, one supported tool and one
+milling machine. The writer is not a general APT postprocessor and does not
+create Autodesk's proprietary CNC intermediate format.
+
+The runner invokes a local Windows \`post.exe\` using an argument array and
+\`shell=False\`; it does not bundle or download Autodesk binaries. The caller
+must obtain explicit user consent before executing the selected CPS JavaScript.
+The runner accepts output only when the engine exits with code zero, a
+non-empty file with the CPS-declared extension is present, and no \`.failed\`
+file or error marker is reported. It refuses to overwrite an existing output.
+
+This is the first execution adapter milestone, not proof of Doosan compatibility.
+The engine version, exact Doosan model/control options, post properties,
+tool-change blocks, offsets, safe start/end behavior and reference NC output
+still require machine-specific validation. The Doosan Mill/Turn profile remains
+blocked: this APT writer does not handle rotary axes, spindle synchronization,
+turret logic or mill-turn kinematics.
