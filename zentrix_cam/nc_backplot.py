@@ -338,9 +338,9 @@ def parse_zentrix_fanuc_nc(source: str) -> NCBackplotResult:
             initial_z = float(current[2])
             retract_z = words["R"][0]
             bottom_z = words["Z"][0]
-            if retract_z >= initial_z - _TOL:
+            if retract_z > initial_z + _TOL:
                 raise NCBackplotError(
-                    f"Строка {line_number}: плоскость R должна быть ниже исходной плоскости G98."
+                    f"Строка {line_number}: плоскость R не должна находиться выше исходной плоскости G98."
                 )
             if bottom_z >= retract_z - _TOL:
                 raise NCBackplotError(

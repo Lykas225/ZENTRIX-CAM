@@ -163,6 +163,19 @@ M30
         parse_zentrix_fanuc_nc(missing_cancel)
 
 
+def test_backplot_rejects_retract_plane_above_initial_g98_plane():
+    program = HEADER + """\
+G0 G43 H1 Z25
+G0 X0 Y0
+G98 G81 X0 Y0 Z18 R26 F100
+G80
+M30
+%
+"""
+    with pytest.raises(NCBackplotError, match="не должна находиться выше"):
+        parse_zentrix_fanuc_nc(program)
+
+
 def test_backplot_rejects_missing_metric_header_and_missing_m30():
     missing_header = """\
 %

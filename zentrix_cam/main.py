@@ -3078,7 +3078,7 @@ class MainWindow(QMainWindow):
             self.refresh_scene(reset_camera=False)
             cycles = ", ".join(result.drilling_cycles) if result.drilling_cycles else "нет"
             self.file_label.setText(
-                f"NC backplot: {self.nc_backplot_file.name}; "
+                f"NC backplot O{result.program_number:04d}: {self.nc_backplot_file.name}; "
                 f"движений {len(result.toolpath.moves)}, "
                 f"отверстий {result.drilled_hole_count}, циклы {cycles}. "
                 "Это ограниченный preview, не симуляция станка."
