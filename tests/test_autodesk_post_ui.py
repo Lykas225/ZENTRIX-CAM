@@ -129,6 +129,8 @@ def test_external_cps_is_never_run_when_confirmation_is_declined(qapp, tmp_path,
     "description",
     [
         "DN Solutions Doosan MillTurn FANUC",
+        "DN Solutions Doosan VMC FANUC Mill-Turn",
+        "DN Solutions Doosan VMC FANUC Turning",
         "DN Solutions Doosan Turn-Mill FANUC",
         "DN Solutions Doosan FANUC Turning",
         "DN Solutions Doosan FANUC Lathe",
