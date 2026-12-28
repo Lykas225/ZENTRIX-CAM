@@ -232,7 +232,10 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
             )
         if operation["operation_type"] in turning_types:
             parameter_tool_id = operation["parameters"].get("turning_tool_id")
-            if parameter_tool_id is not None and parameter_tool_id not in valid_turning_tools:
+            if parameter_tool_id is not None and (
+                not isinstance(parameter_tool_id, str)
+                or parameter_tool_id not in valid_turning_tools
+            ):
                 raise ValueError(
                     f"Операция №{index}: токарный инструмент {parameter_tool_id!r} не найден."
                 )
