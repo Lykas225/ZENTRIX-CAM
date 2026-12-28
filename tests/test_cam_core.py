@@ -553,3 +553,26 @@ def test_cam_project_rejects_non_string_setup_identifiers(
 
     with pytest.raises(ValueError):
         load_cam_project(destination)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"operation_type": [], "parameters": {}, "tool_id": "em10"},
+        {"strategy": [], "tool_id": "em10"},
+        {"operation_type": "facing", "parameters": [], "tool_id": "em10"},
+        {"operation_type": "facing", "parameters": None, "tool_id": "em10"},
+    ],
+)
+def test_operation_records_reject_malformed_schema_values(record):
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    with pytest.raises(ValueError):
+        normalize_operation_records([record])
+
+
+def test_make_operation_record_rejects_non_string_operation_type():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    with pytest.raises(ValueError):
+        make_operation_record([], {}, "em10")
