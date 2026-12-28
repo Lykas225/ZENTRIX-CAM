@@ -12,6 +12,20 @@ from zentrix_cam.cam_setup import StockResult
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 
 
+_MAX_TOOLPATH_MOVES = 200_000
+_MAX_DEPTH_PASSES = 10_000
+_MAX_CURVE_SEGMENTS = 10_000
+
+
+def _check_move_budget(estimated_moves: int) -> None:
+    if estimated_moves > _MAX_TOOLPATH_MOVES:
+        raise ValueError(
+            f"Расчёт требует около {estimated_moves} перемещений; "
+            f"безопасный лимит составляет {_MAX_TOOLPATH_MOVES}. "
+            "Увеличьте шаг обработки или уменьшите глубину/размер операции."
+        )
+
+
 def _validate_numeric_values(values, message: str) -> None:
     """Reject booleans, non-numeric inputs and values outside finite float range."""
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
@@ -60,7 +74,18 @@ def _validate_common(
 
 
 def _levels(stock_top: float, depth: float, stepdown: float) -> tuple[float, ...]:
-    count = max(1, int(math.ceil(depth / stepdown)))
+    try:
+        ratio = depth / stepdown
+        if not math.isfinite(ratio):
+            raise ValueError
+        count = max(1, int(math.ceil(ratio)))
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Количество проходов по глубине выходит за допустимые пределы.") from None
+    if count > _MAX_DEPTH_PASSES:
+        raise ValueError(
+            f"Требуется {count} проходов по глубине; лимит составляет {_MAX_DEPTH_PASSES}. "
+            "Увеличьте глубину за проход."
+        )
     return tuple(stock_top - depth * i / count for i in range(1, count + 1))
 
 
@@ -209,6 +234,7 @@ def generate_linear_slot_toolpath(
         if not (xmin + radius <= x <= xmax - radius and ymin + radius <= y <= ymax - radius):
             raise ValueError("Паз с учётом радиуса фрезы выходит за границы заготовки.")
     levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
+    _check_move_budget(len(levels) * 4)
     safe_z = stock_top + safe_clearance_mm
     current = (start_x_mm, start_y_mm, safe_z)
     moves: list[ToolpathMove] = []
@@ -267,8 +293,9 @@ def generate_circular_pocket_toolpath(
         raise ValueError("Перекрытие должно находиться в диапазоне 10–80%.")
     if chord_tolerance_mm <= 0:
         raise ValueError("Допуск линеаризации окружности должен быть больше нуля.")
-    if isinstance(max_segments_per_circle, bool) or not isinstance(max_segments_per_circle, int) or max_segments_per_circle < 24:
-        raise ValueError("Лимит сегментов окружности должен быть целым числом не меньше 24.")
+    if (isinstance(max_segments_per_circle, bool) or not isinstance(max_segments_per_circle, int) or
+            not 24 <= max_segments_per_circle <= _MAX_CURVE_SEGMENTS):
+        raise ValueError(f"Лимит сегментов окружности должен быть целым числом от 24 до {_MAX_CURVE_SEGMENTS}.")
 
     xmin, xmax, ymin, ymax, _zmin, stock_top = bounds
     pocket_radius = diameter_mm / 2.0
@@ -295,12 +322,15 @@ def generate_circular_pocket_toolpath(
         )
 
     radial_step = tool.diameter_mm * stepover_percent / 100.0
+    if not math.isfinite(radial_step) or radial_step <= 0:
+        raise ValueError("Радиальный шаг обработки слишком мал для расчёта.")
     ring_count = max(1, int(math.ceil(centerline_radius / radial_step)))
+    levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
+    _check_move_budget(len(levels) * (3 + ring_count * (segment_count + 1)))
     ring_radii = tuple(
         centerline_radius * index / ring_count
         for index in range(1, ring_count + 1)
     )
-    levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
     safe_z = stock_top + safe_clearance_mm
     current = (center_x_mm, center_y_mm, safe_z)
     moves: list[ToolpathMove] = []
@@ -381,8 +411,9 @@ def generate_rectangular_contour_toolpath(
         raise ValueError("Радиус угла должен быть от нуля до половины меньшего размера.")
     if chord_tolerance_mm <= 0:
         raise ValueError("Допуск линеаризации контура должен быть больше нуля.")
-    if isinstance(max_segments_per_corner, bool) or not isinstance(max_segments_per_corner, int) or max_segments_per_corner < 2:
-        raise ValueError("Лимит сегментов угла должен быть целым числом не меньше двух.")
+    if (isinstance(max_segments_per_corner, bool) or not isinstance(max_segments_per_corner, int) or
+            not 2 <= max_segments_per_corner <= _MAX_CURVE_SEGMENTS):
+        raise ValueError(f"Лимит сегментов угла должен быть целым числом от 2 до {_MAX_CURVE_SEGMENTS}.")
 
     tool_radius = tool.diameter_mm / 2.0
     if contour_mode == "external":
@@ -451,6 +482,7 @@ def generate_rectangular_contour_toolpath(
 
     contour_points = rounded_rectangle_points()
     levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
+    _check_move_budget(len(levels) * (len(contour_points) + 2))
     safe_z = stock_top + safe_clearance_mm
     current = (contour_points[0][0], contour_points[0][1], safe_z)
     moves: list[ToolpathMove] = []
