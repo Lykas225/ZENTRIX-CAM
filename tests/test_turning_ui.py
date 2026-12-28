@@ -900,6 +900,7 @@ def test_switching_machine_mode_keeps_separate_operation_histories(qapp):
 
     instance = SimpleNamespace(
         machine_type=machine,
+        mesh=None,
         _active_operation_mode="mill",
         operation_records=[milling],
         operation_records_by_mode={"mill": [], "lathe": [turning]},
