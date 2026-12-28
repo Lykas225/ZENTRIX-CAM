@@ -562,9 +562,13 @@ def test_fanuc_sequence_exports_direct_drilling_as_g81():
     assert "G98 G81" in cycle_lines[0]
     assert "Q" not in cycle_lines[0]
     assert "X-4.000 Y-3.000" in cycle_lines[0]
-    assert len([line for line in program.splitlines() if line.startswith("N") and " X" in line and " Y" in line]) == 1
+    hole_blocks = [
+        line for line in program.splitlines()
+        if line.startswith("N") and "X" in line and "Y" in line
+    ]
+    assert len(hole_blocks) == 4
     assert program.splitlines().count("G80") == 1
-    assert "G1" not in program
+    assert not any(" G1 " in line for line in program.splitlines())
     assert len([move for move in path.moves if move.motion == "cut"]) == 4
 
 
@@ -578,17 +582,25 @@ def test_fanuc_sequence_exports_full_retract_peck_drilling_as_g83():
     assert "G98 G83" in cycle_lines[0]
     assert "Q0.500" in cycle_lines[0]
     assert "R" in cycle_lines[0] and " Z" in cycle_lines[0]
+    hole_blocks = [
+        line for line in program.splitlines()
+        if line.startswith("N") and "X" in line and "Y" in line
+    ]
+    assert len(hole_blocks) == 4
     assert program.splitlines().count("G80") == 1
-    assert "G1" not in program
+    assert not any(" G1 " in line for line in program.splitlines())
     assert len([move for move in path.moves if move.motion == "cut"]) == 12
 
 
 def test_fanuc_sequence_rejects_drilling_pattern_mismatch_before_cycle_export():
-    program, path, operation, stock = _drilling_fixture(False)
-    malformed = replace(path, moves=path.moves[:-1])
+    _program, path, operation, stock = _drilling_fixture(False)
+    malformed_operation = {
+        **operation,
+        "parameters": {**operation["parameters"], "drill_rows": 1},
+    }
     with pytest.raises(ValueError, match="числом отверстий"):
         generate_fanuc_sequence_program(
-            [operation], {operation["id"]: malformed}, TOOL_LIBRARY,
+            [malformed_operation], {operation["id"]: path}, TOOL_LIBRARY,
             MACHINE_LIBRARY["mill"], stock,
             get_wcs_origin(stock, "bottom_center"),
             {"drill8": (3, 3)}, program_number=3211,
