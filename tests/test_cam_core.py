@@ -576,3 +576,25 @@ def test_make_operation_record_rejects_non_string_operation_type():
 
     with pytest.raises(ValueError):
         make_operation_record([], {}, "em10")
+
+
+def test_cam_project_rejects_non_string_turning_tool_reference(tmp_path):
+    import json
+
+    destination = tmp_path / "invalid-turning-tool-reference.zcam"
+    data = {
+        "schema_version": 1,
+        "part": {},
+        "machine": {"type": "lathe"},
+        "stock": {"kind": "cylinder"},
+        "tool": {"tool_id": "em10"},
+        "operations": [{
+            "operation_type": "turning_od",
+            "tool_id": "turn_cnmg_right",
+            "parameters": {"turning_tool_id": []},
+        }],
+    }
+    destination.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        load_cam_project(destination)
