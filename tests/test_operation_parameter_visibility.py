@@ -23,7 +23,7 @@ def qapp():
         ("circular_pocket", {"stepover", "depth_per_pass", "feature_center_x", "feature_center_y", "circular_pocket_diameter"}),
         ("contour", {"depth_per_pass", "feature_center_x", "feature_center_y", "pocket_width", "pocket_height", "contour_mode", "contour_corner_radius"}),
         ("slot", {"depth_per_pass", "slot_start_x", "slot_start_y", "slot_end_x", "slot_end_y"}),
-        ("drilling", {"drill_start_x", "drill_start_y", "drill_peck_mode", "drill_columns", "drill_rows", "drill_spacing_x", "drill_spacing_y", "drill_peck_depth"}),
+        ("drilling", {"drill_start_x", "drill_start_y", "drill_peck_mode", "drill_columns", "drill_rows", "drill_spacing_x", "drill_spacing_y", "drill_peck_depth", "drill_point_angle"}),
     ],
 )
 def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields):
@@ -36,7 +36,7 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
         "contour_mode", "contour_corner_radius", "slot_start_x", "slot_start_y",
         "slot_end_x", "slot_end_y", "drill_columns", "drill_rows",
         "drill_start_x", "drill_start_y", "drill_spacing_x", "drill_spacing_y",
-        "drill_peck_depth",
+        "drill_peck_depth", "drill_point_angle",
     )
     for name in names:
         control = QDoubleSpinBox()
@@ -74,7 +74,7 @@ def test_peck_depth_is_hidden_when_direct_drilling_is_selected(qapp):
         "contour_mode", "contour_corner_radius", "slot_start_x", "slot_start_y",
         "slot_end_x", "slot_end_y", "drill_start_x", "drill_start_y",
         "drill_columns", "drill_rows", "drill_spacing_x", "drill_spacing_y",
-        "drill_peck_depth",
+        "drill_peck_depth", "drill_point_angle",
     )
     for name in names:
         control = QDoubleSpinBox()
@@ -100,6 +100,7 @@ def test_peck_depth_is_hidden_when_direct_drilling_is_selected(qapp):
     assert not form.isRowVisible(controls["drill_peck_depth"])
     assert form.isRowVisible(controls["drill_start_x"])
     assert form.isRowVisible(controls["drill_start_y"])
+    assert form.isRowVisible(controls["drill_point_angle"])
 
 
 
@@ -286,6 +287,7 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
         "drill_start_x": (QDoubleSpinBox(), -5.0, 30.0),
         "drill_start_y": (QDoubleSpinBox(), 0.0, 31.0),
         "drill_peck_depth": (QDoubleSpinBox(), 2.0, 9.0),
+        "drill_point_angle": (QDoubleSpinBox(), 118.0, 95.0),
     }
     for control, _default, stale in values.values():
         control.setRange(-100000, 100000)
@@ -324,6 +326,7 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
             "drill_start_x": values["drill_start_x"][0],
             "drill_start_y": values["drill_start_y"][0],
             "drill_peck_depth": values["drill_peck_depth"][0],
+            "drill_point_angle": values["drill_point_angle"][0],
         },
     )
 

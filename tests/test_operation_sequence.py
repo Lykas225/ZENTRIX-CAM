@@ -159,3 +159,33 @@ def test_rejects_different_safe_clearances():
             {first["id"]: make_facing(stock), second["id"]: make_facing(stock, clearance=7.0)},
             TOOL_LIBRARY, stock, MACHINE_LIBRARY["mill"],
         )
+
+
+def test_drilling_point_angle_is_saved_and_validated():
+    operation = make_operation_record(
+        "drilling",
+        {"drill_point_angle_deg": 135.0},
+        "drill8",
+        "135 degree drill",
+    )
+    assert operation["parameters"]["drill_point_angle_deg"] == pytest.approx(135.0)
+
+    invalid_values = (True, 59.9, 180.0, float("nan"), float("inf"), "135")
+    for value in invalid_values:
+        with pytest.raises(ValueError, match="drill_point_angle_deg"):
+            make_operation_record(
+                "drilling",
+                {"drill_point_angle_deg": value},
+                "drill8",
+                "Invalid drill angle",
+            )
+
+
+def test_legacy_drilling_record_without_point_angle_remains_valid():
+    operation = make_operation_record(
+        "drilling",
+        {"drill_peck_depth_mm": 0.5},
+        "drill8",
+        "Legacy drilling",
+    )
+    assert "drill_point_angle_deg" not in operation["parameters"]

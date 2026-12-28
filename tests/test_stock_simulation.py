@@ -324,3 +324,84 @@ def test_simulation_rejects_overflowing_toolpath_coordinates():
     )
     with pytest.raises(ValueError, match="координаты не являются числовыми тройками"):
         simulate_2p5d_stock_removal(stock, TOOL_LIBRARY["em6"], path)
+
+
+def test_drill_simulation_uses_configured_135_degree_point_angle():
+    stock = make_stock()
+    drill = TOOL_LIBRARY["drill8"]
+    top = stock.bounds[5]
+    path = ToolpathResult(
+        name="drill-135",
+        moves=(
+            ToolpathMove((0, 0, top + 5), (0, 0, top), "rapid"),
+            ToolpathMove((0, 0, top), (0, 0, top - 2.0), "cut", 100),
+        ),
+        pass_levels_mm=(top - 2.0,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    result = simulate_2p5d_stock_removal(
+        stock, drill, path, resolution_mm=0.25, drill_point_angle_deg=135.0,
+    )
+    center_x = int(np.argmin(np.abs(result.x_values_mm)))
+    center_y = int(np.argmin(np.abs(result.y_values_mm)))
+    radius_x = int(np.argmin(np.abs(result.x_values_mm - 2.0)))
+    expected_cone_height = top - 2.0 + 2.0 / math.tan(math.radians(135.0 / 2.0))
+    assert result.height_map_mm[center_y, center_x] == pytest.approx(top - 2.0)
+    assert result.height_map_mm[center_y, radius_x] == pytest.approx(expected_cone_height)
+    assert any("135°" in warning for warning in result.warnings)
+
+
+def test_sequential_drilling_uses_each_operations_saved_point_angle():
+    stock = make_stock()
+    drill = TOOL_LIBRARY["drill8"]
+    top = stock.bounds[5]
+    safe_z = top + 5.0
+
+    def make_drill_path(name, x, angle):
+        return ToolpathResult(
+            name=name,
+            moves=(
+                ToolpathMove((x, 0, safe_z), (x, 0, top), "rapid"),
+                ToolpathMove((x, 0, top), (x, 0, top - 1.0), "cut", 100),
+                ToolpathMove((x, 0, top - 1.0), (x, 0, safe_z), "rapid"),
+            ),
+            pass_levels_mm=(top - 1.0,),
+            lane_count=1,
+            stepover_mm=0,
+            estimated_time_seconds=1,
+            warnings=(),
+        )
+
+    first = make_drill_path("drill-118", -4.0, 118.0)
+    second = make_drill_path("drill-135", 4.0, 135.0)
+    result = simulate_2p5d_stock_sequence(
+        stock,
+        [(drill, first, 118.0), (drill, second, 135.0)],
+        resolution_mm=0.25,
+    )
+    assert result.removed_volume_mm3 > 0
+    assert any("118°" in warning for warning in result.warnings)
+    assert any("135°" in warning for warning in result.warnings)
+
+
+def test_sequential_simulation_keeps_legacy_two_item_steps_at_default_118_degrees():
+    stock = make_stock()
+    drill = TOOL_LIBRARY["drill8"]
+    top = stock.bounds[5]
+    path = ToolpathResult(
+        name="legacy-drill",
+        moves=(
+            ToolpathMove((0, 0, top + 5), (0, 0, top), "rapid"),
+            ToolpathMove((0, 0, top), (0, 0, top - 1.0), "cut", 100),
+        ),
+        pass_levels_mm=(top - 1.0,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    result = simulate_2p5d_stock_sequence(stock, [(drill, path)], resolution_mm=0.25)
+    assert any("118°" in warning for warning in result.warnings)

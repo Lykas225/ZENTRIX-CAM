@@ -48,6 +48,7 @@ _MILLING_NUMERIC_PARAMETER_RANGES = {
     "drill_spacing_x_mm": (0.0, 100000.0),
     "drill_spacing_y_mm": (0.0, 100000.0),
     "drill_peck_depth_mm": (0.01, 100000.0),
+    "drill_point_angle_deg": (60.0, 179.0),
 }
 _MILLING_INTEGER_PARAMETER_RANGES = {
     "spindle_rpm": (1, 100000),

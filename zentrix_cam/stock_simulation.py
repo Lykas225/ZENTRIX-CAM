@@ -248,7 +248,7 @@ def simulate_2p5d_stock_removal(
             "Дискретная высотная сетка показывает только верхнюю поверхность прямоугольной заготовки.",
             "Ячейки снижаются только там, где их полудиагональ целиком помещается в радиус фрезы; остаток у границы прохода может быть завышен.",
             (
-                "Сверло представлено идеальным конусом вершины с углом 118° по умолчанию; канавки, перемычка и реальная геометрия сверла не моделируются."
+                f"Сверло представлено идеальным конусом вершины с углом {drill_point_angle:g}°; канавки, перемычка и реальная геометрия сверла не моделируются."
                 if tool.kind == "drill"
                 else "Моделируется только плоская концевая фреза; державка, тиски и столкновения не моделируются."
             ),
@@ -266,7 +266,11 @@ def simulate_2p5d_stock_sequence(
     max_grid_cells: int = 250_000,
     drill_point_angle_deg: float = 118.0,
 ) -> StockSimulationResult:
-    """Simulate ordered (tool, toolpath) pairs against cumulative remaining stock."""
+    """Simulate ordered (tool, toolpath[, drill_point_angle_deg]) steps cumulatively.
+
+    Legacy two-item steps use the function-level default angle (118° by default).
+    Three-item steps carry the included drill point angle for that operation.
+    """
     sequence = list(steps)
     if not sequence:
         raise ValueError("Для последовательной симуляции нужна хотя бы одна операция.")
@@ -276,9 +280,13 @@ def simulate_2p5d_stock_sequence(
     total_removed_nodes = 0
     results = []
     for index, step in enumerate(sequence, start=1):
-        if not isinstance(step, (tuple, list)) or len(step) != 2:
-            raise ValueError(f"Операция {index}: ожидалась пара (инструмент, траектория).")
-        tool, toolpath = step
+        if not isinstance(step, (tuple, list)) or len(step) not in {2, 3}:
+            raise ValueError(
+                f"Операция {index}: ожидалась пара (инструмент, траектория) "
+                "или тройка с углом вершины сверла."
+            )
+        tool, toolpath = step[:2]
+        step_drill_angle = step[2] if len(step) == 3 else drill_point_angle_deg
         result = simulate_2p5d_stock_removal(
             stock,
             tool,
@@ -286,7 +294,7 @@ def simulate_2p5d_stock_sequence(
             resolution_mm=resolution_mm,
             max_grid_cells=max_grid_cells,
             initial_height_map=current_height_map,
-            drill_point_angle_deg=drill_point_angle_deg,
+            drill_point_angle_deg=step_drill_angle,
         )
         current_height_map = result.height_map_mm
         total_removed_volume += result.removed_volume_mm3

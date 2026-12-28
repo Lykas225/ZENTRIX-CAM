@@ -678,6 +678,7 @@ class MainWindow(QMainWindow):
         self.drill_peck_mode.addItem("Peck · полный отвод", True)
         self.drill_peck_mode.setCurrentIndex(1)
         self.drill_peck_depth = self.make_spin(0.01, 100000, 2.0, 0.5, 3, " мм")
+        self.drill_point_angle = self.make_spin(60, 179, 118, 1, 0, "°")
         operation_form.addRow("Центр кармана X:", self.feature_center_x)
         operation_form.addRow("Центр кармана Y:", self.feature_center_y)
         operation_form.addRow("Ширина кармана:", self.pocket_width)
@@ -697,6 +698,7 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Шаг отверстий X:", self.drill_spacing_x)
         operation_form.addRow("Шаг отверстий Y:", self.drill_spacing_y)
         operation_form.addRow("Глубина одного peck:", self.drill_peck_depth)
+        operation_form.addRow("Угол вершины сверла:", self.drill_point_angle)
 
         self.cutting_estimate = QLabel()
         self.cutting_estimate.setObjectName("muted")
@@ -712,7 +714,7 @@ class MainWindow(QMainWindow):
             self.slot_end_x, self.slot_end_y, self.drill_columns,
             self.drill_rows, self.drill_spacing_x, self.drill_spacing_y,
             self.drill_start_x, self.drill_start_y, self.drill_peck_mode,
-            self.drill_peck_depth, self.cutting_estimate,
+            self.drill_peck_depth, self.drill_point_angle, self.cutting_estimate,
         ]
         layout.addWidget(operation_group)
         self.milling_operation_group = operation_group
@@ -1993,6 +1995,7 @@ class MainWindow(QMainWindow):
                 strategy == "drilling"
                 and self.drill_peck_mode.currentData() is True
             ),
+            self.drill_point_angle: strategy == "drilling",
         }
         for widget, visible in visibility.items():
             self.operation_form.setRowVisible(widget, visible)
@@ -2327,7 +2330,12 @@ class MainWindow(QMainWindow):
                     "Последовательная визуализация недоступна: инструмент операции не найден."
                 )
                 return None
-            steps.append((tool, self.operation_toolpaths[record["id"]]))
+            step = (
+                tool,
+                self.operation_toolpaths[record["id"]],
+                record.get("parameters", {}).get("drill_point_angle_deg", 118.0),
+            )
+            steps.append(step)
 
         try:
             self.stock_simulation_result = simulate_2p5d_stock_sequence(
@@ -3141,7 +3149,7 @@ class MainWindow(QMainWindow):
                 return_spin = getattr(self, "turning_g75_return", None)
                 parameters["g75_return_mm"] = return_spin.value() if return_spin is not None else 0.5
             return parameters
-        return {
+        parameters = {
             "stepover_percent": self.stepover.value(),
             "total_depth_mm": self.total_depth.value(),
             "depth_per_pass_mm": self.depth_per_pass.value(),
@@ -3168,6 +3176,9 @@ class MainWindow(QMainWindow):
             "drill_spacing_y_mm": self.drill_spacing_y.value(),
             "drill_peck_depth_mm": self.drill_peck_depth.value(),
         }
+        if self.operation_strategy.currentData() == "drilling":
+            parameters["drill_point_angle_deg"] = self.drill_point_angle.value()
+        return parameters
 
     def apply_operation_parameters(self, operation):
         """Restore strategy, tool and parameter values from a saved record."""
@@ -3263,6 +3274,7 @@ class MainWindow(QMainWindow):
             "drill_spacing_x_mm": self.drill_spacing_x,
             "drill_spacing_y_mm": self.drill_spacing_y,
             "drill_peck_depth_mm": self.drill_peck_depth,
+            "drill_point_angle_deg": self.drill_point_angle,
         }
         milling_defaults = {
             "stepover_percent": 40.0,
@@ -3288,6 +3300,7 @@ class MainWindow(QMainWindow):
             "drill_spacing_x_mm": 20.0,
             "drill_spacing_y_mm": 20.0,
             "drill_peck_depth_mm": 2.0,
+            "drill_point_angle_deg": 118.0,
         }
         for key, control in controls.items():
             control.setValue(parameters.get(key, milling_defaults[key]))

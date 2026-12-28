@@ -495,12 +495,14 @@ def test_peck_drilling_ui_and_project_roundtrip(qapp, tmp_path, monkeypatch):
         window.drill_spacing_y.setValue(8.0)
         window.total_depth.setValue(1.0)
         window.drill_peck_depth.setValue(0.4)
+        window.drill_point_angle.setValue(135.0)
         window.calculate_toolpath()
 
         assert len(window.operation_records) == 1
         record = window.operation_records[0]
         assert record["parameters"]["drill_peck_depth_mm"] == pytest.approx(0.4)
         assert record["parameters"]["drill_peck_enabled"] is True
+        assert record["parameters"]["drill_point_angle_deg"] == pytest.approx(135.0)
         assert record["parameters"]["drill_start_x_mm"] == pytest.approx(4.0)
         assert record["parameters"]["drill_start_y_mm"] == pytest.approx(4.0)
         path = window.operation_toolpaths[record["id"]]
@@ -523,10 +525,27 @@ def test_peck_drilling_ui_and_project_roundtrip(qapp, tmp_path, monkeypatch):
         assert restored["parameters"]["drill_peck_depth_mm"] == pytest.approx(0.4)
         assert reopened.drill_peck_depth.value() == pytest.approx(0.4)
         assert reopened.drill_peck_mode.currentData() is True
+        assert reopened.drill_point_angle.value() == pytest.approx(135.0)
+        assert reopened.stock_simulation_result is not None
+        assert any("135°" in warning for warning in reopened.stock_simulation_result.warnings)
         assert reopened.drill_start_x.value() == pytest.approx(4.0)
         assert reopened.drill_start_y.value() == pytest.approx(4.0)
         restored_path = reopened.operation_toolpaths[restored["id"]]
         assert len([move for move in restored_path.moves if move.motion == "cut"]) == 12
+
+        # A legacy .zcam record without this field restores the historical 118° default.
+        legacy_snapshot = window.create_project_snapshot()
+        legacy_snapshot["operations"][0]["parameters"].pop("drill_point_angle_deg", None)
+        legacy_snapshot["operation_histories"]["mill"][0]["parameters"].pop("drill_point_angle_deg", None)
+        legacy_path = save_cam_project(tmp_path / "legacy_drilling.zcam", legacy_snapshot)
+        monkeypatch.setattr(
+            QFileDialog,
+            "getOpenFileName",
+            lambda *_args, **_kwargs: (str(legacy_path), "ZENTRIX CAM Project (*.zcam)"),
+        )
+        reopened.open_project()
+        assert reopened.drill_point_angle.value() == pytest.approx(118.0)
+        assert any("118°" in warning for warning in reopened.stock_simulation_result.warnings)
     finally:
         if reopened is not None:
             reopened.close()
