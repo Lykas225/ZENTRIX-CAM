@@ -1,4 +1,5 @@
 import math
+import re
 import sys
 from dataclasses import replace
 import uuid
@@ -1924,7 +1925,7 @@ class MainWindow(QMainWindow):
             for field in ("name", "description")
         ).casefold()
         normalized_identity = " ".join(
-            part for part in __import__("re").sub(r"[^a-z0-9]+", " ", identity).split()
+            part for part in re.sub(r"[^a-z0-9]+", " ", identity).split()
         )
         compact_identity = normalized_identity.replace(" ", "")
         turning_markers = (
