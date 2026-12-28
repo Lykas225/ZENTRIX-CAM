@@ -89,6 +89,21 @@ def test_catalog_profiles_are_not_misrepresented_as_production_posts():
         assert profile.source_url.startswith("https://")
 
 
+def test_doosan_mill_turn_is_catalog_only_until_a_machine_adapter_exists():
+    vmc = find_post_profile("doosan_vmc_fanuc")
+    mill_turn = find_post_profile("doosan_mill_turn_fanuc")
+
+    assert vmc is not None
+    assert mill_turn is not None
+    assert vmc.machine_type == "mill"
+    assert vmc.supported_operations == ("milling",)
+    assert mill_turn.machine_type == "mill_turn"
+    assert set(mill_turn.supported_operations) == {"turning", "milling", "mill_turn"}
+    assert mill_turn.status == "metadata_only"
+    assert mill_turn.engine_execution_supported is False
+    assert mill_turn.production_ready is False
+
+
 def test_post_profile_lookup_is_explicit_and_does_not_guess():
     assert find_post_profile("doosan_vmc_fanuc") == profiles_for_machine("mill")[0]
     assert find_post_profile("missing") is None
