@@ -89,7 +89,7 @@ def generate_fanuc_turning_program(
         ):
             raise ValueError(
                 "Для G75 задайте отступ, ширину канавки, ширину пластины, "
-                "шаг ввода P и отвод R(e)."
+                "шаг ввода оси CNC для P и отвод R(e)."
             )
         try:
             groove_start, groove_width, insert_width, input_increment, g75_return = (

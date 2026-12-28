@@ -3095,6 +3095,7 @@ class MainWindow(QMainWindow):
                 "bore_depth_mm": 20.0,
                 "groove_start_from_front_mm": 10.0,
                 "groove_width_mm": 3.0,
+                "g75_return_mm": 0.5,
                 "feed_rate_mm_min": 200.0,
                 "spindle_rpm": 1000,
                 "safe_clearance_mm": 5.0,

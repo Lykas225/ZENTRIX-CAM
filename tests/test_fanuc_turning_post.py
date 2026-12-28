@@ -502,7 +502,7 @@ def test_g75_rejects_depth_not_representable_in_controller_increment():
     with pytest.raises(ValueError, match="не кратна выбранному шагу ввода"):
         generate_fanuc_turning_program(
             path, MACHINE_LIBRARY["lathe"], stock, origin,
-            grooving_config(g75_input_increment_mm=0.01),
+            grooving_config(g75_input_increment_mm=0.003),
         )
 
 
@@ -518,7 +518,7 @@ def test_g75_rejects_axial_groove_band_mismatch_and_unsafe_moves():
     cut = moves[cut_index]
     moves[cut_index] = replace(
         cut,
-        end=(cut.end[0], cut.end[1], cut.end[2] + 1.0),
+        end=(cut.start[0] + 0.1, cut.end[1], cut.end[2]),
     )
     bad_path = replace(path, moves=tuple(moves))
     with pytest.raises(ValueError, match="радиальное врезание"):
@@ -531,7 +531,7 @@ def test_g75_supports_ordered_same_tool_turning_sequence():
     from zentrix_cam.fanuc_turning_post import generate_fanuc_turning_sequence_program
 
     groove, stock, origin = sample_grooving()
-    facing, _stock, _origin = sample_facing("front", allowance=10.0)
+    facing, _stock, _origin = sample_facing("front", allowance=2.0)
     groove_config = grooving_config(
         program_number=2467, tool_number=3, geometry_offset_number=4,
     )
