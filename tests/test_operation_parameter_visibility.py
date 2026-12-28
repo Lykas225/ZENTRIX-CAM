@@ -110,6 +110,13 @@ def _machine_capability_instance(machine_type):
     stock = QComboBox()
     stock.addItem("Прямоугольная", "block")
     stock.addItem("Цилиндрическая", "cylinder")
+    post_profile = QComboBox()
+    profile_id = {
+        "mill": "fanuc_milling",
+        "lathe": "fanuc_turning",
+        "mill_turn": "doosan_mill_turn_fanuc",
+    }[machine_type]
+    post_profile.addItem(profile_id, profile_id)
 
     fixture_group = QGroupBox()
     fixture_layout = QVBoxLayout(fixture_group)
@@ -132,6 +139,7 @@ def _machine_capability_instance(machine_type):
 
     return SimpleNamespace(
         machine_type=machine,
+        post_profile_combo=post_profile,
         milling_operation_controls=[QDoubleSpinBox(), QDoubleSpinBox()],
         milling_tool_group=QGroupBox(),
         milling_operation_group=QGroupBox(),
@@ -457,3 +465,40 @@ def test_open_project_keeps_current_model_when_candidate_cad_preparation_fails(
     assert window.mesh is existing_mesh
     assert window.part_path == "current-part.step"
     assert errors == ["CAD preparation failed"]
+
+
+@pytest.mark.parametrize(
+    ("machine_type", "profile_id", "expected_enabled"),
+    [
+        ("mill", "fanuc_milling", True),
+        ("mill", "doosan_vmc_fanuc", False),
+        ("mill", "fanuc_incremental", False),
+        ("lathe", "fanuc_turning", True),
+        ("lathe", "doosan_turning", False),
+        ("mill_turn", "doosan_mill_turn_fanuc", False),
+        ("mill", None, False),
+    ],
+)
+def test_nc_export_is_enabled_only_for_implemented_machine_profiles(
+    qapp, machine_type, profile_id, expected_enabled
+):
+    machine = QComboBox()
+    machine.addItem(machine_type, machine_type)
+    profile = QComboBox()
+    profile.addItem("profile", profile_id)
+    button = QPushButton()
+    instance = SimpleNamespace(
+        machine_type=machine,
+        post_profile_combo=profile,
+        export_nc_button=button,
+    )
+
+    MainWindow.update_nc_export_availability(instance)
+
+    assert button.isEnabled() is expected_enabled
+    if expected_enabled:
+        assert "PREVIEW" in button.text()
+        assert "не проверено" in button.toolTip()
+    else:
+        assert "НЕДОСТУПЕН" in button.text()
+        assert "каталожными метаданными" in button.toolTip()

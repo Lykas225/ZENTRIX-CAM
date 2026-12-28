@@ -1764,7 +1764,38 @@ class MainWindow(QMainWindow):
         self.post_profile_combo.blockSignals(False)
         self.update_post_profile_details()
 
+    def update_nc_export_availability(self):
+        """Enable only the native NC preview that is actually wired for this machine/profile."""
+        machine_type = self.machine_type.currentData()
+        profile_id = self.post_profile_combo.currentData()
+        supported_profiles = {
+            "mill": "fanuc_milling",
+            "lathe": "fanuc_turning",
+        }
+        enabled = supported_profiles.get(machine_type) == profile_id
+        self.export_nc_button.setEnabled(enabled)
+        if enabled and machine_type == "lathe":
+            self.export_nc_button.setText("СФОРМИРОВАТЬ FANUC TURNING NC (PREVIEW)")
+            self.export_nc_button.setToolTip(
+                "Ограниченный общий FANUC turning preview. Это не официальный "
+                "Doosan post и не проверено на конкретном станке."
+            )
+        elif enabled:
+            self.export_nc_button.setText("СФОРМИРОВАТЬ FANUC MILLING NC (ПРЕДПРОСМОТР)")
+            self.export_nc_button.setToolTip(
+                "Ограниченный общий 3-осевой FANUC preview. Это не официальный "
+                "Doosan post и не проверено на конкретном станке."
+            )
+        else:
+            self.export_nc_button.setText("NC-ЭКСПОРТ ДЛЯ ПРОФИЛЯ НЕДОСТУПЕН")
+            self.export_nc_button.setToolTip(
+                "Для выбранного профиля генератор NC ещё не реализован. "
+                "Профили Doosan VMC и Doosan Mill/Turn пока являются только "
+                "каталожными метаданными; локальный CPS не выполняется."
+            )
+
     def update_post_profile_details(self, *_args):
+        self.update_nc_export_availability()
         profile = find_post_profile(self.post_profile_combo.currentData())
         if profile is None:
             self.controller_label.setText("Не выбран")
@@ -1937,12 +1968,7 @@ class MainWindow(QMainWindow):
             else "РАССЧИТАТЬ ТРАЕКТОРИЮ" if milling_enabled
             else "РАСЧЁТ MILL-TURN ПОКА НЕДОСТУПЕН"
         )
-        self.export_nc_button.setEnabled(supported_mode)
-        self.export_nc_button.setText(
-            "СФОРМИРОВАТЬ FANUC TURNING NC (PREVIEW)" if turning_enabled
-            else "СФОРМИРОВАТЬ FANUC MILLING NC (ПРЕДПРОСМОТР)" if milling_enabled
-            else "MILL-TURN NC ПОКА НЕДОСТУПЕН"
-        )
+        self.update_nc_export_availability()
 
         if turning_enabled:
             message = (
