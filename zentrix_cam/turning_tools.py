@@ -130,6 +130,24 @@ def turning_tool_from_record(record: dict) -> TurningToolDefinition:
     missing = required.difference(record)
     if missing:
         raise ValueError(f"В записи токарного инструмента отсутствуют поля: {', '.join(sorted(missing))}.")
+
+    numeric_fields = (
+        "nose_radius_mm",
+        "inscribed_circle_mm",
+        "insert_thickness_mm",
+        "clearance_angle_deg",
+        "holder_width_mm",
+        "holder_height_mm",
+        "holder_length_mm",
+        "max_feed_mm_min",
+    )
+    for field in numeric_fields:
+        value = record[field]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(
+                f"Поле токарного инструмента {field} должно быть числовым значением."
+            )
+
     try:
         tool = TurningToolDefinition(
             tool_id=record["tool_id"],

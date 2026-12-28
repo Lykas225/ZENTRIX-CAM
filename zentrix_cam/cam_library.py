@@ -231,23 +231,45 @@ def tool_from_record(record: dict) -> ToolDefinition:
             raise ValueError(f"Поле инструмента {field} должно быть непустой строкой.")
     if not isinstance(record.get("center_cutting"), bool):
         raise ValueError("Признак осевого врезания должен быть логическим.")
-    tool = ToolDefinition(
-        tool_id=tool_id,
-        name=record["name"].strip(),
-        kind=record["kind"],
-        diameter_mm=float(record["diameter_mm"]),
-        flute_count=int(record["flute_count"]),
-        max_rpm=int(record["max_rpm"]),
-        max_feed_mm_min=float(record["max_feed_mm_min"]),
-        stickout_mm=float(record["stickout_mm"]),
-        holder=record["holder"].strip(),
-        description=record["description"].strip(),
-        center_cutting=record["center_cutting"],
-    )
+
+    for field in ("diameter_mm", "max_feed_mm_min", "stickout_mm"):
+        value = record.get(field)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(
+                f"Поле инструмента {field} должно быть числовым значением."
+            )
+    for field in ("flute_count", "max_rpm"):
+        value = record.get(field)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(
+                f"Поле инструмента {field} должно быть целым числом."
+            )
+
+    try:
+        tool = ToolDefinition(
+            tool_id=tool_id,
+            name=record["name"].strip(),
+            kind=record["kind"],
+            diameter_mm=float(record["diameter_mm"]),
+            flute_count=record["flute_count"],
+            max_rpm=record["max_rpm"],
+            max_feed_mm_min=float(record["max_feed_mm_min"]),
+            stickout_mm=float(record["stickout_mm"]),
+            holder=record["holder"].strip(),
+            description=record["description"].strip(),
+            center_cutting=record["center_cutting"],
+        )
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(
+            f"Некорректные числовые параметры инструмента: {exc}"
+        ) from exc
     tool.validate()
     if tool.kind not in {"end_mill", "face_mill", "ball_end_mill", "drill"}:
         raise ValueError("Неизвестный тип пользовательского инструмента.")
     return tool
+
+
+def normalize_custom_tools(records) -> dict[str, ToolDefinition]:
 
 
 def normalize_custom_tools(records) -> dict[str, ToolDefinition]:
