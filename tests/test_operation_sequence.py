@@ -61,6 +61,26 @@ def test_combines_operations_in_project_order_with_safe_rapid_bridge():
     assert combined.estimated_time_seconds >= p1.estimated_time_seconds + p2.estimated_time_seconds
 
 
+def test_drilling_peck_depth_is_validated_in_saved_operation_records():
+    operation = make_operation_record(
+        "drilling",
+        {"drill_peck_depth_mm": 0.5},
+        "drill8",
+        "Peck drilling",
+    )
+    assert operation["parameters"]["drill_peck_depth_mm"] == pytest.approx(0.5)
+
+    invalid_values = (True, 0.0, -0.1, float("nan"), float("inf"), "0.5", 100001.0)
+    for value in invalid_values:
+        with pytest.raises(ValueError, match="drill_peck_depth_mm"):
+            make_operation_record(
+                "drilling",
+                {"drill_peck_depth_mm": value},
+                "drill8",
+                "Invalid peck drilling",
+            )
+
+
 def test_rejects_missing_operation_toolpath():
     stock = make_stock()
     operation = make_operation_record(
