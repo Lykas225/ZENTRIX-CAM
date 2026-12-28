@@ -337,3 +337,62 @@ def test_restoring_partial_turning_record_resets_missing_controls_to_defaults(qa
         assert control.value() == pytest.approx(expected)
     assert face.currentData() == "front"
     assert refreshed == ["turn_cnmg_right"]
+
+
+def test_open_project_keeps_current_model_when_candidate_cad_preparation_fails(
+    monkeypatch, tmp_path
+):
+    import zentrix_cam.main as main_module
+
+    candidate_model = tmp_path / "candidate.step"
+    candidate_model.write_text("invalid CAD payload", encoding="utf-8")
+    project_data = {
+        "part": {
+            "path": str(candidate_model),
+            "source_units": "mm",
+        }
+    }
+
+    monkeypatch.setattr(
+        main_module.QFileDialog,
+        "getOpenFileName",
+        lambda *args: (str(tmp_path / "candidate.zcam"), ""),
+    )
+    monkeypatch.setattr(
+        main_module,
+        "load_cam_project",
+        lambda _filename: project_data,
+    )
+    monkeypatch.setattr(
+        main_module,
+        "find_missing_project_files",
+        lambda _data: [],
+    )
+
+    def fail_preparation(_filename, _source_units):
+        raise RuntimeError("CAD preparation failed")
+
+    monkeypatch.setattr(
+        MainWindow,
+        "prepare_cad_import",
+        staticmethod(fail_preparation),
+        raising=False,
+    )
+    errors = []
+    monkeypatch.setattr(
+        main_module.QMessageBox,
+        "critical",
+        staticmethod(lambda *_args: errors.append(_args[-1])),
+    )
+
+    existing_mesh = object()
+    window = SimpleNamespace(
+        mesh=existing_mesh,
+        part_path="current-part.step",
+    )
+
+    MainWindow.open_project(window)
+
+    assert window.mesh is existing_mesh
+    assert window.part_path == "current-part.step"
+    assert errors == ["CAD preparation failed"]
