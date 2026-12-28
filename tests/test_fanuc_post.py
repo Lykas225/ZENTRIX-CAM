@@ -335,9 +335,14 @@ def test_multi_tool_sequence_rejects_fractional_program_tool_and_rpm_numbers():
     with pytest.raises(ValueError, match="целое число"):
         generate_fanuc_sequence_program(*common, {"em10": (1, 1)}, program_number=1000.5)
 
-    fractional = make_operation_record(
-        "facing", {"spindle_rpm": 2000.5, "safe_clearance_mm": 5.0}, "em10", "Fractional RPM"
-    )
+    # Inject a malformed persisted record directly so this test reaches
+    # the NC generator's own validation rather than the stricter record factory.
+    fractional = {
+        **operation,
+        "id": "fractional-rpm",
+        "name": "Fractional RPM",
+        "parameters": {"spindle_rpm": 2000.5, "safe_clearance_mm": 5.0},
+    }
     with pytest.raises(ValueError, match="целое число"):
         generate_fanuc_sequence_program(
             [fractional], {fractional["id"]: path}, TOOL_LIBRARY, MACHINE_LIBRARY["mill"],
