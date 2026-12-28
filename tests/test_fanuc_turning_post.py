@@ -25,7 +25,7 @@ def sample_turning():
     path = generate_od_roughing_preview(
         stock,
         target_diameter_mm=30.0,
-        radial_depth_per_pass_mm=0.5,
+        radial_depth_per_pass_mm=radial_depth_per_pass_mm,
         feed_rate_mm_min=180.0,
         rapid_rate_mm_min=6000.0,
         safe_clearance_mm=5.0,
@@ -435,7 +435,7 @@ def test_turning_post_rejects_non_string_operation_mode():
         make_program(FanucTurningPostConfig(operation_mode=[]))
 
 
-def sample_grooving():
+def sample_grooving(radial_depth_per_pass_mm=0.5):
     model = SimpleNamespace(
         n_points=8,
         bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
@@ -498,11 +498,11 @@ def test_g75_requires_explicit_controller_increment_and_matching_insert_width():
 
 
 def test_g75_rejects_depth_not_representable_in_controller_increment():
-    path, stock, origin = sample_grooving()
+    path, stock, origin = sample_grooving(radial_depth_per_pass_mm=0.22)
     with pytest.raises(ValueError, match="не кратна выбранному шагу ввода"):
         generate_fanuc_turning_program(
             path, MACHINE_LIBRARY["lathe"], stock, origin,
-            grooving_config(g75_input_increment_mm=0.003),
+            grooving_config(g75_input_increment_mm=0.001),
         )
 
 

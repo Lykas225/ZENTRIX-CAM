@@ -1194,6 +1194,11 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
 
 def test_apply_turning_grooving_parameters_restores_strategy_and_axial_band(qapp):
     machine, controls = make_lathe_controls()
+    increment_combo = QComboBox()
+    increment_combo.addItem("Не задан", None)
+    increment_combo.addItem("0.0001 мм", 0.0001)
+    controls["turning_g75_input_increment"] = increment_combo
+    controls["turning_g75_return"] = QDoubleSpinBox()
     instance = SimpleNamespace(**controls)
     operation = make_operation_record(
         "turning_grooving",
