@@ -39,6 +39,8 @@ def make_operation_record(
         raise ValueError("Параметры операции должны быть объектом.")
     if not isinstance(tool_id, str) or not tool_id.strip():
         raise ValueError("Для CAM-операции необходимо указать инструмент.")
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise ValueError("Название CAM-операции должно быть непустой строкой.")
     try:
         safe_parameters = json.loads(
             json.dumps(parameters, ensure_ascii=False, allow_nan=False)
