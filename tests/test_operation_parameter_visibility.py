@@ -162,7 +162,6 @@ def _machine_capability_instance(machine_type):
     )
 
 @pytest.mark.parametrize("machine_type", ["lathe", "mill_turn"])
-
 def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
     instance = _machine_capability_instance(machine_type)
 
