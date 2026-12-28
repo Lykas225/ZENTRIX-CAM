@@ -614,6 +614,7 @@ class MainWindow(QMainWindow):
         nc_note.setObjectName("muted")
         nc_note.setWordWrap(True)
         nc_form.addRow(nc_note)
+        self.nc_note = nc_note
         layout.addWidget(nc_group)
         self.nc_group = nc_group
         self.nc_form = nc_form
@@ -1726,6 +1727,19 @@ class MainWindow(QMainWindow):
         )
         self.nc_form.setRowVisible(self.nc_tool_number, supported_mode)
         self.nc_form.setRowVisible(self.nc_length_offset, milling_enabled)
+        if turning_enabled:
+            self.nc_note.setText(
+                "Предварительный 2-осевой FANUC Turning preview: X в диаметрах, Z "
+                "относительно G54. Используйте токарный инструмент и T-корректор. "
+                "Проверьте патрон, кулачки, направление шпинделя и безопасные отводы. "
+                "Файл не проверен для конкретного станка и не разрешён к запуску."
+            )
+        else:
+            self.nc_note.setText(
+                "Предварительный 3-осевой FANUC Milling preview линейных движений G0/G1 "
+                "для доступных 2.5D стратегий. Без полноценной компенсации радиуса и "
+                "проверки конкретного станка; файл не разрешён к запуску."
+            )
 
         stock_id = "cylinder" if (turning_enabled or mill_turn_selected) else "block"
         stock_index = self.stock_type.findData(stock_id)

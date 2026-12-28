@@ -94,6 +94,7 @@ def _machine_capability_instance(machine_type):
         fixture_form=fixture_form,
         post_group=QGroupBox(),
         nc_group=QGroupBox(),
+        nc_note=QLabel(),
         nc_form=nc_form,
         nc_tool_number=nc_tool_number,
         nc_length_offset=nc_length_offset,

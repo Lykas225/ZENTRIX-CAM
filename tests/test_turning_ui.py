@@ -288,6 +288,7 @@ def _capability_ui_instance(machine_type):
         fixture_group=_FakeControl(),
         post_group=_FakeControl(),
         nc_group=_FakeControl(),
+        nc_note=_FakeControl(),
         nc_form=SimpleNamespace(setRowVisible=lambda *_args: None),
         fixture_form=SimpleNamespace(setRowVisible=lambda *_args: None),
         nc_tool_number=_FakeControl(),
