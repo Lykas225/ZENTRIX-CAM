@@ -1079,20 +1079,53 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+
         del self.operation_records[index]
         self.operation_toolpaths.pop(record["id"], None)
         self.operation_count = len(self.operation_records)
-        self.selected_operation_id = None
-        self.toolpath_result = None
         self.stock_simulation_result = None
         self.turning_simulation_result = None
         self.collision_report = None
-        self.collision_summary.setText("Траектория пересчитывается; предыдущая проверка сброшена.")
+        self.collision_summary.setText(
+            "История операций изменена. Проверку столкновений выполните повторно."
+        )
         self.collision_summary.setStyleSheet("")
+
+        remaining_index = min(index, len(self.operation_records) - 1)
+        preferred_operation_id = (
+            self.operation_records[remaining_index]["id"]
+            if self.operation_records else None
+        )
+        self.selected_operation_id = preferred_operation_id
+        self.toolpath_result = None
+
+        can_recalculate = (
+            self.stock_result is not None
+            and self.machine_type.currentData() in {"mill", "lathe"}
+        )
+        if can_recalculate:
+            self.recalculate_active_operation_history(
+                preferred_operation_id=preferred_operation_id
+            )
+            if not self.operation_records:
+                self.file_label.setText(
+                    f"Операция «{record['name']}» удалена. История операций пуста."
+                )
+            return
+
+        self.toolpath_result = self.operation_toolpaths.get(preferred_operation_id)
         self.refresh_scene(reset_camera=False)
-        self.refresh_operation_list()
+        self.refresh_operation_list(selected_id=preferred_operation_id)
         self.refresh_project_tree()
-        self.file_label.setText("Операция «" + record["name"] + "» удалена.")
+        if not self.operation_records:
+            detail = "История операций пуста."
+        elif self.stock_result is None:
+            detail = "Рассчитайте заготовку, чтобы перестроить оставшиеся траектории."
+        else:
+            detail = "Автоматический пересчёт недоступен для текущего типа станка."
+        self.file_label.setText(
+            f"Операция «{record['name']}» удалена. {detail}"
+        )
 
     def refresh_operation_list(self, selected_id=None):
         self.operations_list.blockSignals(True)
