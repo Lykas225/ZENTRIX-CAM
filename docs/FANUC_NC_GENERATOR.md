@@ -13,7 +13,10 @@ for the existing 3-axis face-raster preview operation.
 - Tool change: Tn M6.
 - Spindle start/stop: S... M3 and M5.
 - Tool length compensation: G43 Hn and G49.
-- Linear moves: G0 and G1.
+- Linear moves: G0 and G1 for milling paths.
+- Direct drilling: G81.
+- Full-retract peck drilling: G83 with incremental Q depth.
+- Drilling-cycle return mode: G98, returning to the initial safe plane.
 - Program end: M30.
 
 The output uses a fixed, generic FANUC milling profile. It does not execute
@@ -30,16 +33,20 @@ Autodesk CPS files and is not a port of an Autodesk post.
 - Broken trajectories, non-finite coordinates, excessive spindle speed and
   excessive feed are rejected.
 - A mandatory M00 pause and operator verification comments are emitted.
-- No machine home, G53, canned cycles, cutter compensation, probing, rotary
-  axes, subspindle, turret logic, coolant M-codes or machine-specific M-codes
-  are emitted.
+- The sequence writer emits only G81 direct-drilling and G83 full-retract
+  peck-drilling cycles for validated rectangular drilling patterns. Other
+  canned cycles, including tapping and boring cycles, are not emitted.
+- No machine home, G53, cutter compensation, probing, rotary axes, subspindle,
+  turret logic, coolant M-codes or machine-specific M-codes are emitted.
 
 ## Coordinate convention
 
 The neutral toolpath is in model coordinates in millimetres. Before output,
 the selected WCS origin is subtracted from every point. The output is therefore
 relative to the selected G54 origin; the physical G54 values must be set on the
-machine by the operator.
+machine by the operator. Drilling-cycle Z, R and XY values are translated from
+the validated path and operation parameters; G98 returns to the initial safe
+plane. Confirm the exact G81/G83, Q and G98 behavior on the target control.
 
 ## Safety and validation status
 

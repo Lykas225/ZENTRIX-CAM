@@ -6,7 +6,10 @@ import pytest
 from zentrix_cam.cam_library import MACHINE_LIBRARY, TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.toolpath_engine import generate_facing_toolpath
-from zentrix_cam.operations_2d import generate_rectangular_contour_toolpath
+from zentrix_cam.operations_2d import (
+    generate_drilling_pattern_toolpath,
+    generate_rectangular_contour_toolpath,
+)
 from zentrix_cam.fanuc_post import (
     FanucPostConfig,
     generate_fanuc_milling_program,
@@ -502,4 +505,91 @@ def test_fanuc_milling_sequence_rejects_turning_operation_type():
             stock,
             get_wcs_origin(stock, "bottom_center"),
             {"em10": (1, 1)},
+        )
+
+
+def _drilling_fixture(peck_enabled: bool):
+    from zentrix_cam.cam_operations import make_operation_record
+
+    _path, stock = sample_toolpath()
+    drill = TOOL_LIBRARY["drill8"]
+    peck_depth = 0.5
+    parameters = {
+        "drill_start_x_mm": -4.0,
+        "drill_start_y_mm": -3.0,
+        "drill_columns": 2,
+        "drill_rows": 2,
+        "drill_spacing_x_mm": 8.0,
+        "drill_spacing_y_mm": 6.0,
+        "total_depth_mm": 1.2,
+        "drill_peck_enabled": peck_enabled,
+        "drill_peck_depth_mm": peck_depth,
+        "feed_rate_mm_min": 120.0,
+        "spindle_rpm": 1200,
+        "safe_clearance_mm": 5.0,
+    }
+    path = generate_drilling_pattern_toolpath(
+        stock, drill,
+        start_x_mm=parameters["drill_start_x_mm"],
+        start_y_mm=parameters["drill_start_y_mm"],
+        columns=parameters["drill_columns"],
+        rows=parameters["drill_rows"],
+        spacing_x_mm=parameters["drill_spacing_x_mm"],
+        spacing_y_mm=parameters["drill_spacing_y_mm"],
+        total_depth_mm=parameters["total_depth_mm"],
+        peck_depth_mm=peck_depth if peck_enabled else None,
+        feed_rate_mm_min=parameters["feed_rate_mm_min"],
+        rapid_rate_mm_min=MACHINE_LIBRARY["mill"].rapid_rate_mm_min,
+        safe_clearance_mm=parameters["safe_clearance_mm"],
+    )
+    operation = make_operation_record("drilling", parameters, "drill8", "Сверление")
+    program = generate_fanuc_sequence_program(
+        [operation], {operation["id"]: path}, TOOL_LIBRARY,
+        MACHINE_LIBRARY["mill"], stock,
+        get_wcs_origin(stock, "bottom_center"),
+        {"drill8": (3, 3)}, program_number=3210,
+    )
+    return program, path, operation, stock
+
+
+def test_fanuc_sequence_exports_direct_drilling_as_g81():
+    program, path, _operation, _stock = _drilling_fixture(False)
+    cycle_lines = [
+        line for line in program.splitlines()
+        if "G81" in line or " G83 " in line
+    ]
+    assert len(cycle_lines) == 1
+    assert "G98 G81" in cycle_lines[0]
+    assert "Q" not in cycle_lines[0]
+    assert "X-4.000 Y-3.000" in cycle_lines[0]
+    assert len([line for line in program.splitlines() if line.startswith("N") and " X" in line and " Y" in line]) == 1
+    assert program.splitlines().count("G80") == 1
+    assert "G1" not in program
+    assert len([move for move in path.moves if move.motion == "cut"]) == 4
+
+
+def test_fanuc_sequence_exports_full_retract_peck_drilling_as_g83():
+    program, path, _operation, _stock = _drilling_fixture(True)
+    cycle_lines = [
+        line for line in program.splitlines()
+        if "G81" in line or " G83 " in line
+    ]
+    assert len(cycle_lines) == 1
+    assert "G98 G83" in cycle_lines[0]
+    assert "Q0.500" in cycle_lines[0]
+    assert "R" in cycle_lines[0] and " Z" in cycle_lines[0]
+    assert program.splitlines().count("G80") == 1
+    assert "G1" not in program
+    assert len([move for move in path.moves if move.motion == "cut"]) == 12
+
+
+def test_fanuc_sequence_rejects_drilling_pattern_mismatch_before_cycle_export():
+    program, path, operation, stock = _drilling_fixture(False)
+    malformed = replace(path, moves=path.moves[:-1])
+    with pytest.raises(ValueError, match="числом отверстий"):
+        generate_fanuc_sequence_program(
+            [operation], {operation["id"]: malformed}, TOOL_LIBRARY,
+            MACHINE_LIBRARY["mill"], stock,
+            get_wcs_origin(stock, "bottom_center"),
+            {"drill8": (3, 3)}, program_number=3211,
         )

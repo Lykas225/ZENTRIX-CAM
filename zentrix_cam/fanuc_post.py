@@ -94,6 +94,135 @@ def _validate_toolpath(toolpath: ToolpathResult) -> None:
         previous_end = end
 
 
+
+def _drilling_cycle_data(
+    toolpath: ToolpathResult,
+    parameters: dict,
+    stock: StockResult,
+    safe_z: float,
+) -> dict:
+    """Validate a rectangular drilling pattern before replacing moves with a canned cycle."""
+    if not isinstance(parameters, dict):
+        raise ValueError("Параметры сверления должны быть объектом.")
+
+    def number(field: str, *, minimum: float | None = None) -> float:
+        value = parameters.get(field)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"Параметр сверления {field} должен быть числом.")
+        try:
+            result = float(value)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError(f"Параметр сверления {field} должен быть конечным числом.") from None
+        if not math.isfinite(result) or (minimum is not None and result < minimum):
+            raise ValueError(f"Параметр сверления {field} имеет недопустимое значение.")
+        return result
+
+    start_x = number("drill_start_x_mm")
+    start_y = number("drill_start_y_mm")
+    spacing_x = number("drill_spacing_x_mm", minimum=0.0)
+    spacing_y = number("drill_spacing_y_mm", minimum=0.0)
+    total_depth = number("total_depth_mm", minimum=1e-9)
+    feed = number("feed_rate_mm_min", minimum=1e-9)
+    columns = parameters.get("drill_columns")
+    rows = parameters.get("drill_rows")
+    if (
+        isinstance(columns, bool) or not isinstance(columns, int)
+        or isinstance(rows, bool) or not isinstance(rows, int)
+        or not 1 <= columns <= 50 or not 1 <= rows <= 50
+        or columns * rows > 500
+    ):
+        raise ValueError("Параметры сверления должны задавать от 1 до 500 отверстий.")
+    peck_enabled = parameters.get(
+        "drill_peck_enabled", "drill_peck_depth_mm" in parameters
+    )
+    if not isinstance(peck_enabled, bool):
+        raise ValueError("Режим peck-сверления должен быть логическим значением.")
+
+    if peck_enabled:
+        peck_depth = number("drill_peck_depth_mm", minimum=1e-9)
+        pass_count = int(math.ceil(total_depth / peck_depth))
+        if pass_count > 10_000:
+            raise ValueError("Число peck-проходов превышает поддерживаемый предел.")
+        depths = tuple(
+            min(total_depth, peck_depth * index)
+            for index in range(1, pass_count + 1)
+        )
+        cycle_code = "G83"
+    else:
+        peck_depth = None
+        depths = (total_depth,)
+        cycle_code = "G81"
+
+    expected_holes = tuple(
+        (start_x + column * spacing_x, start_y + row * spacing_y)
+        for row in range(rows)
+        for column in range(columns)
+    )
+    expected_z = tuple(float(stock.bounds[5]) - depth for depth in depths)
+    cut_records = [
+        (index, move)
+        for index, move in enumerate(toolpath.moves)
+        if move.motion == "cut"
+    ]
+    expected_cut_count = len(expected_holes) * len(depths)
+    if len(cut_records) != expected_cut_count:
+        raise ValueError(
+            "Траектория сверления не совпадает с заданным числом отверстий/peck-проходов."
+        )
+    if len(toolpath.pass_levels_mm) != len(expected_z) or any(
+        abs(float(actual) - expected) > 1e-5
+        for actual, expected in zip(toolpath.pass_levels_mm, expected_z)
+    ):
+        raise ValueError("Уровни сверления не совпадают с параметрами CAM-операции.")
+
+    cut_feeds = []
+    for hole_index, hole in enumerate(expected_holes):
+        hole_cuts = cut_records[
+            hole_index * len(depths):(hole_index + 1) * len(depths)
+        ]
+        for pass_index, (move_index, move) in enumerate(hole_cuts):
+            start = _finite_point(move.start, f"Сверление {hole_index + 1}, начало")
+            end = _finite_point(move.end, f"Сверление {hole_index + 1}, конец")
+            if (
+                abs(start[0] - hole[0]) > 1e-5
+                or abs(start[1] - hole[1]) > 1e-5
+                or abs(end[0] - hole[0]) > 1e-5
+                or abs(end[1] - hole[1]) > 1e-5
+                or abs(start[2] - safe_z) > 1e-5
+                or abs(end[2] - expected_z[pass_index]) > 1e-5
+            ):
+                raise ValueError(
+                    f"Отверстие {hole_index + 1}: траектория не совпадает с шаблоном прямого/peck-сверления."
+                )
+            if move_index + 1 >= len(toolpath.moves):
+                raise ValueError("После прохода сверления отсутствует полный отвод.")
+            retract = toolpath.moves[move_index + 1]
+            retract_start = _finite_point(retract.start, "Начало отвода сверла")
+            retract_end = _finite_point(retract.end, "Конец отвода сверла")
+            if (
+                retract.motion != "rapid"
+                or math.dist(retract_start, end) > 1e-5
+                or abs(retract_end[0] - hole[0]) > 1e-5
+                or abs(retract_end[1] - hole[1]) > 1e-5
+                or abs(retract_end[2] - safe_z) > 1e-5
+            ):
+                raise ValueError(
+                    f"Отверстие {hole_index + 1}: peck/прямой проход должен полностью отводиться на безопасную высоту."
+                )
+            cut_feeds.append(float(move.feed_rate_mm_min))
+
+    if not cut_feeds or any(abs(value - feed) > 1e-5 for value in cut_feeds):
+        raise ValueError("Для одного цикла сверления требуется одинаковая подача на всех отверстиях.")
+    return {
+        "cycle_code": cycle_code,
+        "holes": expected_holes,
+        "bottom_z": expected_z[-1],
+        "safe_z": float(safe_z),
+        "peck_depth": peck_depth,
+        "feed_rate": feed,
+    }
+
+
 def generate_fanuc_milling_program(
     toolpath: ToolpathResult,
     tool: ToolDefinition,
@@ -271,6 +400,10 @@ def generate_fanuc_sequence_program(
 
         path = toolpaths[operation_id]
         tool = tools[tool_id]
+        if operation_type == "drilling" and tool.kind != "drill":
+            raise ValueError(f"Операция №{index}: для сверления требуется инструмент типа drill.")
+        if operation_type != "drilling" and tool.kind == "drill":
+            raise ValueError(f"Операция №{index}: сверло нельзя использовать для этой фрезерной стратегии.")
         validate_toolpath_result(
             path, stock, tool, machine,
             safe_clearance_mm=clearance, spindle_rpm=rpm,
@@ -284,7 +417,14 @@ def generate_fanuc_sequence_program(
                 f"Операция №{index}: траектория должна начинаться и заканчиваться "
                 "на своей безопасной высоте."
             )
-        prepared.append((tool_id, tool_number, length_offset, rpm, path, expected_safe_z))
+        drilling_data = (
+            _drilling_cycle_data(path, parameters, stock, expected_safe_z)
+            if operation_type == "drilling" else None
+        )
+        prepared.append((
+            tool_id, tool_number, length_offset, rpm, path,
+            expected_safe_z, operation_type, drilling_data,
+        ))
         safe_z_values.append(expected_safe_z)
 
     global_safe_z = max(safe_z_values)
@@ -294,6 +434,8 @@ def generate_fanuc_sequence_program(
         "(ZENTRIX CAM - FANUC MULTI-TOOL 3 AXIS PREVIEW)",
         "(GENERIC FANUC DIALECT SUBSET - NOT MACHINE VERIFIED)",
         "(VERIFY MACHINE, TOOL MAGAZINE, T/H OFFSETS, G54 AND FIXTURES)",
+        "(DRILLING USES G81 DIRECT OR G83 FULL-RETRACT PECK WITH G98)",
+        "(VERIFY G81/G83 Q, G98 RETURN PLANE AND CYCLE OPTIONS ON TARGET CONTROL)",
         "(FULL SEQUENCE COLLISION CHECK NOT PERFORMED)",
         "(VERIFY COMPLETE PROGRAM IN MACHINE-SPECIFIC SIMULATOR BEFORE USE)",
         "G21", "G17", "G90", "G40 G49 G80", "G94", work_offset,
@@ -303,7 +445,10 @@ def generate_fanuc_sequence_program(
     sequence = 10
     last_position = None
 
-    for tool_id, tool_number, length_offset, rpm, path, operation_safe_z in prepared:
+    for (
+        tool_id, tool_number, length_offset, rpm, path,
+        operation_safe_z, operation_type, drilling_data,
+    ) in prepared:
         first_start = _finite_point(path.moves[0].start, "Начальная точка операции")
         if last_position is not None:
             lines.append(f"G0 Z{_fmt(global_safe_z - origin[2])}")
@@ -333,27 +478,53 @@ def generate_fanuc_sequence_program(
             lines.append(f"S{rpm} M3")
             current_rpm = rpm
 
-        for move in path.moves:
-            start = _finite_point(move.start, "Начало движения")
-            end = _finite_point(move.end, "Конец движения")
-            if math.dist(start, end) <= 1e-9:
-                last_position = end
-                continue
-            words = [
-                f"{letter}{_fmt(end[axis] - origin[axis])}"
-                for axis, letter in enumerate(("X", "Y", "Z"))
-                if abs(end[axis] - start[axis]) > 1e-9
+        if drilling_data is not None:
+            first_hole_x, first_hole_y = drilling_data["holes"][0]
+            cycle_words = [
+                f"X{_fmt(first_hole_x - origin[0])}",
+                f"Y{_fmt(first_hole_y - origin[1])}",
+                f"Z{_fmt(drilling_data['bottom_z'] - origin[2])}",
+                f"R{_fmt(drilling_data['safe_z'] - origin[2])}",
             ]
-            if not words:
-                last_position = end
-                continue
-            if move.motion == "rapid":
-                lines.append("G0 " + " ".join(words))
-            else:
-                feed = float(move.feed_rate_mm_min)
-                lines.append(f"N{sequence} G1 {' '.join(words)} F{_fmt(feed)}")
+            if drilling_data["cycle_code"] == "G83":
+                cycle_words.append(f"Q{_fmt(drilling_data['peck_depth'])}")
+            cycle_words.append(f"F{_fmt(drilling_data['feed_rate'])}")
+            lines.append(
+                f"N{sequence} G98 {drilling_data['cycle_code']} "
+                + " ".join(cycle_words)
+            )
+            sequence += 10
+            for hole_x, hole_y in drilling_data["holes"][1:]:
+                lines.append(
+                    f"N{sequence} X{_fmt(hole_x - origin[0])} "
+                    f"Y{_fmt(hole_y - origin[1])}"
+                )
                 sequence += 10
-            last_position = end
+            lines.append("G80")
+            last_hole_x, last_hole_y = drilling_data["holes"][-1]
+            last_position = (last_hole_x, last_hole_y, operation_safe_z)
+        else:
+            for move in path.moves:
+                start = _finite_point(move.start, "Начало движения")
+                end = _finite_point(move.end, "Конец движения")
+                if math.dist(start, end) <= 1e-9:
+                    last_position = end
+                    continue
+                words = [
+                    f"{letter}{_fmt(end[axis] - origin[axis])}"
+                    for axis, letter in enumerate(("X", "Y", "Z"))
+                    if abs(end[axis] - start[axis]) > 1e-9
+                ]
+                if not words:
+                    last_position = end
+                    continue
+                if move.motion == "rapid":
+                    lines.append("G0 " + " ".join(words))
+                else:
+                    feed = float(move.feed_rate_mm_min)
+                    lines.append(f"N{sequence} G1 {' '.join(words)} F{_fmt(feed)}")
+                    sequence += 10
+                last_position = end
 
         if last_position is None or abs(last_position[2] - operation_safe_z) > 1e-6:
             raise ValueError("Операция не завершилась на безопасной высоте.")
