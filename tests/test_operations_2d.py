@@ -280,3 +280,31 @@ def test_2d_operations_reject_boolean_string_overflow_and_boolean_limits(kwargs,
 def test_drilling_rejects_boolean_string_overflow_and_boolean_counts(kwargs, message):
     with pytest.raises(ValueError, match=message):
         generate_drilling_pattern_toolpath(stock(), TOOL_LIBRARY["drill8"], **kwargs)
+
+
+@pytest.mark.parametrize(
+    "generator,kwargs",
+    [
+        (generate_rectangular_pocket_toolpath, {"depth_per_pass_mm": 1e-8}),
+        (generate_linear_slot_toolpath, {"depth_per_pass_mm": 1e-8}),
+        (generate_circular_pocket_toolpath, {"depth_per_pass_mm": 1e-8}),
+        (generate_rectangular_contour_toolpath, {"depth_per_pass_mm": 1e-8}),
+    ],
+)
+def test_2d_operations_reject_excessive_depth_pass_count(generator, kwargs):
+    with pytest.raises(ValueError, match="проходов по глубине"):
+        generator(stock(), TOOL_LIBRARY["em6"], **kwargs)
+
+
+def test_circular_pocket_rejects_excessive_curve_segment_limit():
+    with pytest.raises(ValueError, match="от 24 до"):
+        generate_circular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], max_segments_per_circle=10**9,
+        )
+
+
+def test_contour_rejects_excessive_curve_segment_limit():
+    with pytest.raises(ValueError, match="от 2 до"):
+        generate_rectangular_contour_toolpath(
+            stock(), TOOL_LIBRARY["em6"], max_segments_per_corner=10**9,
+        )
