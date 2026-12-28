@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import math
+from numbers import Real
 from typing import Literal
 
 import pyvista as pv
@@ -21,7 +22,7 @@ class StockResult:
 
 
 def _finite_number(value, message: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, Real):
         raise ValueError(message)
     try:
         result = float(value)
