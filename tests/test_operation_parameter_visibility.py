@@ -180,3 +180,136 @@ def test_fanuc_export_routes_lathe_to_turning_post(qapp):
     MainWindow.export_fanuc_nc(instance)
 
     assert calls == ["turning-post"]
+
+
+def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qapp):
+    from zentrix_cam.main import MainWindow
+
+    strategy = QComboBox()
+    strategy.addItem("Торцевание", "facing")
+    tool = QComboBox()
+    tool.addItem("EM10", "em10")
+    contour = QComboBox()
+    contour.addItem("Внешний контур", "external")
+
+    values = {
+        "stepover": (QDoubleSpinBox(), 40.0, 70.0),
+        "total_depth": (QDoubleSpinBox(), 0.5, 6.0),
+        "depth_per_pass": (QDoubleSpinBox(), 0.5, 4.0),
+        "feed_rate": (QDoubleSpinBox(), 500.0, 9000.0),
+        "spindle_rpm": (QDoubleSpinBox(), 1000.0, 3000.0),
+        "safe_clearance": (QDoubleSpinBox(), 5.0, 18.0),
+        "feature_center_x": (QDoubleSpinBox(), 0.0, 40.0),
+        "feature_center_y": (QDoubleSpinBox(), 0.0, 41.0),
+        "pocket_width": (QDoubleSpinBox(), 30.0, 80.0),
+        "pocket_height": (QDoubleSpinBox(), 20.0, 70.0),
+        "circular_pocket_diameter": (QDoubleSpinBox(), 20.0, 60.0),
+        "contour_corner_radius": (QDoubleSpinBox(), 3.0, 12.0),
+        "slot_start_x": (QDoubleSpinBox(), -5.0, -30.0),
+        "slot_start_y": (QDoubleSpinBox(), 0.0, 13.0),
+        "slot_end_x": (QDoubleSpinBox(), 5.0, 30.0),
+        "slot_end_y": (QDoubleSpinBox(), 0.0, 14.0),
+        "drill_columns": (QDoubleSpinBox(), 2.0, 7.0),
+        "drill_rows": (QDoubleSpinBox(), 2.0, 8.0),
+        "drill_spacing_x": (QDoubleSpinBox(), 20.0, 45.0),
+        "drill_spacing_y": (QDoubleSpinBox(), 20.0, 46.0),
+    }
+    for control, _default, stale in values.values():
+        control.setRange(-100000, 100000)
+        control.setValue(stale)
+
+    instance = SimpleNamespace(
+        operation_strategy=strategy,
+        tool_combo=tool,
+        contour_mode=contour,
+        **{
+            "stepover": values["stepover"][0],
+            "total_depth": values["total_depth"][0],
+            "depth_per_pass": values["depth_per_pass"][0],
+            "feed_rate": values["feed_rate"][0],
+            "spindle_rpm": values["spindle_rpm"][0],
+            "safe_clearance": values["safe_clearance"][0],
+            "feature_center_x": values["feature_center_x"][0],
+            "feature_center_y": values["feature_center_y"][0],
+            "pocket_width": values["pocket_width"][0],
+            "pocket_height": values["pocket_height"][0],
+            "circular_pocket_diameter": values["circular_pocket_diameter"][0],
+            "contour_corner_radius": values["contour_corner_radius"][0],
+            "slot_start_x": values["slot_start_x"][0],
+            "slot_start_y": values["slot_start_y"][0],
+            "slot_end_x": values["slot_end_x"][0],
+            "slot_end_y": values["slot_end_y"][0],
+            "drill_columns": values["drill_columns"][0],
+            "drill_rows": values["drill_rows"][0],
+            "drill_spacing_x": values["drill_spacing_x"][0],
+            "drill_spacing_y": values["drill_spacing_y"][0],
+        },
+    )
+
+    MainWindow.apply_operation_parameters(
+        instance,
+        {
+            "operation_type": "facing",
+            "tool_id": "em10",
+            "parameters": {"total_depth_mm": 2.0},
+        },
+    )
+
+    for control, default, _stale in values.values():
+        assert control.value() == pytest.approx(default)
+    assert instance.total_depth.value() == pytest.approx(2.0)
+    assert contour.currentData() == "external"
+
+
+def test_restoring_partial_turning_record_resets_missing_controls_to_defaults(qapp):
+    from zentrix_cam.main import MainWindow
+
+    strategy = QComboBox()
+    strategy.addItem("OD", "turning_od")
+    strategy.addItem("Торцевание", "turning_facing")
+    strategy.addItem("ID", "turning_id")
+    face = QComboBox()
+    face.addItem("Передний торец", "front")
+    face.addItem("Задний торец", "back")
+
+    values = {
+        "target_diameter": (QDoubleSpinBox(), 30.0, 85.0),
+        "radial_step": (QDoubleSpinBox(), 0.5, 6.0),
+        "initial_bore": (QDoubleSpinBox(), 14.0, 65.0),
+        "bore_depth": (QDoubleSpinBox(), 20.0, 75.0),
+        "feed": (QDoubleSpinBox(), 200.0, 1500.0),
+        "rpm": (QDoubleSpinBox(), 1000.0, 5000.0),
+        "clearance": (QDoubleSpinBox(), 5.0, 22.0),
+    }
+    for control, _default, stale in values.values():
+        control.setRange(0, 100000)
+        control.setValue(stale)
+
+    refreshed = []
+    instance = SimpleNamespace(
+        turning_strategy_combo=strategy,
+        turning_face_combo=face,
+        turning_target_diameter=values["target_diameter"][0],
+        turning_radial_step=values["radial_step"][0],
+        turning_initial_bore=values["initial_bore"][0],
+        turning_bore_depth=values["bore_depth"][0],
+        turning_feed=values["feed"][0],
+        turning_rpm=values["rpm"][0],
+        turning_clearance=values["clearance"][0],
+        refresh_turning_tool_combo=lambda tool_id: refreshed.append(tool_id),
+    )
+
+    MainWindow.apply_operation_parameters(
+        instance,
+        {
+            "operation_type": "turning_od",
+            "tool_id": "turn_cnmg_right",
+            "parameters": {"target_diameter_mm": 24.0},
+        },
+    )
+
+    for control, default, _stale in values.values():
+        assert control.value() == pytest.approx(default)
+    assert instance.turning_target_diameter.value() == pytest.approx(24.0)
+    assert face.currentData() == "front"
+    assert refreshed == ["turn_cnmg_right"]
