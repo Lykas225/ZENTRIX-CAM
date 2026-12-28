@@ -524,8 +524,8 @@ def test_calculate_turning_id_preview_persists_separate_finish_pass(qapp):
     controls["turning_strategy_combo"].setCurrentIndex(
         controls["turning_strategy_combo"].findData("turning_id")
     )
-    controls["turning_initial_bore"].setValue(8.0)
-    controls["turning_target_diameter"].setValue(12.0)
+    controls["turning_initial_bore"].setValue(14.0)
+    controls["turning_target_diameter"].setValue(16.0)
     controls["turning_finish_allowance"].setValue(0.25)
     controls["turning_finish_feed"].setValue(90.0)
     summary, status = QLabel(), QLabel()
