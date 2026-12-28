@@ -36,7 +36,7 @@ def _finite_point(point, label: str) -> tuple[float, float, float]:
     try:
         values = tuple(float(value) for value in raw_values)
     except (OverflowError, TypeError, ValueError):
-        raise ValueError(f"{label}: координаты должны быть конечными числами.") from None
+        raise ValueError(f"{label}: координаты должны быть числовыми.") from None
     if not all(math.isfinite(value) for value in values):
         raise ValueError(f"{label}: нужны три конечные координаты X/Y/Z.")
     return values
