@@ -161,7 +161,7 @@ def generate_rectangular_pocket_toolpath(
     _validate_numeric_values(extra, "Размеры и координаты кармана должны быть конечными числами.")
     if width_mm <= tool.diameter_mm or height_mm <= tool.diameter_mm:
         raise ValueError("Размеры кармана должны быть больше диаметра фрезы.")
-    if entry_mode not in {"vertical", "ramp"}:
+    if not isinstance(entry_mode, str) or entry_mode not in {"vertical", "ramp"}:
         raise ValueError("Режим захода должен быть vertical или ramp.")
     if not 10.0 <= stepover_percent <= 80.0:
         raise ValueError("Перекрытие должно находиться в диапазоне 10–80%.")
@@ -214,9 +214,6 @@ def generate_rectangular_pocket_toolpath(
             else:
                 add((xa, y, z), "cut", feed_rate_mm_min * 0.25)
                 add((xb, y, z), "cut", feed_rate_mm_min)
-            if entry_mode == "ramp" and i == 0:
-                # The ramp already traversed the first lane; do not duplicate it.
-                pass
             add((xb, y, safe_z), "rapid")
         previous_z = z
     return _finish(
@@ -230,7 +227,7 @@ def generate_rectangular_pocket_toolpath(
         warnings=(
             "Размеры кармана заданы вручную; распознавание границ и глубины по CAD-модели не выполняется.",
             "Растровые проходы не очищают внутренние углы полностью: для меньшего радиуса нужен отдельный инструмент и чистовая стратегия.",
-            ("Рамповый заход: линейный уклон 3° по первой растровой дорожке; "
+            ("Рамповый заход: линейный уклон не более 3° по первой растровой дорожке; "
              "перед применением требуется проверить геометрию, зажимы и допустимый "
              "угол для конкретного инструмента.") if entry_mode == "ramp"
             else "Заход выполняется вертикальным врезанием; рамповый режим можно выбрать для длинных карманов.",
