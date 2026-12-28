@@ -114,6 +114,7 @@ class MainWindow(QMainWindow):
         self.toolpath_result = None
         self.stock_simulation_result = None
         self.turning_simulation_result = None
+        self.turning_simulation_error = None
         self.operation_count = 0
         self.custom_tools = {}
         self.custom_turning_tools = {}
@@ -2123,8 +2124,7 @@ class MainWindow(QMainWindow):
         else:
             self.toolpath_result = None
 
-        if machine_mode == "mill":
-            self.refresh_stock_simulation_sequence()
+        self.refresh_stock_simulation_sequence()
 
         self.refresh_operation_list(selected_id=restored_id)
         self.refresh_scene(reset_camera=False)
@@ -2146,15 +2146,62 @@ class MainWindow(QMainWindow):
         return failures
 
     def refresh_stock_simulation_sequence(self):
-        """Rebuild the remaining-stock preview from every operation in project order."""
+        """Rebuild the remaining-stock preview in the current operation order."""
         self.stock_simulation_result = None
         self.turning_simulation_result = None
-        if self.machine_type.currentData() != "mill":
-            return
+        self.turning_simulation_error = None
+        machine_mode = self.machine_type.currentData()
+        if machine_mode not in {"mill", "lathe"}:
+            return None
         if self.stock_result is None or not self.operation_records:
-            return
-        if any(record["id"] not in self.operation_toolpaths for record in self.operation_records):
-            return
+            return None
+        missing = [
+            record["name"] for record in self.operation_records
+            if record["id"] not in self.operation_toolpaths
+        ]
+        if missing:
+            if machine_mode == "lathe":
+                self.turning_simulation_error = (
+                    "не рассчитаны траектории: " + ", ".join(missing[:4])
+                )
+                self.stock_summary.setText(
+                    "Профиль остатка не обновлён: " + self.turning_simulation_error
+                )
+            return None
+
+        if machine_mode == "lathe":
+            steps = [
+                (
+                    self.operation_toolpaths[record["id"]],
+                    record["operation_type"],
+                    record.get("parameters", {}),
+                )
+                for record in self.operation_records
+            ]
+            try:
+                self.turning_simulation_result = simulate_turning_stock_sequence(
+                    self.stock_result, steps, resolution_mm=0.5,
+                )
+                result = self.turning_simulation_result
+                self.stock_summary.setText(
+                    f"Токарная последовательность: {len(steps)} операций\n"
+                    f"Остаток после точения: снято {result.removed_volume_mm3:.1f} мм³; "
+                    f"осталось {result.remaining_volume_mm3:.1f} мм³.\n"
+                    "Показан осесимметричный профиль по сетке 0.5 мм. "
+                    "Державка, револьвер, патрон и кулачки не моделируются.\n"
+                    + "\n".join(result.warnings)
+                )
+                return result
+            except Exception as simulation_error:
+                self.turning_simulation_error = str(simulation_error)
+                self.stock_summary.setText(
+                    "Профиль остатка недоступен: " + self.turning_simulation_error
+                )
+                self.file_label.setText(
+                    "Токарные траектории рассчитаны, но профиль остатка недоступен: "
+                    f"{simulation_error}"
+                )
+                return None
 
         steps = []
         for record in self.operation_records:
@@ -2163,7 +2210,7 @@ class MainWindow(QMainWindow):
                 self.file_label.setText(
                     "Последовательная визуализация недоступна: инструмент операции не найден."
                 )
-                return
+                return None
             steps.append((tool, self.operation_toolpaths[record["id"]]))
 
         try:
@@ -2175,6 +2222,7 @@ class MainWindow(QMainWindow):
                 "Траектории рассчитаны, но общая высотная визуализация недоступна: "
                 f"{simulation_error}"
             )
+        return self.stock_simulation_result
 
     def calculate_turning_preview(self, record_operation=True):
         """Build and optionally store a limited OD turning centreline preview."""
@@ -2280,35 +2328,20 @@ class MainWindow(QMainWindow):
             }:
                 self.operation_toolpaths[self.selected_operation_id] = result
 
-            turning_simulation_summary = ""
-            if self.operation_records and all(
-                item["id"] in self.operation_toolpaths for item in self.operation_records
-            ):
-                simulation_steps = [
-                    (
-                        self.operation_toolpaths[item["id"]],
-                        item["operation_type"],
-                        item.get("parameters", {}),
-                    )
-                    for item in self.operation_records
-                ]
-                try:
-                    self.turning_simulation_result = simulate_turning_stock_sequence(
-                        self.stock_result, simulation_steps, resolution_mm=0.5,
-                    )
-                    turning_simulation_summary = (
-                        f"Остаток после точения: снято "
-                        f"{self.turning_simulation_result.removed_volume_mm3:.1f} мм³; "
-                        f"осталось {self.turning_simulation_result.remaining_volume_mm3:.1f} мм³. "
-                        "Показан осесимметричный профиль по сетке 0.5 мм. "
-                        "Не проверяются столкновения; державка, револьвер, патрон и кулачки не моделируются.\n"
-                    )
-                except Exception as simulation_error:
-                    self.turning_simulation_result = None
-                    turning_simulation_summary = (
-                        "Профиль остатка недоступен: "
-                        f"{simulation_error}\n"
-                    )
+            turning_simulation = self.refresh_stock_simulation_sequence()
+            if turning_simulation is not None:
+                turning_simulation_summary = (
+                    f"Остаток после точения: снято "
+                    f"{turning_simulation.removed_volume_mm3:.1f} мм³; "
+                    f"осталось {turning_simulation.remaining_volume_mm3:.1f} мм³. "
+                    "Показан осесимметричный профиль по сетке 0.5 мм. "
+                    "Не проверяются столкновения; державка, револьвер, патрон и кулачки не моделируются.\n"
+                )
+            else:
+                turning_simulation_summary = (
+                    "Профиль остатка недоступен: "
+                    f"{self.turning_simulation_error or 'не все траектории рассчитаны'}\n"
+                )
 
             self.refresh_scene(reset_camera=False)
             cut_length = sum(
