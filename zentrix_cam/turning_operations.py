@@ -48,6 +48,8 @@ def generate_od_roughing_preview(
         raise ValueError("Подача, быстрый ход и безопасный зазор должны быть больше нуля.")
     if max_feed_mm_min <= 0 or minimum_skin_mm < 0:
         raise ValueError("Предел подачи должен быть положительным, защитный слой — неотрицательным.")
+    if finish_feed <= 0:
+        raise ValueError("Подача чистового прохода должна быть больше нуля.")
     if feed_rate_mm_min > max_feed_mm_min or finish_feed > max_feed_mm_min:
         raise ValueError(f"Подача превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
     if finish_allowance_mm < 0:

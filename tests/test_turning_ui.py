@@ -84,6 +84,50 @@ def test_capture_turning_operation_parameters(qapp):
     }
 
 
+
+def test_calculate_turning_od_preview_persists_a_separate_finish_pass(qapp):
+    machine, controls = make_lathe_controls()
+    stock = cylindrical_stock()
+    target_diameter = stock.dimensions[0] - 2.0 * stock.allowance + 1.0
+    controls["turning_target_diameter"].setDecimals(3)
+    controls["turning_target_diameter"].setValue(target_diameter)
+    controls["turning_finish_allowance"].setValue(0.3)
+    controls["turning_finish_feed"].setValue(90.0)
+    summary, status = QLabel(), QLabel()
+    instance = SimpleNamespace(
+        stock_result=stock,
+        current_machine=lambda: MACHINE_LIBRARY["lathe"],
+        stock_simulation_result=None,
+        turning_simulation_result=None,
+        turning_simulation_error=None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=summary,
+        file_label=status,
+        refresh_project_tree=lambda: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        operation_records=[],
+        operation_count=0,
+        operation_toolpaths={},
+        selected_operation_id=None,
+        machine_type=machine,
+        **controls,
+    )
+    instance.capture_operation_parameters = lambda: MainWindow.capture_operation_parameters(instance)
+
+    MainWindow.calculate_turning_preview(instance)
+
+    record = instance.operation_records[0]
+    cuts = [move for move in instance.toolpath_result.moves if move.motion == "cut"]
+    assert record["parameters"]["finish_allowance_mm"] == pytest.approx(0.3)
+    assert record["parameters"]["finish_feed_rate_mm_min"] == pytest.approx(90.0)
+    assert instance.toolpath_result.name.startswith("Наружное продольное точение с чистовым проходом")
+    assert cuts[-1].feed_rate_mm_min == pytest.approx(90.0)
+    assert cuts[-2].end[0] - cuts[-1].end[0] == pytest.approx(0.3)
+    assert instance.turning_simulation_result is not None
+    assert "отдельный чистовой проход" in summary.text().lower()
+    assert "NC-код не сформирован" in status.text()
+
+
 def test_apply_turning_operation_parameters(qapp):
     _machine, controls = make_lathe_controls()
     instance = SimpleNamespace(**controls)
