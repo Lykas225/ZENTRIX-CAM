@@ -128,6 +128,64 @@ def test_cam_project_round_trip(tmp_path):
     assert loaded["operations"] == data["operations"]
 
 
+def test_cam_project_round_trips_machine_specific_operation_histories(tmp_path):
+    from zentrix_cam.cam_operations import make_operation_record
+
+    milling = make_operation_record(
+        "facing", {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
+        "em10", "Фрезерное торцевание", "mill-history-1",
+    )
+    turning = make_operation_record(
+        "turning_od", {"target_diameter_mm": 28.0, "feed_rate_mm_min": 180.0},
+        "turn_cnmg_right", "Токарное продольное точение", "lathe-history-1",
+    )
+    destination = tmp_path / "mode-histories.zcam"
+    save_cam_project(destination, {
+        "part": {"path": "part.step", "source_units": "mm"},
+        "machine": {"type": "mill", "controller": "FANUC"},
+        "stock": {"kind": "block", "allowance_mm": 2.0},
+        "tool": {"tool_id": "em10"},
+        "operations": [milling],
+        "operation_histories": {
+            "mill": [milling],
+            "lathe": [turning],
+        },
+    })
+
+    loaded = load_cam_project(destination)
+
+    assert [item["id"] for item in loaded["operations"]] == ["mill-history-1"]
+    assert [item["id"] for item in loaded["operation_histories"]["mill"]] == [
+        "mill-history-1"
+    ]
+    assert [item["id"] for item in loaded["operation_histories"]["lathe"]] == [
+        "lathe-history-1"
+    ]
+
+
+def test_cam_project_rejects_operation_in_wrong_mode_history(tmp_path):
+    import json
+    from zentrix_cam.cam_operations import make_operation_record
+
+    turning = make_operation_record(
+        "turning_od", {"target_diameter_mm": 28.0, "feed_rate_mm_min": 180.0},
+        "turn_cnmg_right", "Токарная операция", "wrong-mode-1",
+    )
+    destination = tmp_path / "wrong-mode-history.zcam"
+    destination.write_text(json.dumps({
+        "schema_version": 1,
+        "part": {"path": "", "source_units": "mm"},
+        "machine": {"type": "mill"},
+        "stock": {"kind": "block"},
+        "tool": {"tool_id": "em10"},
+        "operations": [],
+        "operation_histories": {"mill": [turning]},
+    }), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="токарная стратегия"):
+        load_cam_project(destination)
+
+
 def test_cam_project_round_trips_fixture_boxes(tmp_path):
     destination = tmp_path / "fixtures.zcam"
     fixtures = [
