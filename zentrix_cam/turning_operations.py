@@ -17,19 +17,22 @@ def generate_od_roughing_preview(
     max_feed_mm_min: float,
     spindle_rpm: int,
     max_spindle_rpm: int,
+    finish_allowance_mm: float = 0.0,
+    finish_feed_rate_mm_min: float | None = None,
     minimum_skin_mm: float = 0.5,
 ) -> ToolpathResult:
-    """Create an X-radius/Z-axis OD roughing centreline preview.
+    """Create an X-radius/Z-axis OD roughing and optional finish preview.
 
     X stores the radial distance from the cylinder axis in the neutral preview.
     This function deliberately does not generate NC code or model insert geometry.
     """
     if stock is None or stock.kind != "cylinder":
         raise ValueError("Для продольного точения нужна цилиндрическая заготовка.")
+    finish_feed = feed_rate_mm_min if finish_feed_rate_mm_min is None else finish_feed_rate_mm_min
     values = (
         target_diameter_mm, radial_depth_per_pass_mm, feed_rate_mm_min,
         rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min,
-        minimum_skin_mm,
+        finish_allowance_mm, finish_feed, minimum_skin_mm,
     )
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
         raise ValueError("Параметры точения должны быть числовыми значениями.")
@@ -45,8 +48,10 @@ def generate_od_roughing_preview(
         raise ValueError("Подача, быстрый ход и безопасный зазор должны быть больше нуля.")
     if max_feed_mm_min <= 0 or minimum_skin_mm < 0:
         raise ValueError("Предел подачи должен быть положительным, защитный слой — неотрицательным.")
-    if feed_rate_mm_min > max_feed_mm_min:
+    if feed_rate_mm_min > max_feed_mm_min or finish_feed > max_feed_mm_min:
         raise ValueError(f"Подача превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
+    if finish_allowance_mm < 0:
+        raise ValueError("Чистовой припуск должен быть неотрицательным.")
     if not isinstance(spindle_rpm, int) or isinstance(spindle_rpm, bool):
         raise ValueError("Обороты должны быть целым числом.")
     if not isinstance(max_spindle_rpm, int) or isinstance(max_spindle_rpm, bool):
@@ -77,13 +82,19 @@ def generate_od_roughing_preview(
         raise ValueError("Чистовой диаметр должен быть меньше диаметра заготовки.")
 
     radial_depth = stock_radius - target_radius
-    pass_count = max(1, int(math.ceil(radial_depth / radial_depth_per_pass_mm)))
+    if finish_allowance_mm >= radial_depth - 1e-9:
+        raise ValueError("Чистовой припуск должен быть меньше общей радиальной глубины точения.")
+    rough_radial_depth = radial_depth - finish_allowance_mm
+    pass_count = max(1, int(math.ceil(rough_radial_depth / radial_depth_per_pass_mm)))
     if pass_count > 10000:
         raise ValueError("Слишком много радиальных проходов: уменьшите число проходов или увеличьте глубину за проход.")
-    radii = tuple(
-        stock_radius - radial_depth * index / pass_count
+    rough_radii = tuple(
+        stock_radius - rough_radial_depth * index / pass_count
         for index in range(1, pass_count + 1)
     )
+    finish_pass_required = finish_allowance_mm > 1e-9
+    radii = rough_radii + ((target_radius,) if finish_pass_required else ())
+    rough_step = rough_radial_depth / pass_count
     z_start = zmin - safe_clearance_mm
     z_end = zmax + safe_clearance_mm
     clearance_radius = stock_radius + safe_clearance_mm
@@ -96,9 +107,14 @@ def generate_od_roughing_preview(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
 
-    for radius in radii:
+    for radius in rough_radii:
         add((center_x + radius, center_y, z_start), "rapid")
         add((center_x + radius, center_y, z_end), "cut", feed_rate_mm_min)
+        add((center_x + clearance_radius, center_y, z_end), "rapid")
+        add((center_x + clearance_radius, center_y, z_start), "rapid")
+    if finish_pass_required:
+        add((center_x + target_radius, center_y, z_start), "rapid")
+        add((center_x + target_radius, center_y, z_end), "cut", finish_feed)
         add((center_x + clearance_radius, center_y, z_end), "rapid")
         add((center_x + clearance_radius, center_y, z_start), "rapid")
 
@@ -113,14 +129,22 @@ def generate_od_roughing_preview(
         + rapid_length / rapid_rate_mm_min * 60.0
     )
     return ToolpathResult(
-        name="Наружное продольное точение — геометрический preview",
+        name=(
+            "Наружное продольное точение с чистовым проходом — геометрический preview"
+            if finish_pass_required else "Наружное продольное точение — геометрический preview"
+        ),
         moves=tuple(moves),
         pass_levels_mm=radii,
         lane_count=len(radii),
-        stepover_mm=radial_depth / pass_count,
+        stepover_mm=rough_step,
         estimated_time_seconds=estimated,
         warnings=(
             "Это только геометрический preview продольного наружного точения по оси Z.",
+            *(
+                (f"Добавлен отдельный чистовой проход с радиальным припуском {finish_allowance_mm:.3f} мм "
+                 f"и подачей {finish_feed:.1f} мм/мин.",)
+                if finish_pass_required else ()
+            ),
             "X в preview задан как радиус; диаметр и формат оси X для ЧПУ здесь не формируются.",
             "Радиус вершины и ориентация резца, державка, револьвер и коррекция инструмента не моделируются.",
             "Не моделируются патрон, кулачки, задняя бабка, отрезная зона и кинематика станка.",

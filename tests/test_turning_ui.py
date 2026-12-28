@@ -24,6 +24,8 @@ def make_lathe_controls():
     values = {
         "turning_target_diameter": 30.0,
         "turning_radial_step": 0.5,
+        "turning_finish_allowance": 0.0,
+        "turning_finish_feed": 120.0,
         "turning_initial_bore": 8.0,
         "turning_bore_depth": 20.0,
         "turning_groove_start": 10.0,
@@ -68,6 +70,8 @@ def test_capture_turning_operation_parameters(qapp):
         "target_diameter_mm": 30.0,
         "radial_depth_per_pass_mm": 0.5,
         "initial_bore_diameter_mm": 8.0,
+        "finish_allowance_mm": 0.0,
+        "finish_feed_rate_mm_min": 120.0,
         "bore_depth_mm": 20.0,
         "feed_rate_mm_min": 180.0,
         "spindle_rpm": 900,
@@ -99,6 +103,8 @@ def test_apply_turning_operation_parameters(qapp):
 
     assert instance.turning_target_diameter.value() == pytest.approx(32.25)
     assert instance.turning_radial_step.value() == pytest.approx(0.35)
+    assert instance.turning_finish_allowance.value() == pytest.approx(0.0)
+    assert instance.turning_finish_feed.value() == pytest.approx(120.0)
     assert instance.turning_feed.value() == pytest.approx(210.0)
     assert instance.turning_rpm.value() == pytest.approx(1200)
     assert instance.turning_clearance.value() == pytest.approx(7.0)

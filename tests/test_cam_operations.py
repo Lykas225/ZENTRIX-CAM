@@ -71,6 +71,21 @@ def test_turning_od_operation_record_is_serializable_and_duplicateable():
     assert duplicate["parameters"] == restored[0]["parameters"]
 
 
+def test_turning_od_finish_parameters_round_trip_with_operation_snapshot():
+    original = make_operation_record(
+        "turning_od",
+        {
+            "target_diameter_mm": 30.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "finish_allowance_mm": 0.3,
+            "finish_feed_rate_mm_min": 90.0,
+        },
+        "turn_cnmg_right",
+    )
+    assert original["parameters"]["finish_allowance_mm"] == pytest.approx(0.3)
+    assert original["parameters"]["finish_feed_rate_mm_min"] == pytest.approx(90.0)
+
+
 def test_turning_id_operation_record_is_serializable_and_duplicateable():
     from zentrix_cam.cam_operations import normalize_operation_records
 

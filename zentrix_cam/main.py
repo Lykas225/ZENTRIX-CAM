@@ -719,6 +719,10 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Торец:", self.turning_face_combo)
         self.turning_target_diameter = self.make_spin(0.01, 100000.0, 30.0, 0.5, 3, " мм")
         self.turning_radial_step = self.make_spin(0.01, 1000.0, 0.5, 0.1, 3, " мм")
+        self.turning_finish_allowance = self.make_spin(0.0, 1000.0, 0.0, 0.1, 3, " мм")
+        self.turning_finish_feed = self.make_spin(1.0, 100000.0, 120.0, 20.0, 1, " мм/мин")
+        turning_form.addRow("Радиальный припуск на чистовую:", self.turning_finish_allowance)
+        turning_form.addRow("Подача чистового прохода:", self.turning_finish_feed)
         self.turning_initial_bore = self.make_spin(0.1, 100000.0, 14.0, 0.5, 3, " мм")
         self.turning_bore_depth = self.make_spin(0.1, 100000.0, 20.0, 1.0, 3, " мм")
         turning_form.addRow("Исходный диаметр отверстия:", self.turning_initial_bore)
@@ -775,6 +779,7 @@ class MainWindow(QMainWindow):
         self.turning_controls = [
             self.turning_strategy_combo, self.turning_face_combo,
             self.turning_target_diameter, self.turning_radial_step,
+            self.turning_finish_allowance, self.turning_finish_feed,
             self.turning_initial_bore, self.turning_bore_depth,
             self.turning_groove_start, self.turning_groove_width,
             self.turning_g75_input_increment, self.turning_g75_return,
@@ -1215,6 +1220,7 @@ class MainWindow(QMainWindow):
         is_facing = strategy == "turning_facing"
         is_id = strategy == "turning_id"
         is_grooving = strategy == "turning_grooving"
+        is_od = strategy == "turning_od"
         if is_id:
             selected_tool_id = self.turning_form_tool_combo.currentData()
             if selected_tool_id in {"turn_cnmg_right", "turn_dnmg_right", "turn_ccmt_boring_right"}:
@@ -1239,6 +1245,11 @@ class MainWindow(QMainWindow):
             label = self.turning_operation_group.layout().labelForField(widget)
             if label is not None:
                 label.setVisible(not is_facing)
+        for widget in (self.turning_finish_allowance, self.turning_finish_feed):
+            widget.setVisible(is_od)
+            label = self.turning_operation_group.layout().labelForField(widget)
+            if label is not None:
+                label.setVisible(is_od)
         for widget in (self.turning_initial_bore, self.turning_bore_depth):
             widget.setVisible(is_id)
             label = self.turning_operation_group.layout().labelForField(widget)
@@ -2360,10 +2371,18 @@ class MainWindow(QMainWindow):
                     self.stock_result, face=face, **common_limits,
                 )
             elif operation_type == "turning_od":
+                finish_allowance_control = getattr(self, "turning_finish_allowance", None)
+                finish_feed_control = getattr(self, "turning_finish_feed", None)
+                finish_allowance = (
+                    finish_allowance_control.value() if finish_allowance_control is not None else 0.0
+                )
+                finish_feed = finish_feed_control.value() if finish_feed_control is not None else turning_feed
                 self.toolpath_result = generate_od_roughing_preview(
                     self.stock_result,
                     target_diameter_mm=self.turning_target_diameter.value(),
                     radial_depth_per_pass_mm=self.turning_radial_step.value(),
+                    finish_allowance_mm=finish_allowance,
+                    finish_feed_rate_mm_min=finish_feed,
                     **common_limits,
                 )
             else:
@@ -3045,6 +3064,15 @@ class MainWindow(QMainWindow):
                     else "turn_cnmg_right"
                 ),
             }
+            if parameters["turning_strategy"] == "turning_od":
+                finish_allowance_control = getattr(self, "turning_finish_allowance", None)
+                finish_feed_control = getattr(self, "turning_finish_feed", None)
+                parameters["finish_allowance_mm"] = (
+                    finish_allowance_control.value() if finish_allowance_control is not None else 0.0
+                )
+                parameters["finish_feed_rate_mm_min"] = (
+                    finish_feed_control.value() if finish_feed_control is not None else parameters["feed_rate_mm_min"]
+                )
             if parameters["turning_strategy"] == "turning_grooving":
                 increment_combo = getattr(self, "turning_g75_input_increment", None)
                 increment = increment_combo.currentData() if increment_combo is not None else None
@@ -3085,6 +3113,8 @@ class MainWindow(QMainWindow):
             controls = {
                 "target_diameter_mm": self.turning_target_diameter,
                 "radial_depth_per_pass_mm": self.turning_radial_step,
+                "finish_allowance_mm": self.turning_finish_allowance,
+                "finish_feed_rate_mm_min": self.turning_finish_feed,
                 "initial_bore_diameter_mm": self.turning_initial_bore,
                 "bore_depth_mm": self.turning_bore_depth,
                 "feed_rate_mm_min": self.turning_feed,
@@ -3094,6 +3124,8 @@ class MainWindow(QMainWindow):
             turning_defaults = {
                 "target_diameter_mm": 30.0,
                 "radial_depth_per_pass_mm": 0.5,
+                "finish_allowance_mm": 0.0,
+                "finish_feed_rate_mm_min": 120.0,
                 "initial_bore_diameter_mm": 14.0,
                 "bore_depth_mm": 20.0,
                 "groove_start_from_front_mm": 10.0,

@@ -58,6 +58,55 @@ def test_od_preview_generates_connected_radial_passes_and_axial_cuts():
             assert changed_axes <= 1
 
 
+def test_od_preview_adds_a_separate_finish_pass_after_roughing():
+    stock = cylindrical_stock()
+    target_diameter = stock.dimensions[0] - 2.0 * stock.allowance + 1.0
+    result = generate_od_roughing_preview(
+        stock,
+        target_diameter_mm=target_diameter,
+        radial_depth_per_pass_mm=0.5,
+        finish_allowance_mm=0.3,
+        finish_feed_rate_mm_min=90.0,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    final_radius = target_diameter / 2.0
+    assert len(cuts) == result.lane_count
+    assert cuts[-1].end[0] == pytest.approx(stock.center[0] + final_radius)
+    assert cuts[-1].feed_rate_mm_min == pytest.approx(90.0)
+    assert all(move.feed_rate_mm_min == pytest.approx(180.0) for move in cuts[:-1])
+    assert cuts[-2].end[0] - cuts[-1].end[0] == pytest.approx(0.3)
+    assert result.pass_levels_mm[-1] == pytest.approx(final_radius)
+    assert any("отдельный чистовой проход" in warning for warning in result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("finish_allowance_mm", "finish_feed_rate_mm_min", "message"),
+    [
+        (-0.1, None, "припуск должен быть неотрицательным"),
+        (10.0, None, "меньше общей радиальной глубины"),
+        (0.2, 3001.0, "превышает ограничение станка"),
+        (0.2, float("nan"), "конечными числами"),
+        (0.2, True, "числовыми значениями"),
+    ],
+)
+def test_od_preview_rejects_invalid_finish_pass_parameters(
+    finish_allowance_mm, finish_feed_rate_mm_min, message
+):
+    with pytest.raises(ValueError, match=message):
+        make_preview(
+            target_diameter_mm=cylindrical_stock().dimensions[0] - 2.0 * cylindrical_stock().allowance + 1.0,
+            finish_allowance_mm=finish_allowance_mm,
+            finish_feed_rate_mm_min=finish_feed_rate_mm_min,
+        )
+
+
 def test_od_preview_keeps_radial_skin_over_conservative_cad_envelope():
     stock = cylindrical_stock()
     minimum_diameter = stock.dimensions[0] - 2.0 * stock.allowance + 1.0

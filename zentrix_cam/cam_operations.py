@@ -54,6 +54,8 @@ _MILLING_INTEGER_PARAMETER_RANGES = {
 _TURNING_NUMERIC_PARAMETER_RANGES = {
     "target_diameter_mm": (0.01, 100000.0),
     "radial_depth_per_pass_mm": (0.01, 1000.0),
+    "finish_allowance_mm": (0.0, 1000.0),
+    "finish_feed_rate_mm_min": (1.0, 100000.0),
     "initial_bore_diameter_mm": (0.1, 100000.0),
     "bore_depth_mm": (0.1, 100000.0),
     "feed_rate_mm_min": (1.0, 100000.0),
