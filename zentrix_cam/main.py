@@ -2679,9 +2679,17 @@ class MainWindow(QMainWindow):
                 "spindle_rpm": self.turning_rpm,
                 "safe_clearance_mm": self.turning_clearance,
             }
+            turning_defaults = {
+                "target_diameter_mm": 30.0,
+                "radial_depth_per_pass_mm": 0.5,
+                "initial_bore_diameter_mm": 14.0,
+                "bore_depth_mm": 20.0,
+                "feed_rate_mm_min": 200.0,
+                "spindle_rpm": 1000,
+                "safe_clearance_mm": 5.0,
+            }
             for key, control in controls.items():
-                if key in parameters:
-                    control.setValue(parameters[key])
+                control.setValue(parameters.get(key, turning_defaults[key]))
             strategy_combo = getattr(self, "turning_strategy_combo", None)
             if strategy_combo is not None:
                 strategy_index = strategy_combo.findData(operation_type)
@@ -2728,9 +2736,30 @@ class MainWindow(QMainWindow):
             "drill_spacing_x_mm": self.drill_spacing_x,
             "drill_spacing_y_mm": self.drill_spacing_y,
         }
+        milling_defaults = {
+            "stepover_percent": 40.0,
+            "total_depth_mm": 0.5,
+            "depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 500.0,
+            "spindle_rpm": 1000,
+            "safe_clearance_mm": 5.0,
+            "center_x_mm": 0.0,
+            "center_y_mm": 0.0,
+            "width_mm": 30.0,
+            "height_mm": 20.0,
+            "circular_pocket_diameter_mm": 20.0,
+            "contour_corner_radius_mm": 3.0,
+            "slot_start_x_mm": -5.0,
+            "slot_start_y_mm": 0.0,
+            "slot_end_x_mm": 5.0,
+            "slot_end_y_mm": 0.0,
+            "drill_columns": 2,
+            "drill_rows": 2,
+            "drill_spacing_x_mm": 20.0,
+            "drill_spacing_y_mm": 20.0,
+        }
         for key, control in controls.items():
-            if key in parameters:
-                control.setValue(parameters[key])
+            control.setValue(parameters.get(key, milling_defaults[key]))
         contour_index = self.contour_mode.findData(
             parameters.get("contour_mode", "external")
         )

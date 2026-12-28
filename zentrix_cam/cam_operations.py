@@ -144,6 +144,10 @@ def make_operation_record(
     validate_operation_parameters(operation_type, parameters)
     if not isinstance(tool_id, str) or not tool_id.strip():
         raise ValueError("Для CAM-операции необходимо указать инструмент.")
+    if operation_id is not None and (
+        not isinstance(operation_id, str) or not operation_id.strip()
+    ):
+        raise ValueError("ID CAM-операции должен быть непустой строкой.")
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ValueError("Название CAM-операции должно быть непустой строкой.")
     try:
@@ -224,9 +228,12 @@ def normalize_operation_records(operations: Any) -> list[dict[str, Any]]:
                 "parameters",
             }
             parameters = {key: value for key, value in item.items() if key not in metadata}
-        operation_id = item.get("id") or f"legacy-{index:04d}"
-        if not isinstance(operation_id, str) or not operation_id:
-            raise ValueError(f"Некорректный ID операции №{index}.")
+        if "id" in item:
+            operation_id = item["id"]
+            if not isinstance(operation_id, str) or not operation_id.strip():
+                raise ValueError(f"Некорректный ID операции №{index}.")
+        else:
+            operation_id = f"legacy-{index:04d}"
         if operation_id in seen_ids:
             raise ValueError(f"Повторяется ID операции: {operation_id}.")
         seen_ids.add(operation_id)
