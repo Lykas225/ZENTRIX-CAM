@@ -107,9 +107,11 @@ def generate_fanuc_turning_program(
             raise ValueError(
                 "Ширина канавки не совпадает с режущей шириной выбранной GROOVING-пластины."
             )
-        if input_increment <= 0:
+        if not any(math.isclose(input_increment, allowed, rel_tol=0.0, abs_tol=1e-12)
+                   for allowed in (0.0001, 0.001, 0.01)):
             raise ValueError(
-                "Для G75 укажите шаг ввода оси CNC; адрес P кодируется целым числом."
+                "Для G75 выберите поддерживаемый шаг ввода X оси CNC: "
+                "0.0001, 0.001 или 0.01 мм."
             )
         if not 0 < g75_return <= 10.0:
             raise ValueError("Отвод G75 R(e) должен быть в диапазоне 0–10 мм.")
@@ -207,10 +209,28 @@ def generate_fanuc_turning_program(
                 if dz > 1e-6 and min(start_radius, end_radius) < stock_radius - 1e-6:
                     raise ValueError("Быстрый осевой ход торцевания должен проходить снаружи заготовки.")
             elif config.operation_mode == "turning_grooving":
-                if min(start_radius, end_radius) < stock_radius - 1e-6:
-                    raise ValueError("Быстрый ход G75 должен оставаться снаружи заготовки.")
-                if dx > 1e-6 and abs(start[2] - groove_center_z) > 1e-6:
-                    raise ValueError("Радиальный быстрый ход G75 разрешён только на оси канавки.")
+                if dz > 1e-6 and min(start_radius, end_radius) < stock_radius - 1e-6:
+                    raise ValueError("Быстрый осевой ход G75 должен оставаться снаружи заготовки.")
+                if dx > 1e-6:
+                    previous_move = moves[index - 2] if index > 1 else None
+                    retracts_after_cut = (
+                        previous_move is not None
+                        and previous_move.motion == "cut"
+                        and math.dist(_finite_point(previous_move.end, "Конец предыдущего прохода"), start) <= 1e-6
+                        and end_radius > start_radius
+                        and end_radius >= stock_radius - 1e-6
+                        and abs(start[2] - groove_center_z) <= 1e-6
+                        and abs(end[2] - groove_center_z) <= 1e-6
+                    )
+                    approaches_stock_surface = (
+                        min(start_radius, end_radius) >= stock_radius - 1e-6
+                        and abs(start[2] - groove_center_z) <= 1e-6
+                    )
+                    if not (retracts_after_cut or approaches_stock_surface):
+                        raise ValueError(
+                            "Радиальный быстрый ход G75 разрешён только снаружи заготовки "
+                            "или как отвод по уже прорезанной канавке."
+                        )
             else:
                 initial_radius = initial_bore_radius
                 if dz > 1e-6 and max(start_radius, end_radius) > initial_radius + 1e-6:

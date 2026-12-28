@@ -733,7 +733,7 @@ class MainWindow(QMainWindow):
         self.turning_g75_input_increment.addItem("0.0001 мм (0.1 мкм)", 0.0001)
         self.turning_g75_input_increment.addItem("0.01 мм (10 мкм)", 0.01)
         self.turning_g75_return = self.make_spin(0.001, 10.0, 0.5, 0.1, 3, " мм")
-        turning_form.addRow("Шаг ввода CNC для G75 P:", self.turning_g75_input_increment)
+        turning_form.addRow("Шаг ввода X оси CNC (сверить):", self.turning_g75_input_increment)
         turning_form.addRow("Радиальный отвод G75 R(e):", self.turning_g75_return)
         self.turning_feed = self.make_spin(1.0, 100000.0, 200.0, 25.0, 1, " мм/мин")
         self.turning_rpm = self.make_spin(1, 100000, 1000, 100, 0, " об/мин")
