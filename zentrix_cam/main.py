@@ -1998,6 +1998,7 @@ class MainWindow(QMainWindow):
                 self.stock_result,
                 mode=self.wcs_mode.currentData(),
             )
+            preferred_operation_id = self.selected_operation_id
             self.toolpath_result = None
             self.stock_simulation_result = None
             self.turning_simulation_result = None
@@ -2014,10 +2015,12 @@ class MainWindow(QMainWindow):
                 f"X: {dx:.3f} мм\nY: {dy:.3f} мм\nZ: {dz:.3f} мм\n\n"
                 f"G54 / X0 Y0 Z0:\nX {x:.3f}\nY {y:.3f}\nZ {z:.3f}"
             )
-            self.refresh_operation_list()
+            self.refresh_operation_list(selected_id=preferred_operation_id)
             self.refresh_project_tree()
             if self.operation_records:
-                self.recalculate_active_operation_history()
+                self.recalculate_active_operation_history(
+                    preferred_operation_id=preferred_operation_id
+                )
             else:
                 self.file_label.setText(
                     "Заготовка рассчитана. Можно создавать операцию."
