@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from typing import Any
 
@@ -25,6 +26,109 @@ STRATEGY_TYPES = {value: key for key, value in STRATEGY_IDS.items()}
 LEGACY_STRATEGY_TYPES = {"face": "facing"}
 
 
+_MILLING_NUMERIC_PARAMETER_RANGES = {
+    "stepover_percent": (10.0, 80.0),
+    "total_depth_mm": (0.01, 100000.0),
+    "depth_per_pass_mm": (0.01, 100000.0),
+    "feed_rate_mm_min": (1.0, 100000.0),
+    "safe_clearance_mm": (0.1, 100000.0),
+    "center_x_mm": (-100000.0, 100000.0),
+    "center_y_mm": (-100000.0, 100000.0),
+    "width_mm": (0.1, 100000.0),
+    "height_mm": (0.1, 100000.0),
+    "circular_pocket_diameter_mm": (0.1, 100000.0),
+    "contour_corner_radius_mm": (0.0, 100000.0),
+    "slot_start_x_mm": (-100000.0, 100000.0),
+    "slot_start_y_mm": (-100000.0, 100000.0),
+    "slot_end_x_mm": (-100000.0, 100000.0),
+    "slot_end_y_mm": (-100000.0, 100000.0),
+    "drill_spacing_x_mm": (0.0, 100000.0),
+    "drill_spacing_y_mm": (0.0, 100000.0),
+}
+_MILLING_INTEGER_PARAMETER_RANGES = {
+    "spindle_rpm": (1, 100000),
+    "drill_columns": (1, 50),
+    "drill_rows": (1, 50),
+}
+_TURNING_NUMERIC_PARAMETER_RANGES = {
+    "target_diameter_mm": (0.01, 100000.0),
+    "radial_depth_per_pass_mm": (0.01, 1000.0),
+    "initial_bore_diameter_mm": (0.1, 100000.0),
+    "bore_depth_mm": (0.1, 100000.0),
+    "feed_rate_mm_min": (1.0, 100000.0),
+    "safe_clearance_mm": (0.1, 1000.0),
+}
+_TURNING_INTEGER_PARAMETER_RANGES = {"spindle_rpm": (1, 100000)}
+_TURNING_ENUM_PARAMETER_VALUES = {
+    "turning_face": frozenset({"front", "back"}),
+    "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id"}),
+}
+_MILLING_ENUM_PARAMETER_VALUES = {
+    "contour_mode": frozenset({"external", "internal"}),
+}
+TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id"})
+
+
+def validate_operation_parameters(
+    operation_type: str, parameters: dict[str, Any]
+) -> None:
+    """Validate persisted parameter values before they are applied to GUI controls."""
+    if not isinstance(parameters, dict):
+        raise ValueError("Параметры операции должны быть объектом.")
+
+    is_turning = operation_type in TURNING_OPERATION_TYPES
+    numeric_ranges = (
+        _TURNING_NUMERIC_PARAMETER_RANGES
+        if is_turning else _MILLING_NUMERIC_PARAMETER_RANGES
+    )
+    integer_ranges = (
+        _TURNING_INTEGER_PARAMETER_RANGES
+        if is_turning else _MILLING_INTEGER_PARAMETER_RANGES
+    )
+    enum_values = (
+        _TURNING_ENUM_PARAMETER_VALUES
+        if is_turning else _MILLING_ENUM_PARAMETER_VALUES
+    )
+
+    for field, (minimum, maximum) in numeric_ranges.items():
+        if field not in parameters:
+            continue
+        value = parameters[field]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"Параметр операции {field} должен быть числом.")
+        try:
+            number = float(value)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError(f"Параметр операции {field} должен быть конечным числом.") from None
+        if not math.isfinite(number) or not minimum <= number <= maximum:
+            raise ValueError(
+                f"Параметр операции {field} должен находиться в диапазоне "
+                f"{minimum:g}–{maximum:g}."
+            )
+
+    for field, (minimum, maximum) in integer_ranges.items():
+        if field not in parameters:
+            continue
+        value = parameters[field]
+        if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+            raise ValueError(
+                f"Параметр операции {field} должен быть целым числом "
+                f"от {minimum} до {maximum}."
+            )
+
+    for field, allowed_values in enum_values.items():
+        if field not in parameters:
+            continue
+        value = parameters[field]
+        if not isinstance(value, str) or value not in allowed_values:
+            raise ValueError(f"Некорректное значение параметра операции {field}: {value!r}.")
+
+    if is_turning and "turning_tool_id" in parameters:
+        tool_id = parameters["turning_tool_id"]
+        if not isinstance(tool_id, str) or not tool_id.strip():
+            raise ValueError("ID токарного инструмента в параметрах операции должен быть строкой.")
+
+
 def make_operation_record(
     operation_type: str,
     parameters: dict[str, Any],
@@ -37,6 +141,7 @@ def make_operation_record(
         raise ValueError(f"Неподдерживаемый тип CAM-операции: {operation_type!r}")
     if not isinstance(parameters, dict):
         raise ValueError("Параметры операции должны быть объектом.")
+    validate_operation_parameters(operation_type, parameters)
     if not isinstance(tool_id, str) or not tool_id.strip():
         raise ValueError("Для CAM-операции необходимо указать инструмент.")
     if name is not None and not isinstance(name, str):
