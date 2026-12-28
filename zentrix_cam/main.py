@@ -1923,11 +1923,14 @@ class MainWindow(QMainWindow):
             str(getattr(info, field, "") or "")
             for field in ("name", "description")
         ).casefold()
+        normalized_identity = identity.replace("-", " ").replace("/", " ")
         extension = str(getattr(info, "extension", "") or "").strip().lstrip(".").casefold()
         is_doosan_vmc_cps = (
             ("doosan" in identity or "dn solutions" in identity)
             and "vmc" in identity
             and "fanuc" in identity
+            and "mill turn" not in normalized_identity
+            and "lathe" not in normalized_identity
             and extension == "nc"
         )
 
