@@ -8,12 +8,10 @@ from PySide6.QtWidgets import (
 
 from zentrix_cam.main import MainWindow
 
-
 @pytest.fixture(scope="module")
 def qapp():
     app = QApplication.instance() or QApplication([])
     yield app
-
 
 @pytest.mark.parametrize(
     ("strategy", "visible_fields"),
@@ -62,8 +60,6 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
     for name, control in controls.items():
         assert form.isRowVisible(control) is (name in visible_fields)
 
-
-
 def test_peck_depth_is_hidden_when_direct_drilling_is_selected(qapp):
     widget = QWidget()
     form = QFormLayout(widget)
@@ -101,8 +97,6 @@ def test_peck_depth_is_hidden_when_direct_drilling_is_selected(qapp):
     assert form.isRowVisible(controls["drill_start_x"])
     assert form.isRowVisible(controls["drill_start_y"])
     assert form.isRowVisible(controls["drill_point_angle"])
-
-
 
 def _machine_capability_instance(machine_type):
     machine = QComboBox()
@@ -169,22 +163,6 @@ def _machine_capability_instance(machine_type):
 
 @pytest.mark.parametrize("machine_type", ["lathe", "mill_turn"])
 
-
-def test_nc_export_fails_closed_when_profile_selector_is_missing(qapp):
-    machine = QComboBox()
-    machine.addItem("Фрезерный", "mill")
-    button = QPushButton()
-    instance = SimpleNamespace(
-        machine_type=machine,
-        export_nc_button=button,
-    )
-
-    MainWindow.update_nc_export_availability(instance)
-
-    assert not button.isEnabled()
-    assert "НЕДОСТУПЕН" in button.text()
-
-
 def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
     instance = _machine_capability_instance(machine_type)
 
@@ -203,7 +181,6 @@ def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
     assert instance.stock_type.currentData() == "cylinder"
     assert instance.machine_capability_note.text()
 
-
 def test_milling_machine_enables_2p5d_controls(qapp):
     instance = _machine_capability_instance("mill")
 
@@ -221,7 +198,6 @@ def test_milling_machine_enables_2p5d_controls(qapp):
     assert instance.stock_type.isEnabled()
     assert instance.stock_type.currentData() == "block"
     assert "2.5D" in instance.machine_capability_note.text()
-
 
 def test_calculate_toolpath_rejects_unsupported_mill_turn_machine(
     qapp, monkeypatch
@@ -249,7 +225,6 @@ def test_calculate_toolpath_rejects_unsupported_mill_turn_machine(
     assert messages
     assert "2.5D" in messages[0][2]
 
-
 def test_calculate_toolpath_routes_lathe_to_od_preview(qapp):
     machine = QComboBox()
     machine.addItem("Токарный", "lathe")
@@ -263,7 +238,6 @@ def test_calculate_toolpath_routes_lathe_to_od_preview(qapp):
 
     assert calls == ["turning"]
 
-
 def test_fanuc_export_routes_lathe_to_turning_post(qapp):
     machine = QComboBox()
     machine.addItem("Токарный", "lathe")
@@ -276,7 +250,6 @@ def test_fanuc_export_routes_lathe_to_turning_post(qapp):
     MainWindow.export_fanuc_nc(instance)
 
     assert calls == ["turning-post"]
-
 
 def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qapp):
     from zentrix_cam.main import MainWindow
@@ -370,7 +343,6 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
     assert contour.currentData() == "external"
     assert peck_mode.currentData() is False
 
-
 def test_restoring_partial_turning_record_resets_missing_controls_to_defaults(qapp):
     from zentrix_cam.main import MainWindow
 
@@ -423,7 +395,6 @@ def test_restoring_partial_turning_record_resets_missing_controls_to_defaults(qa
         assert control.value() == pytest.approx(expected)
     assert face.currentData() == "front"
     assert refreshed == ["turn_cnmg_right"]
-
 
 def test_open_project_keeps_current_model_when_candidate_cad_preparation_fails(
     monkeypatch, tmp_path
@@ -483,7 +454,6 @@ def test_open_project_keeps_current_model_when_candidate_cad_preparation_fails(
     assert window.part_path == "current-part.step"
     assert errors == ["CAD preparation failed"]
 
-
 @pytest.mark.parametrize(
     ("machine_type", "profile_id", "expected_enabled"),
     [
@@ -519,3 +489,18 @@ def test_nc_export_is_enabled_only_for_implemented_machine_profiles(
     else:
         assert "НЕДОСТУПЕН" in button.text()
         assert "каталожными метаданными" in button.toolTip()
+
+
+def test_nc_export_fails_closed_when_profile_selector_is_missing(qapp):
+    machine = QComboBox()
+    machine.addItem("Фрезерный", "mill")
+    button = QPushButton()
+    instance = SimpleNamespace(
+        machine_type=machine,
+        export_nc_button=button,
+    )
+
+    MainWindow.update_nc_export_availability(instance)
+
+    assert not button.isEnabled()
+    assert "НЕДОСТУПЕН" in button.text()
