@@ -556,6 +556,114 @@ class _EnabledControl:
         self.enabled = value
 
 
+def test_recalculate_active_history_rebuilds_paths_and_restores_selection(qapp):
+    from zentrix_cam.cam_operations import make_operation_record
+
+    first = make_operation_record(
+        "facing", {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
+        "em10", "Первая операция", "history-1",
+    )
+    second = make_operation_record(
+        "pocket", {
+            "total_depth_mm": 2.0, "depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 350.0, "width_mm": 20.0, "height_mm": 15.0,
+        },
+        "em6", "Вторая операция", "history-2",
+    )
+    machine = QComboBox()
+    machine.addItem("Фрезерный", "mill")
+    applied = []
+    calculated = []
+
+    def apply_record(record):
+        applied.append(record["id"])
+
+    def calculate(record_operation=True):
+        assert record_operation is False
+        operation_id = instance.selected_operation_id
+        calculated.append(operation_id)
+        if operation_id == "history-1":
+            instance.operation_toolpaths[operation_id] = "rebuilt-first"
+            instance.toolpath_result = "rebuilt-first"
+
+    instance = SimpleNamespace(
+        machine_type=machine,
+        stock_result=object(),
+        operation_records=[first, second],
+        operation_toolpaths={"history-1": "stale-first", "history-2": "stale-second"},
+        selected_operation_id="history-1",
+        toolpath_result="stale-selected",
+        stock_simulation_result=object(),
+        turning_simulation_result=object(),
+        apply_operation_parameters=apply_record,
+        calculate_toolpath=calculate,
+        refresh_stock_simulation_sequence=lambda: None,
+        refresh_operation_list=lambda selected_id=None: None,
+        refresh_scene=lambda **_kwargs: None,
+        refresh_project_tree=lambda: None,
+        file_label=QLabel(),
+    )
+
+    failures = MainWindow.recalculate_active_operation_history(instance)
+
+    assert calculated == ["history-1", "history-2"]
+    assert applied == ["history-1", "history-2", "history-1"]
+    assert failures == ["Вторая операция: траектория не была создана"]
+    assert instance.operation_toolpaths == {"history-1": "rebuilt-first"}
+    assert instance.selected_operation_id == "history-1"
+    assert instance.toolpath_result == "rebuilt-first"
+    assert instance.stock_simulation_result is None
+    assert "1 из 2" in instance.file_label.text()
+    assert "Вторая операция" in instance.file_label.text()
+
+
+def test_recalculate_active_history_uses_last_success_when_selected_path_fails(qapp):
+    from zentrix_cam.cam_operations import make_operation_record
+
+    first = make_operation_record(
+        "facing", {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
+        "em10", "Первая", "history-a",
+    )
+    second = make_operation_record(
+        "pocket", {
+            "total_depth_mm": 2.0, "depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 350.0, "width_mm": 20.0, "height_mm": 15.0,
+        },
+        "em6", "Вторая", "history-b",
+    )
+    machine = QComboBox()
+    machine.addItem("Фрезерный", "mill")
+
+    def calculate(record_operation=True):
+        operation_id = instance.selected_operation_id
+        if operation_id == "history-a":
+            instance.operation_toolpaths[operation_id] = "valid-path"
+
+    instance = SimpleNamespace(
+        machine_type=machine,
+        stock_result=object(),
+        operation_records=[first, second],
+        operation_toolpaths={},
+        selected_operation_id="history-b",
+        toolpath_result=None,
+        stock_simulation_result=None,
+        turning_simulation_result=None,
+        apply_operation_parameters=lambda _record: None,
+        calculate_toolpath=calculate,
+        refresh_stock_simulation_sequence=lambda: None,
+        refresh_operation_list=lambda selected_id=None: None,
+        refresh_scene=lambda **_kwargs: None,
+        refresh_project_tree=lambda: None,
+        file_label=QLabel(),
+    )
+
+    failures = MainWindow.recalculate_active_operation_history(instance)
+
+    assert failures == ["Вторая: траектория не была создана"]
+    assert instance.selected_operation_id == "history-a"
+    assert instance.toolpath_result == "valid-path"
+
+
 def test_toolpath_recalculation_invalidates_collision_report(qapp):
     summary = QLabel("Предыдущая проверка")
     summary.setStyleSheet("color: green")
