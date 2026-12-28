@@ -118,6 +118,8 @@ class MainWindow(QMainWindow):
         self.custom_tools = {}
         self.custom_turning_tools = {}
         self.operation_records = []
+        self.operation_records_by_mode = {"mill": [], "lathe": []}
+        self._active_operation_mode = None
         self.operation_toolpaths = {}
         self.selected_operation_id = None
         self.postprocessor_info = None
@@ -857,7 +859,49 @@ class MainWindow(QMainWindow):
         self.update_cutting_estimate()
         self.update_post_profiles()
         self.update_machine_capability_ui()
+        self._active_operation_mode = self.machine_type.currentData()
+        self.machine_type.currentIndexChanged.connect(self.switch_operation_mode)
         return panel
+
+    def switch_operation_mode(self, *_args):
+        """Keep milling and turning operation histories isolated when the machine changes."""
+        next_mode = self.machine_type.currentData()
+        previous_mode = self._active_operation_mode
+        if next_mode == previous_mode:
+            return
+
+        if previous_mode in self.operation_records_by_mode:
+            self.operation_records_by_mode[previous_mode] = list(self.operation_records)
+
+        self._active_operation_mode = next_mode
+        self.operation_records = list(
+            self.operation_records_by_mode.get(next_mode, [])
+        )
+        self.operation_count = len(self.operation_records)
+        self.selected_operation_id = None
+
+        # Toolpaths and stock are machine-mode-specific. Do not reuse stale
+        # geometry after changing between a block and a cylindrical setup.
+        self.operation_toolpaths = {}
+        self.toolpath_result = None
+        self.stock_result = None
+        self.wcs_origin = None
+        self.stock_simulation_result = None
+        self.turning_simulation_result = None
+        self.collision_report = None
+
+        self.refresh_operation_list()
+        self.refresh_project_tree()
+        self.refresh_scene(reset_camera=False)
+        self.stock_summary.setText(
+            "Режим станка изменён. История операций этого режима сохранена. "
+            "Пересчитайте заготовку перед построением траекторий."
+        )
+        self.file_label.setText(
+            "Активирован режим: "
+            + self.machine_type.currentText()
+            + ". Операции другого режима скрыты, но сохранены в проекте."
+        )
 
     def on_operation_selection_changed(self, row):
         selected = row >= 2 and row - 2 < len(self.operation_records)
@@ -1899,6 +1943,8 @@ class MainWindow(QMainWindow):
             self.operations_list.clear()
             self.operation_count = 0
             self.operation_records = []
+            self.operation_records_by_mode = {"mill": [], "lathe": []}
+            self._active_operation_mode = self.machine_type.currentData()
             self.operation_toolpaths = {}
             self.selected_operation_id = None
             self.operations_list.addItem("01 — CAD-модель импортирована")
@@ -2904,6 +2950,18 @@ class MainWindow(QMainWindow):
                 "turning_offset_number": int(self.turning_offset_number.value()),
             },
             "operations": list(self.operation_records),
+            "operation_histories": {
+                "mill": list(
+                    self.operation_records
+                    if self.machine_type.currentData() == "mill"
+                    else self.operation_records_by_mode.get("mill", [])
+                ),
+                "lathe": list(
+                    self.operation_records
+                    if self.machine_type.currentData() == "lathe"
+                    else self.operation_records_by_mode.get("lathe", [])
+                ),
+            },
             "fixtures": [
                 {
                     "fixture_id": fixture.fixture_id,
@@ -3098,9 +3156,26 @@ class MainWindow(QMainWindow):
             self.collision_summary.setText("Проверка не выполнялась для открытого проекта.")
             self.collision_summary.setStyleSheet("")
 
-            self.operation_records = normalize_operation_records(
-                data.get("operations", [])
-            )
+            saved_histories = data.get("operation_histories")
+            if saved_histories is not None:
+                self.operation_records_by_mode = {
+                    "mill": normalize_operation_records(saved_histories.get("mill", [])),
+                    "lathe": normalize_operation_records(saved_histories.get("lathe", [])),
+                }
+                active_mode = self.machine_type.currentData()
+                self.operation_records = list(
+                    self.operation_records_by_mode.get(active_mode, [])
+                )
+            else:
+                # Backward compatibility with projects saved before mode-specific histories.
+                self.operation_records = normalize_operation_records(
+                    data.get("operations", [])
+                )
+                self.operation_records_by_mode = {"mill": [], "lathe": []}
+                active_mode = self.machine_type.currentData()
+                if active_mode in self.operation_records_by_mode:
+                    self.operation_records_by_mode[active_mode] = list(self.operation_records)
+            self._active_operation_mode = self.machine_type.currentData()
             self.operation_toolpaths = {}
             self.operation_count = len(self.operation_records)
             self.refresh_operation_list()
