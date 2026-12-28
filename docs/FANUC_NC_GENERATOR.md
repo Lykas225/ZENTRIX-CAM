@@ -1,7 +1,7 @@
 # FANUC 3-axis NC generator — initial scope
 
 ZENTRIX CAM now contains its own deterministic FANUC-style NC text generator
-for the existing 3-axis face-raster preview operation.
+for supported 3-axis milling paths and validated rectangular drilling patterns.
 
 ## Supported output subset
 
@@ -25,7 +25,7 @@ Autodesk CPS files and is not a port of an Autodesk post.
 ## Deliberate restrictions
 
 - Only the fanuc_milling profile is accepted for NC export.
-- The milling writer accepts only milling mode and supported 2.5D milling paths.
+- The low-level single-operation writer emits linear 2.5D milling moves. The ordered sequence writer also supports validated rectangular drilling patterns and emits G81/G83 cycles for them.
 - A separate restricted turning writer accepts one OD longitudinal turning, one end-facing or one ID boring operation. It can also combine an ordered set of these operations when all use the same physical turning tool and shared T/geometry offset. The sequence inserts an M05 stop, retracts axially beyond the front CAD face, moves radially outside the stock envelope, then approaches the next operation. ID boring requires a manually specified existing bore diameter; grooving, parting and threading remain unsupported.
 - Mill-turn remains blocked.
 - G54 is the only supported work offset.

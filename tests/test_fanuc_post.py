@@ -556,7 +556,7 @@ def test_fanuc_sequence_exports_direct_drilling_as_g81():
     program, path, _operation, _stock = _drilling_fixture(False)
     cycle_lines = [
         line for line in program.splitlines()
-        if "G81" in line or " G83 " in line
+        if line.startswith("N") and (" G81 " in line or " G83 " in line)
     ]
     assert len(cycle_lines) == 1
     assert "G98 G81" in cycle_lines[0]
@@ -576,7 +576,7 @@ def test_fanuc_sequence_exports_full_retract_peck_drilling_as_g83():
     program, path, _operation, _stock = _drilling_fixture(True)
     cycle_lines = [
         line for line in program.splitlines()
-        if "G81" in line or " G83 " in line
+        if line.startswith("N") and (" G81 " in line or " G83 " in line)
     ]
     assert len(cycle_lines) == 1
     assert "G98 G83" in cycle_lines[0]
