@@ -103,3 +103,22 @@ def test_turning_tool_limit_validation_rejects_feed_overflow():
     tool = TURNING_TOOL_LIBRARY["turn_cnmg_right"]
     with pytest.raises(ValueError, match="Подача токарного инструмента"):
         validate_turning_tool_limits(tool, spindle_rpm=1000, feed_rate_mm_min=10**400)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("nose_radius_mm", True),
+        ("insert_thickness_mm", True),
+        ("clearance_angle_deg", False),
+        ("holder_width_mm", True),
+        ("holder_height_mm", True),
+        ("holder_length_mm", True),
+        ("max_feed_mm_min", "3000"),
+    ],
+)
+def test_turning_tool_record_rejects_coerced_numeric_values(field, value):
+    record = turning_tool_to_record(TURNING_TOOL_LIBRARY["turn_cnmg_right"])
+    record[field] = value
+    with pytest.raises(ValueError):
+        turning_tool_from_record(record)

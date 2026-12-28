@@ -102,3 +102,20 @@ def test_tool_validation_rejects_boolean_fractional_and_overflow_values(field, v
 
     with pytest.raises(ValueError, match=message):
         replace(sample_tool(), **{field: value}).validate()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("diameter_mm", True),
+        ("max_feed_mm_min", "2500"),
+        ("stickout_mm", True),
+        ("flute_count", 4.8),
+        ("max_rpm", 12000.9),
+    ],
+)
+def test_custom_tool_record_rejects_coerced_numeric_values(field, value):
+    record = tool_to_record(sample_tool())
+    record[field] = value
+    with pytest.raises(ValueError):
+        tool_from_record(record)
