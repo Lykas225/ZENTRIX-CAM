@@ -133,7 +133,10 @@ def generate_autodesk_apt(
         if previous_end is not None and math.dist(previous_end, start) > 1e-6:
             raise ValueError(f"Траектория разорвана перед движением {index}.")
         if math.dist(start, end) <= _TOL:
-            raise ValueError(f"Движение {index}: длина должна быть больше нуля.")
+            # Existing CAM generators may include no-op rapid records at the
+            # start of a pass. They carry no APT motion and are safely omitted.
+            previous_end = end
+            continue
         if move.motion == "rapid":
             changed_xy = (
                 abs(end[0] - start[0]) > _TOL

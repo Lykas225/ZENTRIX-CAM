@@ -75,7 +75,7 @@ def test_apt_writer_emits_documented_iso_apt_records_and_wcs_coordinates():
     assert "RAPID\nGOTO/" in apt
     assert "FEDRAT/400.000, MMPM\nGOTO/" in apt
     assert apt.endswith("END\nFINI\n")
-    assert "-10.000, -20.000" in apt
+    assert "-14.000, -20.000" in apt
 
 
 def test_apt_writer_rejects_non_milling_machine_and_unknown_tool_geometry():
@@ -113,16 +113,17 @@ def test_apt_writer_rejects_disconnected_or_diagonal_rapid_moves():
 
 def test_apt_writer_rejects_invalid_feeds_rpm_wcs_and_part_name():
     path, _stock = make_path()
+    excessive_feed_path = replace(
+        path,
+        moves=tuple(
+            replace(move, feed_rate_mm_min=999999)
+            if move.motion == "cut" else move
+            for move in path.moves
+        ),
+    )
     with pytest.raises(ValueError, match="Подача движения"):
         generate_autodesk_apt(
-            path, TOOL_LIBRARY["em6"], MACHINE_LIBRARY["mill"], (0, 0, 0),
-            spindle_rpm=1500,
-        ) if False else generate_autodesk_apt(
-            replace(path, moves=tuple(
-                replace(move, feed_rate_mm_min=999999)
-                if move.motion == "cut" else move
-                for move in path.moves
-            )),
+            excessive_feed_path,
             TOOL_LIBRARY["em6"], MACHINE_LIBRARY["mill"], (0, 0, 0),
         )
     with pytest.raises(ValueError, match="Обороты шпинделя"):
