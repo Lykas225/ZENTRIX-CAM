@@ -373,3 +373,24 @@ def test_fanuc_post_rejects_boolean_and_overflow_cut_feed():
 def test_fanuc_post_rejects_non_string_profile_id():
     with pytest.raises(ValueError):
         make_program(FanucPostConfig(post_profile_id=[]))
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        [],
+        {"id": [], "tool_id": "em10", "parameters": {
+            "spindle_rpm": 2000, "safe_clearance_mm": 5.0,
+        }},
+        {"id": "operation-1", "tool_id": [], "parameters": {
+            "spindle_rpm": 2000, "safe_clearance_mm": 5.0,
+        }},
+    ],
+)
+def test_multi_tool_sequence_rejects_malformed_operation_records(operation):
+    path, stock = sample_toolpath()
+    with pytest.raises(ValueError):
+        generate_fanuc_sequence_program(
+            [operation], {}, TOOL_LIBRARY, MACHINE_LIBRARY["mill"], stock,
+            get_wcs_origin(stock, "bottom_center"), {"em10": (1, 1)},
+        )
