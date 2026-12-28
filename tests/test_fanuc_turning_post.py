@@ -413,3 +413,17 @@ def test_id_sequence_retracts_from_bore_to_outside_stock_before_next_operation()
     assert safe_x > stock.dimensions[0]
     tool_check = next(i for i, line in enumerate(lines) if i > transition_m05 and line == "T0404")
     assert tool_check > transition_m05 + 2
+
+
+@pytest.mark.parametrize(
+    "point",
+    [
+        (True, 0.0, 0.0),
+        (0.0, "1.0", 0.0),
+    ],
+)
+def test_turning_post_rejects_boolean_and_text_coordinates(point):
+    from zentrix_cam.fanuc_turning_post import _finite_point
+
+    with pytest.raises(ValueError, match="координаты"):
+        _finite_point(point, "Некорректная точка")
