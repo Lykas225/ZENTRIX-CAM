@@ -399,3 +399,52 @@ def test_multi_tool_sequence_rejects_malformed_operation_records(operation):
             [operation], {}, TOOL_LIBRARY, MACHINE_LIBRARY["mill"], stock,
             get_wcs_origin(stock, "bottom_center"), {"em10": (1, 1)},
         )
+
+
+@pytest.mark.parametrize(
+    "invalid_profile_id",
+    [[], {}],
+)
+def test_fanuc_post_rejects_unhashable_profile_identifier(invalid_profile_id):
+    with pytest.raises(ValueError):
+        make_program(FanucPostConfig(post_profile_id=invalid_profile_id))
+
+
+@pytest.mark.parametrize(
+    "invalid_clearance",
+    [True, False, "1.0", float("nan"), 0.0, 100001.0],
+)
+def test_multi_tool_sequence_rejects_invalid_clearance_values(invalid_clearance):
+    path, stock = sample_toolpath()
+    # Make the path match the numeric value of the malformed values when
+    # coercion would otherwise accept them.
+    path = generate_facing_toolpath(
+        stock,
+        TOOL_LIBRARY["em10"],
+        total_depth_mm=1.0,
+        depth_per_pass_mm=0.5,
+        feed_rate_mm_min=600.0,
+        spindle_rpm=2000,
+        safe_clearance_mm=1.0,
+    )
+    operation = {
+        "id": "invalid-clearance",
+        "name": "Invalid clearance",
+        "operation_type": "facing",
+        "tool_id": "em10",
+        "parameters": {
+            "spindle_rpm": 2000,
+            "safe_clearance_mm": invalid_clearance,
+        },
+    }
+
+    with pytest.raises(ValueError, match="безопасного зазора"):
+        generate_fanuc_sequence_program(
+            [operation],
+            {operation["id"]: path},
+            TOOL_LIBRARY,
+            MACHINE_LIBRARY["mill"],
+            stock,
+            get_wcs_origin(stock, "bottom_center"),
+            {"em10": (1, 1)},
+        )
