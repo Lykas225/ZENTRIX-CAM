@@ -1004,3 +1004,57 @@ def test_refresh_turning_stock_simulation_reports_missing_or_invalid_paths(qapp,
     assert instance.turning_simulation_error == "недопустимая траектория"
     assert "недопустимая траектория" in instance.stock_summary.text()
     assert "недоступен" in instance.file_label.text()
+
+def test_move_selected_turning_operation_rebuilds_profile_in_new_history_order(qapp, monkeypatch):
+    import zentrix_cam.main as main_module
+
+    first = make_operation_record(
+        "turning_od", {"target_diameter_mm": 27.0},
+        "turn_cnmg_right", "OD", "move-first",
+    )
+    second = make_operation_record(
+        "turning_facing", {"turning_face": "front"},
+        "turn_cnmg_right", "Face", "move-second",
+    )
+    first_path, second_path = object(), object()
+    expected = SimpleNamespace(
+        removed_volume_mm3=100.0, remaining_volume_mm3=900.0, warnings=(),
+    )
+    simulated_orders = []
+
+    def simulate(_stock, steps, resolution_mm):
+        simulated_orders.append([step[0] for step in steps])
+        assert resolution_mm == pytest.approx(0.5)
+        return expected
+
+    monkeypatch.setattr(main_module, "simulate_turning_stock_sequence", simulate)
+    machine = QComboBox()
+    machine.addItem("Токарный", "lathe")
+    instance = SimpleNamespace(
+        machine_type=machine,
+        stock_result=object(),
+        operation_records=[first, second],
+        operation_toolpaths={"move-first": first_path, "move-second": second_path},
+        selected_operation_id="move-first",
+        selected_operation_index=lambda: 0,
+        collision_report=object(),
+        collision_summary=QLabel(),
+        stock_simulation_result=None,
+        turning_simulation_result=None,
+        turning_simulation_error=None,
+        stock_summary=QLabel(),
+        file_label=QLabel(),
+        refresh_operation_list=lambda selected_id=None: None,
+        refresh_stock_simulation_sequence=lambda: MainWindow.refresh_stock_simulation_sequence(instance),
+        refresh_scene=lambda **_kwargs: None,
+        refresh_project_tree=lambda: None,
+    )
+
+    MainWindow.move_selected_operation(instance, 1)
+
+    assert [record["id"] for record in instance.operation_records] == [
+        "move-second", "move-first",
+    ]
+    assert simulated_orders == [[second_path, first_path]]
+    assert instance.turning_simulation_result is expected
+    assert "Порядок операций изменён" in instance.file_label.text()
