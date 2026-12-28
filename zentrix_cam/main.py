@@ -1767,7 +1767,8 @@ class MainWindow(QMainWindow):
     def update_nc_export_availability(self):
         """Enable only the native NC preview that is actually wired for this machine/profile."""
         machine_type = self.machine_type.currentData()
-        profile_id = self.post_profile_combo.currentData()
+        profile_combo = getattr(self, "post_profile_combo", None)
+        profile_id = profile_combo.currentData() if profile_combo is not None else None
         supported_profiles = {
             "mill": "fanuc_milling",
             "lathe": "fanuc_turning",

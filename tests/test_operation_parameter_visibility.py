@@ -168,6 +168,23 @@ def _machine_capability_instance(machine_type):
     )
 
 @pytest.mark.parametrize("machine_type", ["lathe", "mill_turn"])
+
+
+def test_nc_export_fails_closed_when_profile_selector_is_missing(qapp):
+    machine = QComboBox()
+    machine.addItem("Фрезерный", "mill")
+    button = QPushButton()
+    instance = SimpleNamespace(
+        machine_type=machine,
+        export_nc_button=button,
+    )
+
+    MainWindow.update_nc_export_availability(instance)
+
+    assert not button.isEnabled()
+    assert "НЕДОСТУПЕН" in button.text()
+
+
 def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
     instance = _machine_capability_instance(machine_type)
 
