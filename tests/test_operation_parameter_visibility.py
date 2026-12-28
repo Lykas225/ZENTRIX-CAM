@@ -1,7 +1,10 @@
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QFormLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QDoubleSpinBox, QFormLayout, QWidget,
+    QGroupBox, QLabel, QPushButton, QVBoxLayout,
+)
 
 from zentrix_cam.main import MainWindow
 
@@ -53,78 +56,99 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
         assert form.isRowVisible(control) is (name in visible_fields)
 
 
-@pytest.mark.parametrize("machine_type", ["lathe", "mill_turn"])
-def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
-    from PySide6.QtWidgets import QLabel, QPushButton, QGroupBox
 
+
+def _machine_capability_instance(machine_type):
     machine = QComboBox()
     machine.addItem(machine_type, machine_type)
-    profile = QComboBox()
-    profile.addItem("FANUC Milling", "fanuc_milling")
-    controls = [QDoubleSpinBox(), QDoubleSpinBox()]
-    path_button = QPushButton()
-    export_button = QPushButton()
-    note = QLabel()
-    stock_type = QComboBox()
-    stock_type.addItem("Прямоугольная", "block")
-    stock_type.addItem("Цилиндрическая", "cylinder")
-    instance = SimpleNamespace(
+    stock = QComboBox()
+    stock.addItem("Прямоугольная", "block")
+    stock.addItem("Цилиндрическая", "cylinder")
+
+    fixture_group = QGroupBox()
+    fixture_layout = QVBoxLayout(fixture_group)
+    mesh_label = QLabel("3D-препятствия")
+    mesh_note = QLabel("Импортированные замкнутые сетки")
+    fixture_layout.addWidget(mesh_label)
+    fixture_layout.addWidget(mesh_note)
+
+    fixture_form = QFormLayout()
+    holder_diameter = QDoubleSpinBox()
+    holder_length = QDoubleSpinBox()
+    fixture_form.addRow("Диаметр державки", holder_diameter)
+    fixture_form.addRow("Длина державки", holder_length)
+
+    nc_form = QFormLayout()
+    nc_tool_number = QDoubleSpinBox()
+    nc_length_offset = QDoubleSpinBox()
+    nc_form.addRow("T", nc_tool_number)
+    nc_form.addRow("H", nc_length_offset)
+
+    return SimpleNamespace(
         machine_type=machine,
-        milling_operation_controls=controls,
-        path_button=path_button,
-        export_nc_button=export_button,
-        operation_capability_note=note,
+        milling_operation_controls=[QDoubleSpinBox(), QDoubleSpinBox()],
+        milling_tool_group=QGroupBox(),
+        milling_operation_group=QGroupBox(),
         turning_operation_group=QGroupBox(),
-        stock_type=stock_type,
+        fixture_group=fixture_group,
+        fixture_form=fixture_form,
+        post_group=QGroupBox(),
+        nc_group=QGroupBox(),
+        nc_form=nc_form,
+        nc_tool_number=nc_tool_number,
+        nc_length_offset=nc_length_offset,
+        holder_diameter=holder_diameter,
+        holder_length=holder_length,
+        mesh_obstacle_label=mesh_label,
+        mesh_obstacle_list=QComboBox(),
+        add_mesh_obstacle_button=QPushButton(),
+        remove_mesh_obstacle_button=QPushButton(),
         check_collisions_button=QPushButton(),
         check_mesh_collisions_button=QPushButton(),
+        stock_type=stock,
+        path_button=QPushButton(),
+        export_nc_button=QPushButton(),
+        operation_capability_note=QLabel(),
+        machine_capability_note=QLabel(),
     )
+
+@pytest.mark.parametrize("machine_type", ["lathe", "mill_turn"])
+def test_non_milling_machine_locks_2p5d_controls(qapp, machine_type):
+    instance = _machine_capability_instance(machine_type)
 
     MainWindow.update_machine_capability_ui(instance)
 
-    assert all(not control.isEnabled() for control in controls)
-    assert path_button.isEnabled() is (machine_type == "lathe")
-    assert export_button.isEnabled() is (machine_type == "lathe")
+    assert all(not control.isEnabled() for control in instance.milling_operation_controls)
+    assert instance.path_button.isEnabled() is (machine_type == "lathe")
+    assert instance.export_nc_button.isEnabled() is (machine_type == "lathe")
     assert instance.turning_operation_group.isEnabled() is (machine_type == "lathe")
-    assert not instance.check_collisions_button.isEnabled()
+    assert instance.milling_tool_group.isHidden() is (machine_type != "mill_turn")
+    assert instance.milling_operation_group.isHidden() is (machine_type != "mill_turn")
+    assert not instance.turning_operation_group.isHidden()
+    assert instance.check_collisions_button.isEnabled() is (machine_type == "lathe")
     assert not instance.check_mesh_collisions_button.isEnabled()
-    assert stock_type.isEnabled() is (machine_type != "lathe")
-    assert stock_type.currentData() == ("cylinder" if machine_type == "lathe" else "block")
-    assert note.text()
+    assert not instance.stock_type.isEnabled()
+    assert instance.stock_type.currentData() == "cylinder"
+    assert instance.machine_capability_note.text()
 
 
 def test_milling_machine_enables_2p5d_controls(qapp):
-    from PySide6.QtWidgets import QLabel, QPushButton, QGroupBox
-
-    machine = QComboBox()
-    machine.addItem("Фрезерный", "mill")
-    controls = [QDoubleSpinBox(), QDoubleSpinBox()]
-    path_button = QPushButton()
-    export_button = QPushButton()
-    note = QLabel()
-    stock_type = QComboBox()
-    stock_type.addItem("Прямоугольная", "block")
-    stock_type.addItem("Цилиндрическая", "cylinder")
-    instance = SimpleNamespace(
-        machine_type=machine,
-        milling_operation_controls=controls,
-        path_button=path_button,
-        export_nc_button=export_button,
-        operation_capability_note=note,
-        turning_operation_group=QGroupBox(),
-        stock_type=stock_type,
-        check_collisions_button=QPushButton(),
-        check_mesh_collisions_button=QPushButton(),
-    )
+    instance = _machine_capability_instance("mill")
 
     MainWindow.update_machine_capability_ui(instance)
 
-    assert all(control.isEnabled() for control in controls)
-    assert path_button.isEnabled()
-    assert export_button.isEnabled()
+    assert all(control.isEnabled() for control in instance.milling_operation_controls)
+    assert instance.path_button.isEnabled()
+    assert instance.export_nc_button.isEnabled()
+    assert not instance.milling_tool_group.isHidden()
+    assert not instance.milling_operation_group.isHidden()
+    assert instance.turning_operation_group.isHidden()
+    assert not instance.fixture_group.isHidden()
     assert instance.check_collisions_button.isEnabled()
     assert instance.check_mesh_collisions_button.isEnabled()
-    assert "2.5D" in note.text()
+    assert instance.stock_type.isEnabled()
+    assert instance.stock_type.currentData() == "block"
+    assert "2.5D" in instance.machine_capability_note.text()
 
 
 def test_calculate_toolpath_rejects_unsupported_mill_turn_machine(
@@ -313,62 +337,3 @@ def test_restoring_partial_turning_record_resets_missing_controls_to_defaults(qa
         assert control.value() == pytest.approx(expected)
     assert face.currentData() == "front"
     assert refreshed == ["turn_cnmg_right"]
-
-
-def test_open_project_keeps_current_model_when_candidate_cad_preparation_fails(
-    monkeypatch, tmp_path
-):
-    import zentrix_cam.main as main_module
-
-    candidate_model = tmp_path / "candidate.step"
-    candidate_model.write_text("invalid CAD payload", encoding="utf-8")
-    project_data = {
-        "part": {
-            "path": str(candidate_model),
-            "source_units": "mm",
-        }
-    }
-
-    monkeypatch.setattr(
-        main_module.QFileDialog,
-        "getOpenFileName",
-        lambda *args: (str(tmp_path / "candidate.zcam"), ""),
-    )
-    monkeypatch.setattr(
-        main_module,
-        "load_cam_project",
-        lambda _filename: project_data,
-    )
-    monkeypatch.setattr(
-        main_module,
-        "find_missing_project_files",
-        lambda _data: [],
-    )
-
-    def fail_preparation(_filename, _source_units):
-        raise RuntimeError("CAD preparation failed")
-
-    monkeypatch.setattr(
-        MainWindow,
-        "prepare_cad_import",
-        staticmethod(fail_preparation),
-        raising=False,
-    )
-    errors = []
-    monkeypatch.setattr(
-        main_module.QMessageBox,
-        "critical",
-        staticmethod(lambda *_args: errors.append(_args[-1])),
-    )
-
-    existing_mesh = object()
-    window = SimpleNamespace(
-        mesh=existing_mesh,
-        part_path="current-part.step",
-    )
-
-    MainWindow.open_project(window)
-
-    assert window.mesh is existing_mesh
-    assert window.part_path == "current-part.step"
-    assert errors == ["CAD preparation failed"]

@@ -1,12 +1,13 @@
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLabel, QFormLayout, QGroupBox, QMessageBox
+from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLabel, QFormLayout, QGroupBox, QMessageBox, QScrollArea
 
 from zentrix_cam.cam_library import MACHINE_LIBRARY
 from zentrix_cam.cam_operations import make_operation_record, TURNING_PREVIEW_TOOL_ID
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.turning_tools import TURNING_TOOL_LIBRARY
+from zentrix_cam.turning_tool_dialog import TurningToolDialog
 from zentrix_cam.main import MainWindow
 
 
@@ -267,8 +268,14 @@ class _FakeControl:
     def setText(self, value):
         self.text_value = value
 
+    def setTitle(self, value):
+        self.title_value = value
+
     def findData(self, value):
         return 0 if value == "cylinder" else -1
+
+    def currentData(self):
+        return getattr(self, "data_value", None)
 
 
 def _capability_ui_instance(machine_type):
@@ -276,12 +283,28 @@ def _capability_ui_instance(machine_type):
         machine_type=SimpleNamespace(currentData=lambda: machine_type),
         milling_operation_controls=[_FakeControl(), _FakeControl()],
         turning_operation_group=_FakeControl(),
+        milling_operation_group=_FakeControl(),
+        milling_tool_group=_FakeControl(),
+        fixture_group=_FakeControl(),
+        post_group=_FakeControl(),
+        nc_group=_FakeControl(),
+        nc_form=SimpleNamespace(setRowVisible=lambda *_args: None),
+        fixture_form=SimpleNamespace(setRowVisible=lambda *_args: None),
+        nc_tool_number=_FakeControl(),
+        nc_length_offset=_FakeControl(),
+        holder_diameter=_FakeControl(),
+        holder_length=_FakeControl(),
+        mesh_obstacle_label=SimpleNamespace(setVisible=lambda *_args: None, parentWidget=lambda: None),
+        mesh_obstacle_list=_FakeControl(),
+        add_mesh_obstacle_button=_FakeControl(),
+        remove_mesh_obstacle_button=_FakeControl(),
         check_collisions_button=_FakeControl(),
         check_mesh_collisions_button=_FakeControl(),
         stock_type=_FakeControl(),
         path_button=_FakeControl(),
         export_nc_button=_FakeControl(),
         operation_capability_note=_FakeControl(),
+        machine_capability_note=_FakeControl(),
     )
 
 
@@ -297,7 +320,11 @@ def test_lathe_capability_note_matches_available_turning_strategies(qapp):
     assert "одной операции" in instance.operation_capability_note.text_value
     assert "одним инструментом и корректором" in instance.operation_capability_note.text_value
     assert instance.turning_operation_group.enabled is True
-    assert instance.check_collisions_button.enabled is False
+    assert instance.check_collisions_button.enabled is True
+    assert instance.fixture_group.visible is True
+    assert instance.milling_tool_group.visible is False
+    assert instance.milling_operation_group.visible is False
+    assert instance.turning_operation_group.visible is True
 
 
 def test_mill_turn_remains_explicitly_locked_until_kinematics_exist(qapp):
@@ -309,6 +336,11 @@ def test_mill_turn_remains_explicitly_locked_until_kinematics_exist(qapp):
     assert all(not control.enabled for control in instance.milling_operation_controls)
     assert "Mill/Turn пока не поддерживается" in instance.operation_capability_note.text_value
     assert "оси C" in instance.operation_capability_note.text_value
+    assert instance.milling_tool_group.visible is True
+    assert instance.milling_operation_group.visible is True
+    assert instance.turning_operation_group.visible is True
+    assert instance.fixture_group.visible is False
+    assert instance.path_button.enabled is False
 
 
 def _turning_preview_instance(machine, controls):
@@ -562,3 +594,28 @@ def test_changing_selected_operation_invalidates_collision_report(qapp):
     assert instance.collision_report is None
     assert "Проверку столкновений выполните повторно" in summary.text()
     assert summary.styleSheet() == ""
+
+
+def test_turning_tool_dialog_uses_scrollable_content(qapp):
+    dialog = TurningToolDialog()
+
+    scroll = dialog.findChild(QScrollArea)
+
+    assert scroll is not None
+    assert scroll.widgetResizable()
+    assert scroll.verticalScrollBarPolicy().name == "ScrollBarAsNeeded"
+
+
+def test_milling_mode_shows_only_milling_workbench(qapp):
+    instance = _capability_ui_instance("mill")
+
+    MainWindow.update_machine_capability_ui(instance)
+
+    assert instance.milling_tool_group.visible is True
+    assert instance.milling_operation_group.visible is True
+    assert instance.turning_operation_group.visible is False
+    assert instance.fixture_group.visible is True
+    assert instance.nc_group.visible is True
+    assert instance.path_button.enabled is True
+    assert instance.export_nc_button.enabled is True
+    assert instance.stock_type.enabled is True

@@ -1,9 +1,11 @@
 """Editor for validated turning inserts and holders."""
 from __future__ import annotations
 import uuid
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
     QGroupBox, QLabel, QLineEdit, QMessageBox, QSpinBox, QVBoxLayout,
+    QScrollArea, QWidget,
 )
 from zentrix_cam.turning_tools import (
     INSERT_SHAPES, TurningToolDefinition, validate_custom_turning_tool_name,
@@ -16,12 +18,24 @@ class TurningToolDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Токарный инструмент · ZENTRIX CAM")
         self.setMinimumWidth(520)
+        self.setMaximumHeight(740)
+        self.resize(600, 660)
         self.setModal(True)
         self._existing = dict(existing or {})
         self._existing_tools = dict(existing_tools or {})
         self.result_tool = None
         self.tool_id = self._existing.get("tool_id") or f"turn_custom_{uuid.uuid4().hex}"
         root = QVBoxLayout(self)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(12)
+        scroll.setWidget(content)
+        root.addWidget(scroll, 1)
 
         identity = QGroupBox("ПЛАСТИНА И ИДЕНТИФИКАЦИЯ")
         form = QFormLayout(identity)
@@ -39,7 +53,7 @@ class TurningToolDialog(QDialog):
         form.addRow("Обозначение пластины:", self.insert_code)
         form.addRow("Форма:", self.shape)
         form.addRow("Направление:", self.hand)
-        root.addWidget(identity)
+        content_layout.addWidget(identity)
 
         geometry = QGroupBox("ГЕОМЕТРИЯ ПЛАСТИНЫ")
         gf = QFormLayout(geometry)
@@ -51,7 +65,7 @@ class TurningToolDialog(QDialog):
         gf.addRow("Вписанная окружность:", self.inscribed_circle)
         gf.addRow("Толщина:", self.thickness)
         gf.addRow("Задний угол:", self.clearance)
-        root.addWidget(geometry)
+        content_layout.addWidget(geometry)
 
         holder = QGroupBox("ДЕРЖАВКА И ОГРАНИЧЕНИЯ")
         hf = QFormLayout(holder)
@@ -73,11 +87,11 @@ class TurningToolDialog(QDialog):
             ("Максимальная подача:", self.max_feed),
         ):
             hf.addRow(label, widget)
-        root.addWidget(holder)
+        content_layout.addWidget(holder)
 
         note = QLabel("Геометрия сохраняется в проекте. Компенсация радиуса вершины, преобразование ориентации под револьвер и 3D-проверка державки пока не выполняются.")
         note.setWordWrap(True)
-        root.addWidget(note)
+        content_layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Save).setText("СОХРАНИТЬ")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("ОТМЕНА")

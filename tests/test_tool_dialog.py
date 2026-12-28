@@ -3,7 +3,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QScrollArea
 
 from zentrix_cam.cam_library import MACHINE_LIBRARY, MATERIAL_LIBRARY
 from zentrix_cam.tool_dialog import CustomToolDialog
@@ -90,3 +90,13 @@ def test_custom_tool_dialog_rejects_empty_name(qapp):
 
     with pytest.raises(ValueError, match="название"):
         dialog.build_tool()
+
+
+def test_custom_tool_dialog_uses_scrollable_content(qapp):
+    dialog = make_dialog()
+
+    scroll = dialog.findChild(QScrollArea)
+
+    assert scroll is not None
+    assert scroll.widgetResizable()
+    assert scroll.verticalScrollBarPolicy().name == "ScrollBarAsNeeded"

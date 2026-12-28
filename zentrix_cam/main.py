@@ -104,8 +104,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("ZENTRIX CAM")
-        self.resize(1600, 1000)
-        self.setMinimumSize(1280, 760)
+        self.resize(1500, 920)
+        self.setMinimumSize(1100, 680)
 
         self.mesh = None
         self.part_path = None
@@ -225,6 +225,8 @@ class MainWindow(QMainWindow):
         work_area.addWidget(self.viewport_frame, 1)
         setup_scroll = QScrollArea()
         setup_scroll.setWidgetResizable(True)
+        setup_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        setup_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         setup_scroll.setMinimumWidth(330)
         setup_scroll.setMaximumWidth(390)
         setup_scroll.setWidget(self.build_setup_panel())
@@ -425,7 +427,12 @@ class MainWindow(QMainWindow):
         self.controller_label.setStyleSheet("font-weight: 700; color: #78b9f1;")
         machine_form.addRow("Тип станка:", self.machine_type)
         machine_form.addRow("Система ЧПУ:", self.controller_label)
+        self.machine_capability_note = QLabel()
+        self.machine_capability_note.setObjectName("muted")
+        self.machine_capability_note.setWordWrap(True)
+        machine_form.addRow(self.machine_capability_note)
         layout.addWidget(machine_group)
+        self.machine_group = machine_group
 
         stock_group = QGroupBox("ЗАГОТОВКА И МАТЕРИАЛ")
         stock_form = QFormLayout(stock_group)
@@ -452,6 +459,7 @@ class MainWindow(QMainWindow):
         stock_form.addRow("Единицы исходной модели:", self.source_units)
         stock_form.addRow("Припуск:", self.allowance)
         layout.addWidget(stock_group)
+        self.stock_group = stock_group
 
         wcs_group = QGroupBox("РАБОЧИЙ НУЛЬ (WCS)")
         wcs_form = QFormLayout(wcs_group)
@@ -462,6 +470,7 @@ class MainWindow(QMainWindow):
         self.wcs_mode.addItem("Нижний левый угол", "lower_corner")
         wcs_form.addRow("Положение G54:", self.wcs_mode)
         layout.addWidget(wcs_group)
+        self.wcs_group = wcs_group
 
         tool_group = QGroupBox("ИНСТРУМЕНТ")
         tool_form = QFormLayout(tool_group)
@@ -485,6 +494,7 @@ class MainWindow(QMainWindow):
         tool_form.addRow("Инструмент:", self.tool_combo)
         tool_form.addRow("Оснастка:", self.tool_description)
         layout.addWidget(tool_group)
+        self.milling_tool_group = tool_group
 
         fixture_group = QGroupBox("ЗАЖИМЫ И ПРОВЕРКА СТОЛКНОВЕНИЙ")
         fixture_layout = QVBoxLayout(fixture_group)
@@ -500,6 +510,7 @@ class MainWindow(QMainWindow):
         fixture_buttons.addWidget(self.remove_fixture_button)
         fixture_layout.addLayout(fixture_buttons)
         fixture_form = QFormLayout()
+        self.fixture_form = fixture_form
         self.holder_diameter = self.make_spin(1.0, 500.0, 30.0, 1.0, 2, " мм")
         self.holder_length = self.make_spin(1.0, 1000.0, 40.0, 1.0, 2, " мм")
         self.collision_clearance = self.make_spin(0.0, 100.0, 1.0, 0.5, 2, " мм")
@@ -526,6 +537,7 @@ class MainWindow(QMainWindow):
         fixture_layout.addWidget(fixture_note)
 
         mesh_obstacle_label = QLabel("3D-препятствия · STEP / IGES / STL / IPT")
+        self.mesh_obstacle_label = mesh_obstacle_label
         mesh_obstacle_label.setObjectName("muted")
         fixture_layout.addWidget(mesh_obstacle_label)
         self.mesh_obstacle_list = QListWidget()
@@ -551,6 +563,7 @@ class MainWindow(QMainWindow):
         mesh_note.setWordWrap(True)
         fixture_layout.addWidget(mesh_note)
         layout.addWidget(fixture_group)
+        self.fixture_group = fixture_group
 
         post_group = QGroupBox("ПОСТПРОЦЕССОР")
         post_layout = QVBoxLayout(post_group)
@@ -578,6 +591,7 @@ class MainWindow(QMainWindow):
         self.postprocessor_button.clicked.connect(self.choose_postprocessor)
         post_layout.addWidget(self.postprocessor_button)
         layout.addWidget(post_group)
+        self.post_group = post_group
 
         nc_group = QGroupBox("ВЫПУСК FANUC NC — 3 ОСИ")
         nc_form = QFormLayout(nc_group)
@@ -601,8 +615,10 @@ class MainWindow(QMainWindow):
         nc_note.setWordWrap(True)
         nc_form.addRow(nc_note)
         layout.addWidget(nc_group)
+        self.nc_group = nc_group
+        self.nc_form = nc_form
 
-        operation_group = QGroupBox("ОПЕРАЦИЯ 2.5D")
+        operation_group = QGroupBox("ФРЕЗЕРНЫЕ ОПЕРАЦИИ 2.5D")
         self.operation_form = QFormLayout(operation_group)
         operation_form = self.operation_form
 
@@ -683,6 +699,7 @@ class MainWindow(QMainWindow):
             self.cutting_estimate,
         ]
         layout.addWidget(operation_group)
+        self.milling_operation_group = operation_group
 
         turning_group = QGroupBox("ТОКАРНЫЕ ОПЕРАЦИИ")
         turning_form = QFormLayout(turning_group)
@@ -1660,51 +1677,95 @@ class MainWindow(QMainWindow):
             self.tool_combo.setCurrentIndex(index)
 
     def update_machine_capability_ui(self, *_args):
-        """Lock 2.5D milling controls unless a milling machine is selected."""
+        """Show only controls belonging to the selected machine mode."""
         machine_type = self.machine_type.currentData()
         milling_enabled = machine_type == "mill"
         turning_enabled = machine_type == "lathe"
+        mill_turn_selected = machine_type == "mill_turn"
+        supported_mode = milling_enabled or turning_enabled
+
+        # A combined machine displays both workbenches, but keeps them locked
+        # until C-axis / driven-tool kinematics and synchronized post support exist.
+        self.milling_tool_group.setVisible(milling_enabled or mill_turn_selected)
+        self.milling_tool_group.setEnabled(milling_enabled)
+        self.milling_operation_group.setVisible(milling_enabled or mill_turn_selected)
+        self.milling_operation_group.setEnabled(milling_enabled)
+        self.turning_operation_group.setVisible(turning_enabled or mill_turn_selected)
+        self.turning_operation_group.setEnabled(turning_enabled)
+
         for control in self.milling_operation_controls:
             control.setEnabled(milling_enabled)
-        self.turning_operation_group.setEnabled(turning_enabled)
-        self.turning_operation_group.setVisible(turning_enabled)
-        self.check_collisions_button.setEnabled(milling_enabled)
+
+        self.fixture_group.setVisible(not mill_turn_selected)
+        self.fixture_group.setEnabled(supported_mode)
+        self.check_collisions_button.setEnabled(supported_mode)
         self.check_mesh_collisions_button.setEnabled(milling_enabled)
-        stock_index = self.stock_type.findData("cylinder")
-        if turning_enabled and stock_index >= 0:
+        for widget in (
+            self.mesh_obstacle_label, self.mesh_obstacle_list,
+            self.add_mesh_obstacle_button, self.remove_mesh_obstacle_button,
+            self.check_mesh_collisions_button,
+        ):
+            widget.setVisible(milling_enabled)
+        mesh_note = self.mesh_obstacle_label.parentWidget()
+        if mesh_note is not None:
+            for label in mesh_note.findChildren(QLabel):
+                if "Импортированные замкнутые сетки" in label.text():
+                    label.setVisible(milling_enabled)
+
+        # Holder dimensions in the fixture checker describe a milling holder;
+        # turning uses the insert and holder dimensions stored with its tool.
+        self.fixture_form.setRowVisible(self.holder_diameter, milling_enabled)
+        self.fixture_form.setRowVisible(self.holder_length, milling_enabled)
+
+        self.post_group.setEnabled(supported_mode)
+        self.nc_group.setVisible(supported_mode)
+        self.nc_group.setEnabled(supported_mode)
+        self.nc_group.setTitle(
+            "ВЫПУСК FANUC NC — ТОЧЕНИЕ" if turning_enabled
+            else "ВЫПУСК FANUC NC — ФРЕЗЕРОВАНИЕ"
+        )
+        self.nc_form.setRowVisible(self.nc_tool_number, supported_mode)
+        self.nc_form.setRowVisible(self.nc_length_offset, milling_enabled)
+
+        stock_id = "cylinder" if (turning_enabled or mill_turn_selected) else "block"
+        stock_index = self.stock_type.findData(stock_id)
+        if stock_index >= 0 and self.stock_type.currentData() != stock_id:
             self.stock_type.setCurrentIndex(stock_index)
-        self.stock_type.setEnabled(not turning_enabled)
-        self.path_button.setEnabled(milling_enabled or turning_enabled)
+        self.stock_type.setEnabled(milling_enabled)
+
+        self.path_button.setEnabled(supported_mode)
         self.path_button.setText(
             "РАССЧИТАТЬ ТОКАРНУЮ ОПЕРАЦИЮ" if turning_enabled
-            else "РАССЧИТАТЬ ТРАЕКТОРИЮ"
+            else "РАССЧИТАТЬ ТРАЕКТОРИЮ" if milling_enabled
+            else "РАСЧЁТ MILL-TURN ПОКА НЕДОСТУПЕН"
         )
-        self.export_nc_button.setEnabled(milling_enabled or turning_enabled)
+        self.export_nc_button.setEnabled(supported_mode)
         self.export_nc_button.setText(
             "СФОРМИРОВАТЬ FANUC TURNING NC (PREVIEW)" if turning_enabled
-            else "СФОРМИРОВАТЬ FANUC NC (ПРЕДПРОСМОТР)"
+            else "СФОРМИРОВАТЬ FANUC MILLING NC (ПРЕДПРОСМОТР)" if milling_enabled
+            else "MILL-TURN NC ПОКА НЕДОСТУПЕН"
         )
 
-        if machine_type == "lathe":
+        if turning_enabled:
             message = (
-                "Доступны предварительные OD-продольное точение, торцевание и "
-                "ID-расточка при заданном предварительном отверстии. Канавки, "
-                "отрезка, резьба и профилирование не реализованы. FANUC NC "
-                "формируется для одной операции либо последовательности операций "
-                "с одним инструментом и корректором; это остаётся preview."
+                "ТОКАРНЫЙ РЕЖИМ: показаны токарные инструменты, заготовка вращения, "
+                "OD/торцевание/ID и токарный FANUC preview. Фрезерные стратегии и "
+                "библиотека фрез скрыты. Канавки, отрезка и резьба ещё не реализованы."
             )
-        elif machine_type == "mill_turn":
+        elif mill_turn_selected:
             message = (
-                "Режим Mill/Turn пока не поддерживается: нет стратегий "
-                "приводного инструмента, оси C и синхронизации шпинделей. "
-                "Операции 2.5D заблокированы до реализации кинематики."
+                "MILL-TURN: отображаются обе группы операций, но расчёт и NC-экспорт "
+                "заблокированы до реализации приводного инструмента, оси C/Y, "
+                "синхронизации шпинделей и кинематической проверки."
             )
         else:
             message = (
-                "Доступны только ограниченные 2.5D фрезерные стратегии. "
-                "Проверьте установку, оснастку и траекторию отдельно."
+                "ФРЕЗЕРНЫЙ РЕЖИМ: показаны фрезерные инструменты, фрезерные операции, "
+                "зажимы и фрезерный FANUC preview. Токарные инструменты и операции скрыты. "
+                "Доступные стратегии первой версии ограничены 2.5D."
             )
         self.operation_capability_note.setText(message)
+        self.machine_capability_note.setText(message)
 
     def update_operation_parameter_visibility(self, *_args):
         """Show only parameters that apply to the selected 2.5D strategy."""

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import uuid
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -19,6 +20,8 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QTextEdit,
     QVBoxLayout,
+    QScrollArea,
+    QWidget,
 )
 
 from zentrix_cam.cam_library import (
@@ -79,6 +82,8 @@ class CustomToolDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Библиотека инструментов · ZENTRIX CAM")
         self.setMinimumWidth(560)
+        self.setMaximumHeight(740)
+        self.resize(620, 680)
         self.setModal(True)
         self._existing = dict(existing or {})
         self._material = material
@@ -87,7 +92,17 @@ class CustomToolDialog(QDialog):
         self.result_tool: ToolDefinition | None = None
 
         root = QVBoxLayout(self)
-        root.setSpacing(12)
+        root.setSpacing(10)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(12)
+        scroll.setWidget(content)
+        root.addWidget(scroll, 1)
 
         identity_group = QGroupBox("ИДЕНТИФИКАЦИЯ")
         identity_form = QFormLayout(identity_group)
@@ -100,7 +115,7 @@ class CustomToolDialog(QDialog):
         self.kind_combo.setCurrentIndex(max(0, kind_index))
         identity_form.addRow("Название:", self.name_edit)
         identity_form.addRow("Тип:", self.kind_combo)
-        root.addWidget(identity_group)
+        content_layout.addWidget(identity_group)
 
         geometry_group = QGroupBox("ГЕОМЕТРИЯ")
         geometry_form = QFormLayout(geometry_group)
@@ -121,7 +136,7 @@ class CustomToolDialog(QDialog):
         preset_row.addWidget(self.preset_button)
         preset_row.addStretch(1)
         geometry_form.addRow("", preset_row)
-        root.addWidget(geometry_group)
+        content_layout.addWidget(geometry_group)
 
         limits_group = QGroupBox("ОГРАНИЧЕНИЯ И ОСНАСТКА")
         limits_form = QFormLayout(limits_group)
@@ -131,7 +146,7 @@ class CustomToolDialog(QDialog):
         limits_form.addRow("Максимальные обороты:", self.max_rpm)
         limits_form.addRow("Максимальная подача:", self.max_feed)
         limits_form.addRow("Держатель:", self.holder)
-        root.addWidget(limits_group)
+        content_layout.addWidget(limits_group)
 
         notes_group = QGroupBox("ПРИМЕЧАНИЕ")
         notes_layout = QVBoxLayout(notes_group)
@@ -140,7 +155,7 @@ class CustomToolDialog(QDialog):
         self.description.setMinimumHeight(66)
         self.description.setMaximumHeight(100)
         notes_layout.addWidget(self.description)
-        root.addWidget(notes_group)
+        content_layout.addWidget(notes_group)
 
         estimate_group = QGroupBox("РАСЧЁТНАЯ ОЦЕНКА ДЛЯ ТЕКУЩИХ МАТЕРИАЛА И СТАНКА")
         estimate_layout = QVBoxLayout(estimate_group)
@@ -148,7 +163,7 @@ class CustomToolDialog(QDialog):
         self.estimate_label.setWordWrap(True)
         self.estimate_label.setObjectName("muted")
         estimate_layout.addWidget(self.estimate_label)
-        root.addWidget(estimate_group)
+        content_layout.addWidget(estimate_group)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
