@@ -115,6 +115,75 @@ def test_drilling_pattern_generates_one_feed_and_retract_per_hole():
     assert result.estimated_time_seconds > 0
 
 
+def test_drilling_pattern_supports_manual_peck_depth_with_full_retract():
+    stock_result = stock()
+    total_depth = 1.0
+    peck_depth = 0.4
+    result = generate_drilling_pattern_toolpath(
+        stock_result,
+        TOOL_LIBRARY["drill8"],
+        start_x_mm=0,
+        start_y_mm=0,
+        columns=1,
+        rows=1,
+        total_depth_mm=total_depth,
+        peck_depth_mm=peck_depth,
+        feed_rate_mm_min=100,
+    )
+
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    retracts = [move for move in result.moves if move.motion == "rapid" and move.end[2] > stock_result.bounds[5]]
+    safe_z = stock_result.bounds[5] + 5.0
+    expected_depths = (0.4, 0.8, 1.0)
+
+    assert len(cuts) == len(expected_depths)
+    assert [move.end[2] for move in cuts] == pytest.approx(
+        [stock_result.bounds[5] - depth for depth in expected_depths]
+    )
+    assert all(move.start[2] == pytest.approx(safe_z) for move in cuts)
+    assert len(retracts) == len(expected_depths)
+    assert all(move.end[2] == pytest.approx(safe_z) for move in retracts)
+    assert result.pass_levels_mm == pytest.approx(
+        tuple(stock_result.bounds[5] - depth for depth in expected_depths)
+    )
+    assert any("цикл G83 не формируется" in warning for warning in result.warnings)
+    assert result.estimated_time_seconds > 0
+
+
+@pytest.mark.parametrize("peck_depth", [True, 0, -0.1, float("nan"), "0.5", 10**400])
+def test_drilling_pattern_rejects_invalid_peck_depth(peck_depth):
+    message = (
+        "больше нуля" if isinstance(peck_depth, (int, float)) and not isinstance(peck_depth, bool)
+        and math.isfinite(peck_depth) and peck_depth <= 0
+        else "конечным числом"
+    )
+    with pytest.raises(ValueError, match=message):
+        generate_drilling_pattern_toolpath(
+            stock(),
+            TOOL_LIBRARY["drill8"],
+            start_x_mm=0,
+            start_y_mm=0,
+            columns=1,
+            rows=1,
+            total_depth_mm=1.0,
+            peck_depth_mm=peck_depth,
+        )
+
+
+def test_drilling_pattern_caps_peck_pass_count():
+    with pytest.raises(ValueError, match="peck-проходов"):
+        generate_drilling_pattern_toolpath(
+            stock(),
+            TOOL_LIBRARY["drill8"],
+            start_x_mm=0,
+            start_y_mm=0,
+            columns=1,
+            rows=1,
+            total_depth_mm=1.0,
+            peck_depth_mm=1e-8,
+        )
+
+
 def test_drilling_pattern_rejects_non_drill_tool():
     with pytest.raises(ValueError, match="сверло"):
         generate_drilling_pattern_toolpath(stock(), TOOL_LIBRARY["em6"])

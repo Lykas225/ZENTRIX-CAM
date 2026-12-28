@@ -671,6 +671,7 @@ class MainWindow(QMainWindow):
         self.drill_rows = self.make_spin(1, 50, 2, 1, 0)
         self.drill_spacing_x = self.make_spin(0, 100000, 20, 1, 3, " мм")
         self.drill_spacing_y = self.make_spin(0, 100000, 20, 1, 3, " мм")
+        self.drill_peck_depth = self.make_spin(0.01, 100000, 2.0, 0.5, 3, " мм")
         operation_form.addRow("Центр кармана X:", self.feature_center_x)
         operation_form.addRow("Центр кармана Y:", self.feature_center_y)
         operation_form.addRow("Ширина кармана:", self.pocket_width)
@@ -686,6 +687,7 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Число отверстий по Y:", self.drill_rows)
         operation_form.addRow("Шаг отверстий X:", self.drill_spacing_x)
         operation_form.addRow("Шаг отверстий Y:", self.drill_spacing_y)
+        operation_form.addRow("Глубина одного peck:", self.drill_peck_depth)
 
         self.cutting_estimate = QLabel()
         self.cutting_estimate.setObjectName("muted")
@@ -700,7 +702,7 @@ class MainWindow(QMainWindow):
             self.contour_mode, self.slot_start_x, self.slot_start_y,
             self.slot_end_x, self.slot_end_y, self.drill_columns,
             self.drill_rows, self.drill_spacing_x, self.drill_spacing_y,
-            self.cutting_estimate,
+            self.drill_peck_depth, self.cutting_estimate,
         ]
         layout.addWidget(operation_group)
         self.milling_operation_group = operation_group
@@ -1971,6 +1973,7 @@ class MainWindow(QMainWindow):
             self.drill_rows: strategy == "drilling",
             self.drill_spacing_x: strategy == "drilling",
             self.drill_spacing_y: strategy == "drilling",
+            self.drill_peck_depth: strategy == "drilling",
         }
         for widget, visible in visibility.items():
             self.operation_form.setRowVisible(widget, visible)
@@ -2590,6 +2593,7 @@ class MainWindow(QMainWindow):
                     spacing_x_mm=self.drill_spacing_x.value(),
                     spacing_y_mm=self.drill_spacing_y.value(),
                     total_depth_mm=self.total_depth.value(),
+                    peck_depth_mm=self.drill_peck_depth.value(),
                     feed_rate_mm_min=self.feed_rate.value(),
                     rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
                     safe_clearance_mm=self.safe_clearance.value(),
@@ -3136,6 +3140,7 @@ class MainWindow(QMainWindow):
             "drill_rows": int(self.drill_rows.value()),
             "drill_spacing_x_mm": self.drill_spacing_x.value(),
             "drill_spacing_y_mm": self.drill_spacing_y.value(),
+            "drill_peck_depth_mm": self.drill_peck_depth.value(),
         }
 
     def apply_operation_parameters(self, operation):
@@ -3229,6 +3234,7 @@ class MainWindow(QMainWindow):
             "drill_rows": self.drill_rows,
             "drill_spacing_x_mm": self.drill_spacing_x,
             "drill_spacing_y_mm": self.drill_spacing_y,
+            "drill_peck_depth_mm": self.drill_peck_depth,
         }
         milling_defaults = {
             "stepover_percent": 40.0,
@@ -3251,6 +3257,7 @@ class MainWindow(QMainWindow):
             "drill_rows": 2,
             "drill_spacing_x_mm": 20.0,
             "drill_spacing_y_mm": 20.0,
+            "drill_peck_depth_mm": 2.0,
         }
         for key, control in controls.items():
             control.setValue(parameters.get(key, milling_defaults[key]))

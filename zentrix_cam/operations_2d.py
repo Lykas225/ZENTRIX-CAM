@@ -538,12 +538,13 @@ def generate_drilling_pattern_toolpath(
     spacing_x_mm: float = 20.0,
     spacing_y_mm: float = 20.0,
     total_depth_mm: float = 5.0,
+    peck_depth_mm: float | None = None,
     feed_rate_mm_min: float = 120.0,
     rapid_rate_mm_min: float = 6000.0,
     safe_clearance_mm: float = 5.0,
     minimum_skin_mm: float = 0.5,
 ) -> ToolpathResult:
-    """Drill an explicit rectangular hole pattern; no CAD hole recognition."""
+    """Drill an explicit rectangular pattern, optionally using full-retract pecks."""
     tool.validate()
     if stock.kind != "block":
         raise ValueError("Сверление первой версии поддерживает прямоугольную заготовку.")
@@ -569,6 +570,28 @@ def generate_drilling_pattern_toolpath(
     if available <= 0 or total_depth_mm > available + 1e-9:
         raise ValueError(f"Глубина ограничена припуском. Доступно не более {max(0.0, available):.3f} мм.")
 
+    if peck_depth_mm is None:
+        peck_depths = (total_depth_mm,)
+    else:
+        _validate_numeric_values(
+            (peck_depth_mm,),
+            "Глубина peck-прохода должна быть конечным числом больше нуля.",
+        )
+        if peck_depth_mm <= 0:
+            raise ValueError("Глубина peck-прохода должна быть больше нуля.")
+        peck_count = _bounded_ceil_ratio(
+            total_depth_mm, peck_depth_mm, "peck-проходов"
+        )
+        if peck_count > _MAX_DEPTH_PASSES:
+            raise ValueError(
+                f"Требуется {peck_count} peck-проходов; лимит составляет {_MAX_DEPTH_PASSES}. "
+                "Увеличьте глубину одного peck-прохода."
+            )
+        peck_depths = tuple(
+            min(total_depth_mm, peck_depth_mm * index)
+            for index in range(1, peck_count + 1)
+        )
+
     xmin, xmax, ymin, ymax, _zmin, stock_top = stock.bounds
     radius = tool.diameter_mm / 2.0
     holes = [
@@ -579,8 +602,9 @@ def generate_drilling_pattern_toolpath(
         if not (xmin + radius <= x <= xmax - radius and ymin + radius <= y <= ymax - radius):
             raise ValueError("Отверстие с учётом радиуса сверла выходит за границы заготовки.")
 
+    _check_move_budget(len(holes) * (1 + 2 * len(peck_depths)))
     safe_z = stock_top + safe_clearance_mm
-    target_z = stock_top - total_depth_mm
+    depth_levels = tuple(stock_top - depth for depth in peck_depths)
     current = (holes[0][0], holes[0][1], safe_z)
     moves: list[ToolpathMove] = []
 
@@ -592,21 +616,36 @@ def generate_drilling_pattern_toolpath(
 
     for x, y in holes:
         add((x, y, safe_z), "rapid")
-        add((x, y, target_z), "cut", feed_rate_mm_min)
-        add((x, y, safe_z), "rapid")
+        for target_z in depth_levels:
+            add((x, y, target_z), "cut", feed_rate_mm_min)
+            add((x, y, safe_z), "rapid")
 
+    warnings = [
+        "Координаты отверстий заданы прямоугольным массивом вручную; распознавание отверстий CAD не выполняется.",
+        (
+            "Используется peck-сверление с полным отводом сверла выше поверхности после каждого шага."
+            if peck_depth_mm is not None
+            else "Используется прямое сверление без цикла глубокого сверления и вывода стружки."
+        ),
+        (
+            "Peck-траектория экспортируется линейными движениями G0/G1; цикл G83 не формируется."
+            if peck_depth_mm is not None
+            else "NC-предпросмотр использует линейные движения G0/G1, а не цикл G81/G83."
+        ),
+        "Не проверяются пересечения с деталью, зажимами, державкой и кинематикой станка.",
+        "Траектория является предварительным preview и требует независимой симуляции.",
+    ]
     return _finish(
-        "Сверление — прямоугольный массив отверстий",
+        (
+            "Сверление с полным отводом — прямоугольный массив отверстий"
+            if peck_depth_mm is not None
+            else "Сверление — прямоугольный массив отверстий"
+        ),
         moves,
-        (target_z,),
+        depth_levels,
         len(holes),
         0.0,
         feed_rate_mm_min,
         rapid_rate_mm_min,
-        warnings=(
-            "Координаты отверстий заданы прямоугольным массивом вручную; распознавание отверстий CAD не выполняется.",
-            "Используется прямое сверление без цикла глубокого сверления и вывода стружки.",
-            "Не проверяются пересечения с деталью, зажимами, державкой и кинематикой станка.",
-            "Траектория является предварительным preview и требует независимой симуляции.",
-        ),
+        warnings=tuple(warnings),
     )

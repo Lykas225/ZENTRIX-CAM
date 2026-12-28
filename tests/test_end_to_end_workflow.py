@@ -466,3 +466,59 @@ def test_machine_mode_switch_recalculates_stock_and_restores_each_history(qapp, 
     finally:
         window.close()
         qapp.processEvents()
+
+
+def test_peck_drilling_ui_and_project_roundtrip(qapp, tmp_path, monkeypatch):
+    part_path = tmp_path / "peck_drilling_part.stl"
+    pv.Cube(bounds=(0, 20, 0, 20, 0, 10)).save(part_path)
+
+    window = MainWindow()
+    reopened = None
+    try:
+        window.import_model_path(str(part_path))
+        window.calculate_stock()
+
+        drilling_index = window.operation_strategy.findData("drilling")
+        drill_index = window.tool_combo.findData("drill8")
+        assert drilling_index >= 0
+        assert drill_index >= 0
+        window.operation_strategy.setCurrentIndex(drilling_index)
+        window.tool_combo.setCurrentIndex(drill_index)
+        window.drill_columns.setValue(2)
+        window.drill_rows.setValue(2)
+        window.drill_spacing_x.setValue(8.0)
+        window.drill_spacing_y.setValue(8.0)
+        window.total_depth.setValue(1.0)
+        window.drill_peck_depth.setValue(0.4)
+        window.calculate_toolpath()
+
+        assert len(window.operation_records) == 1
+        record = window.operation_records[0]
+        assert record["parameters"]["drill_peck_depth_mm"] == pytest.approx(0.4)
+        path = window.operation_toolpaths[record["id"]]
+        assert len([move for move in path.moves if move.motion == "cut"]) == 12
+
+        project_path = save_cam_project(
+            tmp_path / "peck_drilling.zcam",
+            window.create_project_snapshot(),
+        )
+        reopened = MainWindow()
+        monkeypatch.setattr(
+            QFileDialog,
+            "getOpenFileName",
+            lambda *_args, **_kwargs: (str(project_path), "ZENTRIX CAM Project (*.zcam)"),
+        )
+        reopened.open_project()
+
+        restored = reopened.operation_records[0]
+        assert restored["operation_type"] == "drilling"
+        assert restored["parameters"]["drill_peck_depth_mm"] == pytest.approx(0.4)
+        assert reopened.drill_peck_depth.value() == pytest.approx(0.4)
+        restored_path = reopened.operation_toolpaths[restored["id"]]
+        assert len([move for move in restored_path.moves if move.motion == "cut"]) == 12
+    finally:
+        if reopened is not None:
+            reopened.close()
+        window.close()
+        qapp.processEvents()
+
