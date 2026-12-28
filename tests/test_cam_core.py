@@ -744,3 +744,39 @@ def test_make_operation_record_rejects_blank_name(name):
 
     with pytest.raises(ValueError):
         make_operation_record("facing", {}, "em10", name=name)
+
+
+@pytest.mark.parametrize(
+    ("machine_type", "stock_kind", "operation_type", "tool_id"),
+    [
+        ("mill", "block", "turning_od", "turn_cnmg_right"),
+        ("lathe", "cylinder", "facing", "em10"),
+        ("mill_turn", "block", "facing", "em10"),
+        ("mill", "cylinder", "facing", "em10"),
+        ("lathe", "block", "turning_od", "turn_cnmg_right"),
+    ],
+)
+def test_cam_project_rejects_machine_operation_or_stock_mismatch(
+    tmp_path, machine_type, stock_kind, operation_type, tool_id
+):
+    import json
+
+    destination = tmp_path / "incompatible-machine-operation.zcam"
+    data = {
+        "schema_version": 1,
+        "part": {},
+        "machine": {"type": machine_type},
+        "stock": {"kind": stock_kind},
+        "tool": {"tool_id": "em10"},
+        "operations": [{
+            "id": "operation-01",
+            "name": "Incompatible operation",
+            "operation_type": operation_type,
+            "tool_id": tool_id,
+            "parameters": {},
+        }],
+    }
+    destination.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        load_cam_project(destination)
