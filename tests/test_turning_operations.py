@@ -231,11 +231,12 @@ def test_id_boring_preview_rejects_unsafe_dimensions_and_limits(field, value, me
 
 
 def make_od_groove(**overrides):
+    stock = cylindrical_stock()
     options = dict(
-        target_diameter_mm=22.0,
+        target_diameter_mm=stock.dimensions[0] - 2.0 * stock.allowance + 1.0,
         groove_start_from_front_mm=5.0,
         groove_width_mm=3.0,
-        radial_depth_per_pass_mm=0.5,
+        radial_depth_per_pass_mm=0.75,
         feed_rate_mm_min=180.0,
         rapid_rate_mm_min=6000.0,
         safe_clearance_mm=5.0,
@@ -245,20 +246,23 @@ def make_od_groove(**overrides):
     )
     options.update(overrides)
     from zentrix_cam.turning_operations import generate_od_grooving_preview
-    return generate_od_grooving_preview(cylindrical_stock(), **options)
+    return generate_od_grooving_preview(stock, **options)
 
 
 def test_od_grooving_preview_creates_connected_radial_plunge_passes():
+    stock = cylindrical_stock()
     result = make_od_groove()
 
     assert result.name.startswith("Наружная радиальная канавка")
     assert result.lane_count == len(result.pass_levels_mm) == 2
-    assert result.pass_levels_mm == pytest.approx((11.5, 11.0))
+    stock_radius = stock.dimensions[0] / 2.0
+    assert result.pass_levels_mm == pytest.approx((stock_radius - 0.75, stock_radius - 1.5))
     cuts = [move for move in result.moves if move.motion == "cut"]
     assert len(cuts) == 2
     assert all(move.start[0] > move.end[0] for move in cuts)
-    assert all(move.start[2] == pytest.approx(6.5) for move in cuts)
-    assert all(move.end[2] == pytest.approx(6.5) for move in cuts)
+    groove_center = stock.model_bounds[4] + 5.0 + 1.5
+    assert all(move.start[2] == pytest.approx(groove_center) for move in cuts)
+    assert all(move.end[2] == pytest.approx(groove_center) for move in cuts)
     assert result.moves[0].start[2] < 0
     assert result.moves[-1].end[2] < 0
     assert result.estimated_time_seconds > 0

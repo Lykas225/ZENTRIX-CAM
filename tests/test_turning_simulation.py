@@ -151,10 +151,14 @@ def test_turning_simulation_rejects_overflowing_toolpath_coordinates():
 
 def test_grooving_simulation_removes_material_only_inside_defined_axial_band():
     stock = cylindrical_stock()
-    center_z = 6.5
+    stock_radius = stock.dimensions[0] / 2.0
+    target_radius = stock_radius - 0.75
+    center_z = stock.model_bounds[4] + 5.0 + 1.5
     path = toolpath(
-        ToolpathMove((12.0, 0.0, center_z), (11.5, 0.0, center_z), "cut", 180.0),
-        ToolpathMove((12.0, 0.0, center_z), (11.0, 0.0, center_z), "cut", 180.0),
+        ToolpathMove((stock.center[0] + stock_radius, 0.0, center_z),
+                     (stock.center[0] + stock_radius - 0.375, 0.0, center_z), "cut", 180.0),
+        ToolpathMove((stock.center[0] + stock_radius, 0.0, center_z),
+                     (stock.center[0] + target_radius, 0.0, center_z), "cut", 180.0),
     )
 
     result = simulate_turning_stock_sequence(
@@ -166,13 +170,15 @@ def test_grooving_simulation_removes_material_only_inside_defined_axial_band():
         resolution_mm=0.25,
     )
 
+    groove_low = stock.model_bounds[4] + 5.0
+    groove_high = groove_low + 3.0
     groove_band = (
-        (result.z_values_mm >= 5.0 - 1e-9)
-        & (result.z_values_mm <= 8.0 + 1e-9)
+        (result.z_values_mm >= groove_low - 1e-9)
+        & (result.z_values_mm <= groove_high + 1e-9)
     )
     outside_band = ~groove_band
-    assert np.min(result.outer_radius_mm[groove_band]) == pytest.approx(11.0)
-    assert np.min(result.outer_radius_mm[outside_band]) == pytest.approx(12.0)
+    assert np.min(result.outer_radius_mm[groove_band]) == pytest.approx(target_radius)
+    assert np.min(result.outer_radius_mm[outside_band]) == pytest.approx(stock_radius)
     assert result.removed_volume_mm3 > 0
     assert result.mesh.n_cells > 0
 
@@ -188,7 +194,7 @@ def test_grooving_simulation_removes_material_only_inside_defined_axial_band():
 )
 def test_grooving_simulation_rejects_invalid_axial_band(parameters):
     path = toolpath(
-        ToolpathMove((12.0, 0.0, 6.5), (11.0, 0.0, 6.5), "cut", 180.0),
+        ToolpathMove((0.0, 0.0, 6.5), (-1.0, 0.0, 6.5), "cut", 180.0),
     )
     with pytest.raises(ValueError, match="канав"):
         simulate_turning_stock_sequence(

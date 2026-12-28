@@ -436,7 +436,7 @@ def test_turning_post_rejects_non_string_operation_mode():
 
 def test_fanuc_turning_post_explicitly_rejects_od_grooving_preview():
     path, stock, origin = sample_turning()
-    with pytest.raises(ValueError, match="Токарный пост поддерживает только OD"):
+    with pytest.raises(ValueError, match="Токарный пост поддерживает OD"):
         generate_fanuc_turning_program(
             path, MACHINE_LIBRARY["lathe"], stock, origin,
             FanucTurningPostConfig(operation_mode="turning_grooving", spindle_rpm=900),

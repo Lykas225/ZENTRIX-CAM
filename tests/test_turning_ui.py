@@ -1131,12 +1131,15 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
     controls["turning_strategy_combo"].setCurrentIndex(
         controls["turning_strategy_combo"].findData("turning_grooving")
     )
-    controls["turning_target_diameter"].setValue(22.0)
+    stock = cylindrical_stock()
+    controls["turning_target_diameter"].setValue(
+        stock.dimensions[0] - 2.0 * stock.allowance + 1.0
+    )
     controls["turning_groove_start"].setValue(5.0)
     controls["turning_groove_width"].setValue(3.0)
     summary, status = QLabel(), QLabel()
     instance = SimpleNamespace(
-        stock_result=cylindrical_stock(),
+        stock_result=stock,
         current_machine=lambda: MACHINE_LIBRARY["lathe"],
         stock_simulation_result=None,
         turning_simulation_result=None,

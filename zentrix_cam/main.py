@@ -1238,7 +1238,10 @@ class MainWindow(QMainWindow):
         face_label = self.turning_operation_group.layout().labelForField(self.turning_face_combo)
         if face_label is not None:
             face_label.setVisible(is_facing)
-        for widget in (self.turning_groove_start, self.turning_groove_width):
+        for attribute in ("turning_groove_start", "turning_groove_width"):
+            widget = getattr(self, attribute, None)
+            if widget is None:
+                continue
             widget.setVisible(is_grooving)
             label = self.turning_operation_group.layout().labelForField(widget)
             if label is not None:
@@ -1874,8 +1877,9 @@ class MainWindow(QMainWindow):
 
         if turning_enabled:
             message = (
-                "ТОКАРНЫЙ РЕЖИМ: доступны ограниченные OD/ID, торцевание и геометрический preview наружной канавки. "
-                "Ширина канавки задаётся вручную; FANUC NC preview её пока не поддерживает. "
+                "ТОКАРНЫЙ РЕЖИМ: доступны ограниченное OD-продольное точение, ID-растачивание, торцевание "
+                "и геометрический preview наружной канавки. Ширина канавки задаётся вручную; "
+                "FANUC NC preview её пока не поддерживает. "
                 "Фрезерные инструменты и стратегии скрыты. Отрезка и резьба ещё не реализованы."
             )
         elif mill_turn_selected:
@@ -2963,8 +2967,14 @@ class MainWindow(QMainWindow):
                 "radial_depth_per_pass_mm": self.turning_radial_step.value(),
                 "initial_bore_diameter_mm": self.turning_initial_bore.value(),
                 "bore_depth_mm": self.turning_bore_depth.value(),
-                "groove_start_from_front_mm": self.turning_groove_start.value(),
-                "groove_width_mm": self.turning_groove_width.value(),
+                "groove_start_from_front_mm": (
+                    self.turning_groove_start.value()
+                    if getattr(self, "turning_groove_start", None) is not None else 10.0
+                ),
+                "groove_width_mm": (
+                    self.turning_groove_width.value()
+                    if getattr(self, "turning_groove_width", None) is not None else 3.0
+                ),
                 "feed_rate_mm_min": self.turning_feed.value(),
                 "spindle_rpm": int(self.turning_rpm.value()),
                 "safe_clearance_mm": self.turning_clearance.value(),
@@ -3018,8 +3028,6 @@ class MainWindow(QMainWindow):
                 "radial_depth_per_pass_mm": self.turning_radial_step,
                 "initial_bore_diameter_mm": self.turning_initial_bore,
                 "bore_depth_mm": self.turning_bore_depth,
-                "groove_start_from_front_mm": self.turning_groove_start,
-                "groove_width_mm": self.turning_groove_width,
                 "feed_rate_mm_min": self.turning_feed,
                 "spindle_rpm": self.turning_rpm,
                 "safe_clearance_mm": self.turning_clearance,
@@ -3037,6 +3045,13 @@ class MainWindow(QMainWindow):
             }
             for key, control in controls.items():
                 control.setValue(parameters.get(key, turning_defaults[key]))
+            for key, attribute in (
+                ("groove_start_from_front_mm", "turning_groove_start"),
+                ("groove_width_mm", "turning_groove_width"),
+            ):
+                control = getattr(self, attribute, None)
+                if control is not None:
+                    control.setValue(parameters.get(key, turning_defaults[key]))
             strategy_combo = getattr(self, "turning_strategy_combo", None)
             if strategy_combo is not None:
                 strategy_index = strategy_combo.findData(operation_type)
