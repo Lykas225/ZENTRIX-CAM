@@ -50,6 +50,7 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
     peck_mode.addItem("Peck", True)
     peck_mode.setCurrentIndex(1)
     controls["drill_peck_mode"] = peck_mode
+    form.addRow("drill_peck_mode", peck_mode)
     instance = SimpleNamespace(
         operation_strategy=combo,
         operation_form=form,
