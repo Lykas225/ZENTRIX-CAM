@@ -103,6 +103,19 @@ def _rewrite_known_paths(
     return result
 
 
+def _finite_project_number(value: Any, label: str, *, allow_zero: bool = False) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} должно быть числом.")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{label} должно быть конечным числом.") from None
+    if not math.isfinite(number) or (number < 0 if allow_zero else number <= 0):
+        qualifier = "неотрицательным" if allow_zero else "положительным"
+        raise ValueError(f"{label} должно быть конечным {qualifier} числом.")
+    return number
+
+
 def _validate_project_data(data: Any) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Корень CAM-проекта должен быть JSON-объектом.")
@@ -118,12 +131,42 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
         if not isinstance(data.get(section), dict):
             raise ValueError(f"Раздел '{section}' должен быть JSON-объектом.")
 
+    part_path = data["part"].get("path", "")
+    if not isinstance(part_path, str):
+        raise ValueError("Путь к CAD-модели должен быть строкой.")
+
+    _finite_project_number(
+        data["stock"].get("allowance_mm", 2.0),
+        "Припуск заготовки",
+        allow_zero=True,
+    )
+    tool = data["tool"]
+    if "spindle_rpm" in tool:
+        rpm = tool["spindle_rpm"]
+        if isinstance(rpm, bool) or not isinstance(rpm, int) or rpm < 1:
+            raise ValueError("Обороты шпинделя в проекте должны быть положительным целым числом.")
+    if "feed_rate_mm_min" in tool:
+        _finite_project_number(tool["feed_rate_mm_min"], "Подача инструмента")
+
     operations = data.get("operations")
     if not isinstance(operations, list):
         raise ValueError("Раздел operations должен быть списком.")
     for index, operation in enumerate(operations, start=1):
         if not isinstance(operation, dict):
             raise ValueError(f"Операция №{index} должна быть JSON-объектом.")
+
+    # Validate all values that the GUI would otherwise parse after it has
+    # already cleared the currently loaded project.
+    from zentrix_cam.cam_operations import normalize_operation_records
+    from zentrix_cam.cam_library import normalize_custom_tools
+    from zentrix_cam.turning_tools import normalize_custom_turning_tools
+    from zentrix_cam.collision_validation import FixtureBox
+
+    normalize_operation_records(operations)
+    if "custom_tools" in data:
+        normalize_custom_tools(data["custom_tools"])
+    if "turning_tools" in data:
+        normalize_custom_turning_tools(data["turning_tools"])
 
     for section in ("fixtures", "mesh_obstacles"):
         if section in data:
@@ -134,13 +177,49 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
                 if not isinstance(item, dict):
                     raise ValueError(f"Элемент №{index} раздела {section} должен быть объектом.")
 
-    if "nc_settings" in data and not isinstance(data["nc_settings"], dict):
-        raise ValueError("Раздел nc_settings должен быть JSON-объектом.")
-    if data.get("postprocessor") is not None and not isinstance(data["postprocessor"], dict):
-        raise ValueError("Раздел postprocessor должен быть объектом или null.")
+    for index, item in enumerate(data.get("fixtures", []), start=1):
+        if not isinstance(item.get("fixture_id"), str) or not item["fixture_id"].strip():
+            raise ValueError(f"Зажим №{index}: отсутствует корректный ID.")
+        if not isinstance(item.get("name"), str) or not item["name"].strip():
+            raise ValueError(f"Зажим №{index}: отсутствует название.")
+        bounds = item.get("bounds")
+        if not isinstance(bounds, (list, tuple)):
+            raise ValueError(f"Зажим №{index}: границы должны быть списком из шести чисел.")
+        try:
+            FixtureBox(item["fixture_id"], item["name"], tuple(bounds)).validate()
+        except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"Некорректная геометрия зажима №{index}: {exc}") from exc
+
+    for index, item in enumerate(data.get("mesh_obstacles", []), start=1):
+        for field in ("obstacle_id", "name", "path"):
+            if not isinstance(item.get(field), str) or not item[field].strip():
+                raise ValueError(f"3D-препятствие №{index}: поле {field} должно быть заполнено.")
+        _finite_project_number(
+            item.get("scale_to_mm", 1.0),
+            f"Масштаб 3D-препятствия №{index}",
+        )
+
+    if "nc_settings" in data:
+        settings = data["nc_settings"]
+        if not isinstance(settings, dict):
+            raise ValueError("Раздел nc_settings должен быть объектом.")
+        for field in (
+            "program_number", "tool_number",
+            "length_offset_number", "turning_offset_number",
+        ):
+            if field in settings:
+                value = settings[field]
+                if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                    raise ValueError(f"Параметр NC {field} должен быть положительным целым числом.")
+
+    if data.get("postprocessor") is not None:
+        postprocessor = data["postprocessor"]
+        if not isinstance(postprocessor, dict):
+            raise ValueError("Раздел postprocessor должен быть объектом или null.")
+        if "path" in postprocessor and not isinstance(postprocessor["path"], str):
+            raise ValueError("Путь к постпроцессору должен быть строкой.")
 
     return data
-
 
 def _reject_json_constant(value: str):
     raise ValueError(f"Недопустимое числовое значение в JSON: {value}")
