@@ -217,11 +217,33 @@ def generate_fanuc_sequence_program(
             raise ValueError(f"Для инструмента {tool_id!r} не назначены номера T и H.")
         try:
             raw_tool_number, raw_length_offset = tool_offsets[tool_id]
-            parameters = operation["parameters"]
-            raw_rpm = parameters["spindle_rpm"]
-            clearance = float(parameters["safe_clearance_mm"])
         except (KeyError, TypeError, ValueError):
-            raise ValueError(f"Операция №{index}: неверные параметры оборотов или безопасного зазора.") from None
+            raise ValueError(f"Для инструмента {tool_id!r} неверно назначены номера T и H.") from None
+
+        parameters = operation.get("parameters")
+        if not isinstance(parameters, dict):
+            raise ValueError(f"Операция №{index}: параметры должны быть объектом.")
+        if "spindle_rpm" not in parameters or "safe_clearance_mm" not in parameters:
+            raise ValueError(f"Операция №{index}: отсутствуют обороты или безопасный зазор.")
+
+        raw_rpm = parameters["spindle_rpm"]
+        raw_clearance = parameters["safe_clearance_mm"]
+        if isinstance(raw_clearance, bool) or not isinstance(raw_clearance, (int, float)):
+            raise ValueError(
+                f"Операция №{index}: значение безопасного зазора должно быть числом."
+            )
+        try:
+            clearance = float(raw_clearance)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError(
+                f"Операция №{index}: значение безопасного зазора должно быть конечным числом."
+            ) from None
+        if not math.isfinite(clearance) or not 0.1 <= clearance <= 100000.0:
+            raise ValueError(
+                f"Операция №{index}: значение безопасного зазора должно находиться "
+                "в диапазоне 0.1–100000 мм."
+            )
+
         tool_number = _require_integer(raw_tool_number, f"Инструмент {tool_id!r}, номер T", 1, 999)
         length_offset = _require_integer(raw_length_offset, f"Инструмент {tool_id!r}, корректор H", 1, 999)
         rpm = _require_integer(raw_rpm, f"Операция №{index}, обороты шпинделя", 1, 100000)
