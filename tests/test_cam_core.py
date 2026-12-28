@@ -468,3 +468,25 @@ def test_find_missing_project_files_ignores_available_dependencies(tmp_path):
         "mesh_obstacles": [{"name": "clamp", "path": str(obstacle)}],
         "postprocessor": {"path": str(post)},
     }) == []
+
+
+def test_cam_project_rejects_invalid_fixture_geometry_before_ui_restore(tmp_path):
+    import json
+
+    destination = tmp_path / "invalid-fixture.zcam"
+    destination.write_text(json.dumps({
+        "schema_version": 1,
+        "part": {},
+        "machine": {},
+        "stock": {},
+        "tool": {},
+        "operations": [],
+        "fixtures": [{
+            "fixture_id": "clamp-1",
+            "name": "Clamp",
+            "bounds": [10, 0, 0, 10, 0, 10],
+        }],
+    }), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="размеры должны быть положительными"):
+        load_cam_project(destination)
