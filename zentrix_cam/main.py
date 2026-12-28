@@ -2016,11 +2016,98 @@ class MainWindow(QMainWindow):
             )
             self.refresh_operation_list()
             self.refresh_project_tree()
-            self.file_label.setText(
-                "Заготовка рассчитана. Можно создавать операцию 2.5D."
-            )
+            if self.operation_records:
+                self.recalculate_active_operation_history()
+            else:
+                self.file_label.setText(
+                    "Заготовка рассчитана. Можно создавать операцию."
+                )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка заготовки", str(exc))
+
+    def recalculate_active_operation_history(self, preferred_operation_id=None):
+        """Rebuild active-mode toolpaths from saved operation parameter snapshots."""
+        machine_mode = self.machine_type.currentData()
+        if machine_mode not in {"mill", "lathe"} or self.stock_result is None:
+            return []
+
+        records = list(self.operation_records)
+        self.operation_toolpaths.clear()
+        self.toolpath_result = None
+        self.stock_simulation_result = None
+        self.turning_simulation_result = None
+
+        if not records:
+            self.selected_operation_id = None
+            self.refresh_stock_simulation_sequence()
+            self.refresh_operation_list()
+            self.refresh_scene(reset_camera=False)
+            self.refresh_project_tree()
+            return []
+
+        requested_id = preferred_operation_id or self.selected_operation_id
+        record_ids = {record["id"] for record in records}
+        if requested_id not in record_ids:
+            requested_id = records[-1]["id"]
+
+        failures = []
+        successful_ids = []
+        for record in records:
+            operation_id = record["id"]
+            self.selected_operation_id = operation_id
+            try:
+                self.apply_operation_parameters(record)
+                self.calculate_toolpath(record_operation=False)
+            except Exception as exc:
+                failures.append(f"{record['name']}: {exc}")
+                continue
+
+            if operation_id in self.operation_toolpaths:
+                successful_ids.append(operation_id)
+            else:
+                failures.append(
+                    f"{record['name']}: траектория не была создана"
+                )
+
+        if requested_id in successful_ids:
+            restored_id = requested_id
+        elif successful_ids:
+            restored_id = successful_ids[-1]
+        else:
+            restored_id = None
+
+        self.selected_operation_id = restored_id
+        restored_record = next(
+            (record for record in records if record["id"] == restored_id),
+            None,
+        )
+        if restored_record is not None:
+            self.apply_operation_parameters(restored_record)
+            self.toolpath_result = self.operation_toolpaths.get(restored_id)
+        else:
+            self.toolpath_result = None
+
+        if machine_mode == "mill":
+            self.refresh_stock_simulation_sequence()
+
+        self.refresh_operation_list(selected_id=restored_id)
+        self.refresh_scene(reset_camera=False)
+        self.refresh_project_tree()
+
+        if failures:
+            visible_failures = "; ".join(failures[:4])
+            more = f"; ещё {len(failures) - 4}" if len(failures) > 4 else ""
+            self.file_label.setText(
+                f"Пересчёт операций завершён частично: "
+                f"{len(successful_ids)} из {len(records)}. "
+                f"Не рассчитано: {visible_failures}{more}"
+            )
+        else:
+            self.file_label.setText(
+                f"Заготовка рассчитана. Перестроено траекторий: "
+                f"{len(successful_ids)} из {len(records)}."
+            )
+        return failures
 
     def refresh_stock_simulation_sequence(self):
         """Rebuild the remaining-stock preview from every operation in project order."""
@@ -3181,14 +3268,8 @@ class MainWindow(QMainWindow):
             self.refresh_operation_list()
 
             if self.operation_records and self.stock_result is not None:
-                for operation in self.operation_records:
-                    self.selected_operation_id = operation["id"]
-                    self.apply_operation_parameters(operation)
-                    self.calculate_toolpath(record_operation=False)
-                self.apply_operation_parameters(self.operation_records[-1])
-                self.refresh_operation_list(selected_id=self.operation_records[-1]["id"])
-                self.toolpath_result = self.operation_toolpaths.get(
-                    self.operation_records[-1]["id"]
+                self.recalculate_active_operation_history(
+                    preferred_operation_id=self.operation_records[-1]["id"]
                 )
 
             self.refresh_project_tree()
