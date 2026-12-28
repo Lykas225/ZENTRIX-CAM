@@ -11,19 +11,44 @@ different machine categories and control configurations.
 
 Both entries currently output the `.nc` extension in Autodesk's catalog.
 
+## What is currently executable
+
+The catalog and the executable workflow are deliberately separate.
+
+- **Doosan VMC:** the desktop UI has an experimental local Autodesk Post
+  Engine route. It is restricted to the VMC profile, a 3-axis milling machine
+  selection, a calculated XYZ toolpath, a WCS origin, a locally selected
+  `post.exe`, and a locally selected `.cps` whose metadata passes the
+  Doosan/VMC/FANUC and `.nc` checks. The user must confirm before external
+  CPS JavaScript is executed.
+- **Doosan Mill/Turn:** this is a catalog-only profile. The current APT
+  adapter emits only a limited 3-axis `MODE/MILL` subset; it does not encode
+  lathe axes, turret selection, driven-tool orientation, spindle/subspindle
+  synchronization, C/Y-axis behavior or machine kinematics. The UI therefore
+  blocks this profile from the VMC execution route.
+- **Doosan Turning:** a separate generic catalog entry exists, but its
+  Autodesk post ID, revision, engine requirement and output extension are
+  unverified. It is not enabled for execution.
+
+The profile catalog's `metadata_only` status does not mean that no local
+engine workflow exists. It means the catalog entry itself is not a validated,
+machine-approved post. The VMC bridge is an experimental execution path and
+does not change the profile's production-readiness status.
+
 ## Compatibility boundary
 
-These entries are **catalog metadata only**. ZENTRIX CAM does not execute
-Autodesk CPS JavaScript, does not invoke the Autodesk post engine, does not
-convert ZENTRIX toolpaths to the engine's accepted intermediate format, and
-does not generate NC code from these profiles. Selecting a profile is not
-approval to run a program on a machine.
+Autodesk's VMC description includes 3/5-axis capability classes. ZENTRIX's
+current APT adapter is limited to connected 3-axis XYZ linear paths and does
+not establish simultaneous 5-axis support on any machine. Likewise, the
+Mill/Turn entry is not a universal Doosan lathe profile: exact model, FANUC
+0i/31i variant, axis layout, turret, spindle/subspindle, C/Y-axis options,
+machine parameters and post properties must be reconciled before implementation.
 
-The VMC entry's 3/5-axis description is not proof of simultaneous 5-axis
-support on a particular machine. The Mill/Turn entry is not a universal
-Doosan lathe profile: exact model, FANUC 0i/31i variant, axis layout, turret,
-spindle/subspindle, C/Y-axis options, machine parameters and post properties
-must be reconciled before implementation.
+A selected Autodesk CPS file is external executable JavaScript. The
+application inspects basic metadata without evaluating it, checks the file
+hash immediately before launch, runs the selected engine without shell
+expansion, and rejects failed or empty output. These controls reduce execution
+risk; they do not certify the resulting NC program.
 
 ## Required validation before production use
 
@@ -32,11 +57,13 @@ must be reconciled before implementation.
    configuration.
 3. Map machine axes, rotary-axis centers/directions, spindle and turret
    configuration, tool change behavior, work offsets and machine limits.
-4. Implement a documented toolpath-to-APT/NCI adapter and connect a compatible
-   post engine without redistributing Autodesk binaries.
+4. Implement a documented toolpath-to-APT/NCI adapter for the target machine
+   category and connect a compatible post engine without redistributing
+   Autodesk binaries.
 5. Compare generated NC output with approved reference programs, then verify
    simulation, limits, interlocks and safe start/end behavior on the specific
    machine.
 
 Only after all checks pass may a machine-specific post configuration be
-marked validated. Autodesk's catalog entry alone is not sufficient.
+marked validated. Autodesk's catalog entry, a successful engine exit code or
+a successful portable build is not sufficient.
