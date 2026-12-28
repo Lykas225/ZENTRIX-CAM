@@ -917,15 +917,27 @@ class MainWindow(QMainWindow):
         self.refresh_operation_list()
         self.refresh_project_tree()
         self.refresh_scene(reset_camera=False)
-        self.stock_summary.setText(
-            "Режим станка изменён. История операций этого режима сохранена. "
-            "Пересчитайте заготовку перед построением траекторий."
-        )
-        self.file_label.setText(
-            "Активирован режим: "
-            + self.machine_type.currentText()
-            + ". Операции другого режима скрыты, но сохранены в проекте."
-        )
+
+        if self.mesh is not None:
+            # Rebuild the stock envelope for the newly selected machine mode.
+            # calculate_stock() also regenerates every saved operation in this
+            # mode and restores the previously selected operation when possible.
+            self.calculate_stock()
+            self.file_label.setText(
+                "Режим станка изменён: "
+                + self.machine_type.currentText()
+                + ". Заготовка и сохранённая история операций пересчитаны."
+            )
+        else:
+            self.stock_summary.setText(
+                "Режим станка изменён. История операций этого режима сохранена. "
+                "Загрузите CAD-модель для автоматического пересчёта заготовки и траекторий."
+            )
+            self.file_label.setText(
+                "Активирован режим: "
+                + self.machine_type.currentText()
+                + ". Операции другого режима скрыты, но сохранены в проекте."
+            )
 
     def on_operation_selection_changed(self, row):
         selected = row >= 2 and row - 2 < len(self.operation_records)
