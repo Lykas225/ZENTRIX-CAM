@@ -185,6 +185,20 @@ def test_drilling_pattern_rejects_non_positive_peck_depth(peck_depth):
         )
 
 
+def test_drilling_pattern_caps_peck_pass_count():
+    with pytest.raises(ValueError, match="peck-проходов"):
+        generate_drilling_pattern_toolpath(
+            stock(),
+            TOOL_LIBRARY["drill8"],
+            start_x_mm=0,
+            start_y_mm=0,
+            columns=1,
+            rows=1,
+            total_depth_mm=1.0,
+            peck_depth_mm=1e-8,
+        )
+
+
 def test_drilling_pattern_rejects_non_drill_tool():
     with pytest.raises(ValueError, match="сверло"):
         generate_drilling_pattern_toolpath(stock(), TOOL_LIBRARY["em6"])
