@@ -148,8 +148,9 @@ def generate_rectangular_pocket_toolpath(
     rapid_rate_mm_min: float = 6000.0,
     safe_clearance_mm: float = 5.0,
     minimum_skin_mm: float = 0.5,
+    entry_mode: str = "vertical",
 ) -> ToolpathResult:
-    """Raster-clear a user-dimensioned rectangular pocket; no CAD recognition."""
+    """Raster-clear a rectangular pocket with validated vertical or shallow-ramp entry."""
     bounds = _validate_common(
         stock, tool, total_depth_mm=total_depth_mm,
         depth_per_pass_mm=depth_per_pass_mm, feed_rate_mm_min=feed_rate_mm_min,
@@ -160,6 +161,8 @@ def generate_rectangular_pocket_toolpath(
     _validate_numeric_values(extra, "Размеры и координаты кармана должны быть конечными числами.")
     if width_mm <= tool.diameter_mm or height_mm <= tool.diameter_mm:
         raise ValueError("Размеры кармана должны быть больше диаметра фрезы.")
+    if entry_mode not in {"vertical", "ramp"}:
+        raise ValueError("Режим захода должен быть vertical или ramp.")
     if not 10.0 <= stepover_percent <= 80.0:
         raise ValueError("Перекрытие должно находиться в диапазоне 10–80%.")
     xmin, xmax, ymin, ymax, _zmin, stock_top = bounds
@@ -178,6 +181,18 @@ def generate_rectangular_pocket_toolpath(
     _check_move_budget((lanes + 1) * len(levels) * 4)
     actual_step = (y1 - y0) / lanes
     ys = [y0 + actual_step * i for i in range(lanes + 1)]
+    ramp_angle_deg = 3.0
+    if entry_mode == "ramp":
+        previous_z = stock_top
+        for target_z in levels:
+            ramp_drop = previous_z - target_z
+            required_ramp_length = ramp_drop / math.tan(math.radians(ramp_angle_deg))
+            if required_ramp_length > (x1 - x0) + 1e-9:
+                raise ValueError(
+                    "Для рампового захода недостаточна длина кармана при угле 3°; "
+                    "уменьшите глубину за проход или используйте вертикальный заход."
+                )
+            previous_z = target_z
     safe_z = stock_top + safe_clearance_mm
     current = (x0, y0, safe_z)
     moves: list[ToolpathMove] = []
@@ -188,13 +203,22 @@ def generate_rectangular_pocket_toolpath(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
 
+    previous_z = stock_top
     for z in levels:
         for i, y in enumerate(ys):
             xa, xb = (x0, x1) if i % 2 == 0 else (x1, x0)
             add((xa, y, safe_z), "rapid")
-            add((xa, y, z), "cut", feed_rate_mm_min * 0.25)
-            add((xb, y, z), "cut", feed_rate_mm_min)
+            if entry_mode == "ramp" and i == 0:
+                add((xa, y, previous_z), "rapid")
+                add((xb, y, z), "cut", feed_rate_mm_min * 0.25)
+            else:
+                add((xa, y, z), "cut", feed_rate_mm_min * 0.25)
+                add((xb, y, z), "cut", feed_rate_mm_min)
+            if entry_mode == "ramp" and i == 0:
+                # The ramp already traversed the first lane; do not duplicate it.
+                pass
             add((xb, y, safe_z), "rapid")
+        previous_z = z
     return _finish(
         "Прямоугольный карман — растровая 2.5D стратегия",
         moves,
@@ -206,7 +230,10 @@ def generate_rectangular_pocket_toolpath(
         warnings=(
             "Размеры кармана заданы вручную; распознавание границ и глубины по CAD-модели не выполняется.",
             "Растровые проходы не очищают внутренние углы полностью: для меньшего радиуса нужен отдельный инструмент и чистовая стратегия.",
-            "Заход выполняется вертикальным врезанием; спиральный или рамповый заход пока отсутствует.",
+            ("Рамповый заход: линейный уклон 3° по первой растровой дорожке; "
+             "перед применением требуется проверить геометрию, зажимы и допустимый "
+             "угол для конкретного инструмента.") if entry_mode == "ramp"
+            else "Заход выполняется вертикальным врезанием; рамповый режим можно выбрать для длинных карманов.",
             "Не проверяются пересечения с деталью, зажимами, державкой и кинематикой станка.",
             "Траектория является предварительным preview и не допущена к производственному использованию.",
         ),
