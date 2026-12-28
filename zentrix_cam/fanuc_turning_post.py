@@ -60,7 +60,7 @@ def generate_fanuc_turning_program(
         raise ValueError("Для токарного FANUC preview нужна цилиндрическая заготовка.")
     if not getattr(toolpath, "moves", None):
         raise ValueError("Траектория точения пуста.")
-    if config.operation_mode not in {"turning_od", "turning_facing", "turning_id"}:
+    if not isinstance(config.operation_mode, str) or config.operation_mode not in {"turning_od", "turning_facing", "turning_id"}:
         raise ValueError("Токарный пост поддерживает OD, торцевание и ограниченное ID-растачивание.")
     initial_bore_radius = None
     if config.operation_mode == "turning_id":

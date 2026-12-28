@@ -53,7 +53,7 @@ def _fmt(value: float) -> str:
 
 
 def _validate_config(config: FanucPostConfig) -> None:
-    if config.post_profile_id not in SUPPORTED_PROFILE_IDS:
+    if not isinstance(config.post_profile_id, str) or config.post_profile_id not in SUPPORTED_PROFILE_IDS:
         raise ValueError("Сейчас поддерживается только профиль FANUC Milling. "
                          "Посты Doosan и другие семейства требуют отдельной настройки и проверки.")
     _require_integer(config.program_number, "Номер программы", 1, 9999)
