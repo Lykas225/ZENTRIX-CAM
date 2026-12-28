@@ -448,3 +448,58 @@ def test_multi_tool_sequence_rejects_invalid_clearance_values(invalid_clearance)
             get_wcs_origin(stock, "bottom_center"),
             {"em10": (1, 1)},
         )
+
+
+def test_fanuc_milling_post_rejects_turning_machine_profile():
+    path, stock = sample_toolpath()
+    with pytest.raises(ValueError, match="фрезерный"):
+        generate_fanuc_milling_program(
+            path,
+            TOOL_LIBRARY["em10"],
+            MACHINE_LIBRARY["lathe"],
+            get_wcs_origin(stock, "bottom_center"),
+        )
+
+
+def test_fanuc_milling_sequence_rejects_turning_machine_profile():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    path, stock = sample_toolpath()
+    operation = make_operation_record(
+        "facing",
+        {"spindle_rpm": 2000, "safe_clearance_mm": 5.0},
+        "em10",
+        "Wrong machine",
+    )
+    with pytest.raises(ValueError, match="фрезерный"):
+        generate_fanuc_sequence_program(
+            [operation],
+            {operation["id"]: path},
+            TOOL_LIBRARY,
+            MACHINE_LIBRARY["lathe"],
+            stock,
+            get_wcs_origin(stock, "bottom_center"),
+            {"em10": (1, 1)},
+        )
+
+
+def test_fanuc_milling_sequence_rejects_turning_operation_type():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    path, stock = sample_toolpath()
+    operation = make_operation_record(
+        "turning_od",
+        {"spindle_rpm": 2000, "safe_clearance_mm": 5.0},
+        "em10",
+        "Wrong operation type",
+    )
+    with pytest.raises(ValueError, match="только фрезерные"):
+        generate_fanuc_sequence_program(
+            [operation],
+            {operation["id"]: path},
+            TOOL_LIBRARY,
+            MACHINE_LIBRARY["mill"],
+            stock,
+            get_wcs_origin(stock, "bottom_center"),
+            {"em10": (1, 1)},
+        )
