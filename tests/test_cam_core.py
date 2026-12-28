@@ -522,3 +522,34 @@ def test_cam_project_rejects_unknown_machine_setup_values(
 
     with pytest.raises(ValueError):
         load_cam_project(destination)
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("part", "source_units", []),
+        ("machine", "type", {}),
+        ("stock", "kind", []),
+        ("stock", "material_id", {}),
+        ("stock", "wcs_mode", []),
+    ],
+)
+def test_cam_project_rejects_non_string_setup_identifiers(
+    tmp_path, section, field, value
+):
+    import json
+
+    destination = tmp_path / "invalid-setup-type.zcam"
+    data = {
+        "schema_version": 1,
+        "part": {},
+        "machine": {},
+        "stock": {},
+        "tool": {},
+        "operations": [],
+    }
+    data[section][field] = value
+    destination.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        load_cam_project(destination)
