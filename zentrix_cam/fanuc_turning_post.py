@@ -23,10 +23,21 @@ def _fmt(value: float) -> str:
 
 def _finite_point(point, label: str) -> tuple[float, float, float]:
     try:
-        values = tuple(float(value) for value in point)
-    except (OverflowError, TypeError, ValueError):
+        raw_values = tuple(point)
+    except (OverflowError, TypeError):
         raise ValueError(f"{label}: координаты должны быть числовыми.") from None
-    if len(values) != 3 or not all(math.isfinite(value) for value in values):
+    if len(raw_values) != 3:
+        raise ValueError(f"{label}: нужны три конечные координаты X/Y/Z.")
+    if any(
+        isinstance(value, bool) or not isinstance(value, (int, float))
+        for value in raw_values
+    ):
+        raise ValueError(f"{label}: координаты должны быть числовыми.")
+    try:
+        values = tuple(float(value) for value in raw_values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{label}: координаты должны быть конечными числами.") from None
+    if not all(math.isfinite(value) for value in values):
         raise ValueError(f"{label}: нужны три конечные координаты X/Y/Z.")
     return values
 
