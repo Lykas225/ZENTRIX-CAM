@@ -33,7 +33,7 @@ def make_operation_record(
     operation_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a JSON-safe, independently restorable operation snapshot."""
-    if operation_type not in STRATEGY_IDS:
+    if not isinstance(operation_type, str) or operation_type not in STRATEGY_IDS:
         raise ValueError(f"Неподдерживаемый тип CAM-операции: {operation_type!r}")
     if not isinstance(parameters, dict):
         raise ValueError("Параметры операции должны быть объектом.")
@@ -96,15 +96,21 @@ def normalize_operation_records(operations: Any) -> list[dict[str, Any]]:
         if not isinstance(item, dict):
             raise ValueError(f"Операция №{index} должна быть объектом.")
         operation_type = item.get("operation_type")
+        if operation_type is not None and not isinstance(operation_type, str):
+            raise ValueError(f"Некорректный тип CAM-операции в операции №{index}.")
         if operation_type not in STRATEGY_IDS:
             strategy = item.get("strategy")
+            if strategy is not None and not isinstance(strategy, str):
+                raise ValueError(f"Некорректная стратегия в операции №{index}.")
             operation_type = STRATEGY_TYPES.get(
                 strategy, LEGACY_STRATEGY_TYPES.get(strategy)
             )
         if operation_type not in STRATEGY_IDS:
             raise ValueError(f"Неизвестная стратегия в операции №{index}.")
-        if isinstance(item.get("parameters"), dict):
+        if "parameters" in item:
             parameters = item["parameters"]
+            if not isinstance(parameters, dict):
+                raise ValueError(f"Параметры операции №{index} должны быть объектом.")
         else:
             metadata = {
                 "id", "name", "operation_type", "strategy", "tool_id",
