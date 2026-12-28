@@ -7,6 +7,7 @@ from zentrix_cam.turning_tools import (
     turning_tool_from_record,
     turning_tool_to_record,
     validate_turning_tool_limits,
+    validate_grooving_tool,
 )
 
 
@@ -98,6 +99,48 @@ def test_turning_tool_rejects_numeric_overflow(field, value):
     with pytest.raises(ValueError, match="конечными числами"):
         tool.validate()
 
+
+
+def test_legacy_turning_tool_records_default_to_no_grooving_width():
+    record = turning_tool_to_record(TURNING_TOOL_LIBRARY["turn_cnmg_right"])
+    record.pop("cutting_width_mm")
+    restored = turning_tool_from_record(record)
+    assert restored.cutting_width_mm == 0.0
+
+
+def test_grooving_tool_requires_explicit_shape_and_matching_cutting_width():
+    from dataclasses import replace
+
+    tool = replace(
+        TURNING_TOOL_LIBRARY["turn_cnmg_right"],
+        tool_id="custom_groove",
+        insert_shape="GROOVING",
+        cutting_width_mm=3.0,
+    )
+    tool.validate()
+    validate_grooving_tool(tool, groove_width_mm=3.0)
+    validate_grooving_tool(tool, groove_width_mm=3.001)
+
+    with pytest.raises(ValueError, match="GROOVING"):
+        validate_grooving_tool(
+            TURNING_TOOL_LIBRARY["turn_cnmg_right"],
+            groove_width_mm=3.0,
+        )
+    with pytest.raises(ValueError, match="не совпадает"):
+        validate_grooving_tool(tool, groove_width_mm=4.0)
+
+
+@pytest.mark.parametrize("width", [0.0, -1.0, float("nan"), float("inf")])
+def test_grooving_tool_rejects_invalid_cutting_width(width):
+    from dataclasses import replace
+
+    tool = replace(
+        TURNING_TOOL_LIBRARY["turn_cnmg_right"],
+        insert_shape="GROOVING",
+        cutting_width_mm=width,
+    )
+    with pytest.raises(ValueError):
+        tool.validate()
 
 def test_turning_tool_limit_validation_rejects_feed_overflow():
     tool = TURNING_TOOL_LIBRARY["turn_cnmg_right"]

@@ -80,7 +80,7 @@ from zentrix_cam.turning_operations import (
 )
 from zentrix_cam.turning_tools import (
     TURNING_TOOL_LIBRARY, normalize_custom_turning_tools, turning_tool_to_record,
-    validate_turning_tool_limits,
+    validate_turning_tool_limits, validate_grooving_tool,
 )
 from zentrix_cam.turning_tool_dialog import TurningToolDialog
 from zentrix_cam.fanuc_turning_post import (
@@ -2307,6 +2307,11 @@ class MainWindow(QMainWindow):
             operation_type = (
                 strategy_combo.currentData() if strategy_combo is not None else "turning_od"
             ) or "turning_od"
+            if operation_type == "turning_grooving":
+                validate_grooving_tool(
+                    turning_tool,
+                    groove_width_mm=self.turning_groove_width.value(),
+                )
             common_limits = {
                 "feed_rate_mm_min": turning_feed,
                 "rapid_rate_mm_min": machine.rapid_rate_mm_min,

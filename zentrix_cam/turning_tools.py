@@ -19,6 +19,7 @@ INSERT_SHAPES = {
     "CCMT": "Ромб 80° позитивная",
     "DCMT": "Ромб 55° позитивная",
     "VCMT": "Ромб 35° позитивная",
+    "GROOVING": "Канавочная пластина",
 }
 TOOL_HANDS = {"right", "left", "neutral"}
 
@@ -41,6 +42,7 @@ class TurningToolDefinition:
     max_rpm: int
     max_feed_mm_min: float
     holder_model: str = ""
+    cutting_width_mm: float = 0.0
 
     def validate(self) -> None:
         for field in ("tool_id", "name", "insert_code", "insert_shape"):
@@ -59,6 +61,7 @@ class TurningToolDefinition:
             self.holder_height_mm,
             self.holder_length_mm,
             self.max_feed_mm_min,
+            self.cutting_width_mm,
         )
         if any(
             isinstance(value, bool) or not isinstance(value, (int, float))
@@ -83,6 +86,12 @@ class TurningToolDefinition:
             raise ValueError("Угол задней поверхности должен быть в диапазоне 0–45°.")
         if min(self.holder_width_mm, self.holder_height_mm, self.holder_length_mm) <= 0:
             raise ValueError("Габариты державки должны быть больше нуля.")
+        if self.cutting_width_mm < 0:
+            raise ValueError("Ширина режущей части не может быть отрицательной.")
+        if self.insert_shape == "GROOVING" and self.cutting_width_mm <= 0:
+            raise ValueError("Для канавочной пластины укажите положительную режущую ширину.")
+        if self.insert_shape != "GROOVING" and self.cutting_width_mm > 0:
+            raise ValueError("Режущая ширина допускается только для канавочной пластины GROOVING.")
         if not isinstance(self.orientation_code, int) or isinstance(self.orientation_code, bool):
             raise ValueError("Код ориентации резца должен быть целым числом.")
         if not 1 <= self.orientation_code <= 9:
@@ -140,9 +149,10 @@ def turning_tool_from_record(record: dict) -> TurningToolDefinition:
         "holder_height_mm",
         "holder_length_mm",
         "max_feed_mm_min",
+        "cutting_width_mm",
     )
     for field in numeric_fields:
-        value = record[field]
+        value = record.get(field, 0.0) if field == "cutting_width_mm" else record[field]
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(
                 f"Поле токарного инструмента {field} должно быть числовым значением."
@@ -166,6 +176,7 @@ def turning_tool_from_record(record: dict) -> TurningToolDefinition:
             max_rpm=record["max_rpm"],
             max_feed_mm_min=float(record["max_feed_mm_min"]),
             holder_model=record.get("holder_model", ""),
+            cutting_width_mm=float(record.get("cutting_width_mm", 0.0)),
         )
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"Некорректная запись токарного инструмента: {exc}") from exc
@@ -269,6 +280,32 @@ def validate_custom_turning_tool_name(
     ):
         raise ValueError(f"Токарный инструмент с названием «{name}» уже существует.")
     return tool
+
+
+def validate_grooving_tool(
+    tool: TurningToolDefinition,
+    *,
+    groove_width_mm: float,
+) -> None:
+    """Require an explicitly defined grooving insert matching the programmed band."""
+    tool.validate()
+    if tool.insert_shape != "GROOVING":
+        raise ValueError(
+            "Для наружной канавки выберите отдельный инструмент с формой GROOVING."
+        )
+    if isinstance(groove_width_mm, bool) or not isinstance(groove_width_mm, (int, float)):
+        raise ValueError("Ширина канавки должна быть конечным положительным числом.")
+    try:
+        requested_width = float(groove_width_mm)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Ширина канавки должна быть конечным положительным числом.") from None
+    if not math.isfinite(requested_width) or requested_width <= 0:
+        raise ValueError("Ширина канавки должна быть конечным положительным числом.")
+    if not math.isclose(tool.cutting_width_mm, requested_width, rel_tol=0.0, abs_tol=0.001):
+        raise ValueError(
+            f"Ширина канавки ({requested_width:.3f} мм) не совпадает с режущей шириной "
+            f"инструмента ({tool.cutting_width_mm:.3f} мм)."
+        )
 
 
 def validate_turning_tool_limits(

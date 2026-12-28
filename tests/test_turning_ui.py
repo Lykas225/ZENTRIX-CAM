@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -128,6 +129,8 @@ def test_calculate_turning_preview_saves_operation_and_toolpath(qapp):
         selected_operation_id=None,
         capture_operation_parameters=lambda: parameters,
         machine_type=machine,
+        turning_form_tool_combo=tool_combo,
+        available_turning_tools=lambda: {**TURNING_TOOL_LIBRARY, "test_grooving_tool": grooving_tool},
         **controls,
     )
 
@@ -1139,6 +1142,14 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
     controls["turning_groove_start"].setValue(5.0)
     controls["turning_groove_width"].setValue(3.0)
     summary, status = QLabel(), QLabel()
+    grooving_tool = replace(
+        TURNING_TOOL_LIBRARY["turn_cnmg_right"],
+        tool_id="test_grooving_tool",
+        insert_shape="GROOVING",
+        cutting_width_mm=3.0,
+    )
+    tool_combo = QComboBox()
+    tool_combo.addItem("Канавочный резец 3 мм", "test_grooving_tool")
     instance = SimpleNamespace(
         stock_result=stock,
         current_machine=lambda: MACHINE_LIBRARY["lathe"],

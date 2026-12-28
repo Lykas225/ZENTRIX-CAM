@@ -60,10 +60,12 @@ class TurningToolDialog(QDialog):
         self.nose_radius = self._spin(0.001, 10.0, self._value("nose_radius_mm", 0.8), 3, " мм")
         self.inscribed_circle = self._spin(0.1, 100.0, self._value("inscribed_circle_mm", 12.7), 2, " мм")
         self.thickness = self._spin(0.1, 30.0, self._value("insert_thickness_mm", 4.76), 2, " мм")
+        self.cutting_width = self._spin(0.0, 30.0, self._value("cutting_width_mm", 0.0), 3, " мм")
         self.clearance = self._spin(0.0, 44.9, self._value("clearance_angle_deg", 0.0), 2, "°")
         gf.addRow("Радиус вершины:", self.nose_radius)
         gf.addRow("Вписанная окружность:", self.inscribed_circle)
-        gf.addRow("Толщина:", self.thickness)
+        gf.addRow("Толщина пластины:", self.thickness)
+        gf.addRow("Режущая ширина (только GROOVING):", self.cutting_width)
         gf.addRow("Задний угол:", self.clearance)
         content_layout.addWidget(geometry)
 
@@ -89,7 +91,7 @@ class TurningToolDialog(QDialog):
             hf.addRow(label, widget)
         content_layout.addWidget(holder)
 
-        note = QLabel("Геометрия сохраняется в проекте. Компенсация радиуса вершины, преобразование ориентации под револьвер и 3D-проверка державки пока не выполняются.")
+        note = QLabel("Для наружной канавки выберите форму GROOVING и задайте режущую ширину, равную ширине операции. Для остальных резцов оставьте 0 мм. Компенсация радиуса вершины, преобразование ориентации под револьвер и 3D-проверка державки пока не выполняются.")
         note.setWordWrap(True)
         content_layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
@@ -122,6 +124,7 @@ class TurningToolDialog(QDialog):
                 holder_height_mm=self.holder_height.value(), holder_length_mm=self.holder_length.value(),
                 orientation_code=self.orientation.value(), max_rpm=self.max_rpm.value(),
                 max_feed_mm_min=self.max_feed.value(), holder_model=self.holder_model.text().strip(),
+                cutting_width_mm=self.cutting_width.value(),
             )
             validate_custom_turning_tool_name(tool, self._existing_tools, exclude_tool_id=self._existing.get("tool_id"))
             self.result_tool = tool
