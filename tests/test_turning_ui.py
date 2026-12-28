@@ -129,8 +129,6 @@ def test_calculate_turning_preview_saves_operation_and_toolpath(qapp):
         selected_operation_id=None,
         capture_operation_parameters=lambda: parameters,
         machine_type=machine,
-        turning_form_tool_combo=tool_combo,
-        available_turning_tools=lambda: {**TURNING_TOOL_LIBRARY, "test_grooving_tool": grooving_tool},
         **controls,
     )
 
@@ -1167,6 +1165,8 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
         selected_operation_id=None,
         capture_operation_parameters=lambda: MainWindow.capture_operation_parameters(instance),
         machine_type=machine,
+        turning_form_tool_combo=tool_combo,
+        available_turning_tools=lambda: {**TURNING_TOOL_LIBRARY, "test_grooving_tool": grooving_tool},
         **controls,
     )
 
