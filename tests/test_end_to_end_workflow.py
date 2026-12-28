@@ -408,3 +408,61 @@ def test_turning_nc_with_different_tools_exports_only_selected_operation(qapp, t
     finally:
         window.close()
         qapp.processEvents()
+
+def test_machine_mode_switch_recalculates_stock_and_restores_each_history(qapp, tmp_path):
+    part_path = tmp_path / "mode_switch_part.stl"
+    pv.Cylinder(
+        center=(0, 0, 20),
+        direction=(0, 0, 1),
+        radius=10,
+        height=40,
+        resolution=64,
+    ).save(part_path)
+
+    window = MainWindow()
+    try:
+        mill_index = window.machine_type.findData("mill")
+        lathe_index = window.machine_type.findData("lathe")
+        assert mill_index >= 0
+        assert lathe_index >= 0
+        window.machine_type.setCurrentIndex(mill_index)
+
+        window.import_model_path(str(part_path))
+        window.calculate_stock()
+        assert window.stock_result.kind == "block"
+
+        window.calculate_toolpath()
+        mill_operation = window.operation_records[0]
+        mill_operation_id = mill_operation["id"]
+        assert mill_operation_id in window.operation_toolpaths
+
+        # Switching modes must recalculate the correct stock automatically.
+        window.machine_type.setCurrentIndex(lathe_index)
+        assert window.stock_result is not None
+        assert window.stock_result.kind == "cylinder"
+        assert window.operation_records == []
+        assert window.operation_toolpaths == {}
+
+        window.calculate_toolpath()
+        lathe_operation = window.operation_records[0]
+        lathe_operation_id = lathe_operation["id"]
+        assert lathe_operation_id in window.operation_toolpaths
+
+        # Returning to milling restores its independent history and toolpath.
+        window.machine_type.setCurrentIndex(mill_index)
+        assert window.stock_result is not None
+        assert window.stock_result.kind == "block"
+        assert [item["id"] for item in window.operation_records] == [mill_operation_id]
+        assert set(window.operation_toolpaths) == {mill_operation_id}
+        assert window.toolpath_result is window.operation_toolpaths[mill_operation_id]
+
+        # Returning to turning performs the same restoration against cylinder stock.
+        window.machine_type.setCurrentIndex(lathe_index)
+        assert window.stock_result is not None
+        assert window.stock_result.kind == "cylinder"
+        assert [item["id"] for item in window.operation_records] == [lathe_operation_id]
+        assert set(window.operation_toolpaths) == {lathe_operation_id}
+        assert window.toolpath_result is window.operation_toolpaths[lathe_operation_id]
+    finally:
+        window.close()
+        qapp.processEvents()
