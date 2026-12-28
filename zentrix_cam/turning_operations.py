@@ -189,8 +189,12 @@ def generate_facing_turning_preview(
     if min(feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm,
            max_feed_mm_min, center_clearance_mm) <= 0:
         raise ValueError("Подача, быстрый ход, зазор и центрирующий отступ должны быть больше нуля.")
-    if feed_rate_mm_min > max_feed_mm_min:
+    if finish_feed <= 0:
+        raise ValueError("Подача чистового прохода должна быть больше нуля.")
+    if feed_rate_mm_min > max_feed_mm_min or finish_feed > max_feed_mm_min:
         raise ValueError(f"Подача превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
+    if finish_allowance_mm < 0:
+        raise ValueError("Чистовой припуск должен быть неотрицательным.")
     if not isinstance(spindle_rpm, int) or isinstance(spindle_rpm, bool):
         raise ValueError("Обороты должны быть целым числом.")
     if not isinstance(max_spindle_rpm, int) or isinstance(max_spindle_rpm, bool):
@@ -247,13 +251,17 @@ def generate_id_boring_preview(
     feed_rate_mm_min: float,
     rapid_rate_mm_min: float, safe_clearance_mm: float, max_feed_mm_min: float,
     spindle_rpm: int, max_spindle_rpm: int, minimum_wall_mm: float = 1.0,
+    finish_allowance_mm: float = 0.0,
+    finish_feed_rate_mm_min: float | None = None,
 ) -> ToolpathResult:
-    """Multi-pass ID boring preview for a manually specified pre-bored cylinder."""
+    """Multi-pass ID boring with an optional separate radial finish pass."""
     if stock is None or stock.kind != "cylinder":
         raise ValueError("Для внутреннего растачивания нужна цилиндрическая заготовка.")
+    finish_feed = feed_rate_mm_min if finish_feed_rate_mm_min is None else finish_feed_rate_mm_min
     values = (initial_bore_diameter_mm, target_bore_diameter_mm, bore_depth_mm,
               boring_bar_width_mm, radial_depth_per_pass_mm, feed_rate_mm_min,
-              rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min, minimum_wall_mm)
+              rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min, minimum_wall_mm,
+              finish_allowance_mm, finish_feed)
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
         raise ValueError("Параметры растачивания должны быть числовыми значениями.")
     try:
@@ -296,13 +304,19 @@ def generate_id_boring_preview(
     if bore_depth_mm > zmax-zmin + 1e-9:
         raise ValueError(f"Глубина растачивания превышает длину модели ({zmax-zmin:.3f} мм).")
     radial_depth = target_radius - initial_radius
-    pass_count = max(1, int(math.ceil(radial_depth / radial_depth_per_pass_mm)))
+    if finish_allowance_mm >= radial_depth - 1e-9:
+        raise ValueError("Чистовой припуск должен быть меньше общей радиальной глубины растачивания.")
+    rough_radial_depth = radial_depth - finish_allowance_mm
+    pass_count = max(1, int(math.ceil(rough_radial_depth / radial_depth_per_pass_mm)))
     if pass_count > 10000:
         raise ValueError("Слишком много проходов растачивания: увеличьте глубину за проход.")
-    radii = tuple(
-        initial_radius + radial_depth * index / pass_count
+    rough_radii = tuple(
+        initial_radius + rough_radial_depth * index / pass_count
         for index in range(1, pass_count + 1)
     )
+    finish_pass_required = finish_allowance_mm > 1e-9
+    radii = rough_radii + ((target_radius,) if finish_pass_required else ())
+    rough_step = rough_radial_depth / pass_count
     approach_z = zmin - safe_clearance_mm
     end_z = zmin + bore_depth_mm
     # Keep the boring-bar body inside the existing bore during approach and
@@ -323,7 +337,7 @@ def generate_id_boring_preview(
         target = tuple(float(v) for v in end)
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
-    for radius in radii:
+    for radius in rough_radii:
         # Enter and leave the work only through the existing bore. Feed radially
         # at the open front face before the axial cut; never rapid into the bore
         # at a radius larger than the pre-existing hole.
@@ -332,16 +346,32 @@ def generate_id_boring_preview(
         add((center_x+radius, center_y, end_z), "cut", feed_rate_mm_min)
         add((center_x+start_radius, center_y, end_z), "rapid")
         add((center_x+start_radius, center_y, approach_z), "rapid")
-    cut_length = sum(math.dist(move.start, move.end) for move in moves if move.motion == "cut")
+    if finish_pass_required:
+        add((center_x+start_radius, center_y, zmin), "rapid")
+        add((center_x+target_radius, center_y, zmin), "cut", finish_feed)
+        add((center_x+target_radius, center_y, end_z), "cut", finish_feed)
+        add((center_x+start_radius, center_y, end_z), "rapid")
+        add((center_x+start_radius, center_y, approach_z), "rapid")
+    cut_time = sum(
+        math.dist(move.start, move.end) / move.feed_rate_mm_min * 60.0
+        for move in moves if move.motion == "cut"
+    )
     rapid_length = sum(math.dist(move.start, move.end) for move in moves if move.motion == "rapid")
-    estimated = cut_length/feed_rate_mm_min*60.0 + rapid_length/rapid_rate_mm_min*60.0
+    estimated = cut_time + rapid_length/rapid_rate_mm_min*60.0
     return ToolpathResult(
-        name="Внутреннее растачивание ID — многопроходный геометрический preview",
+        name=(
+            "Внутреннее растачивание ID с чистовым проходом — геометрический preview"
+            if finish_pass_required else "Внутреннее растачивание ID — многопроходный геометрический preview"
+        ),
         moves=tuple(moves), pass_levels_mm=radii, lane_count=len(radii),
-        stepover_mm=radial_depth/pass_count, estimated_time_seconds=estimated,
+        stepover_mm=rough_step, estimated_time_seconds=estimated,
         warnings=(
             "Предполагается предварительно выполненное отверстие заданного диаметра; распознавание отверстия по CAD не выполняется.",
-            "Это многопроходный геометрический preview без отдельного чистового припуска и чистового прохода.",
+            *(
+                (f"Добавлен отдельный чистовой проход с радиальным припуском {finish_allowance_mm:.3f} мм "
+                 f"и подачей {finish_feed:.1f} мм/мин.",)
+                if finish_pass_required else ()
+            ),
             "Габарит державки проверяется только по простой ширине; 3D-геометрия расточной оправки не моделируется.",
             "Радиус вершины, компенсация, отвод от уступа и столкновения с дном/стенкой отверстия не рассчитываются.",
             "Траектория является предварительным preview и требует проверки в независимом симуляторе.",

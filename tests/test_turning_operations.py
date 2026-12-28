@@ -257,6 +257,48 @@ def test_id_boring_preview_generates_connected_axial_cut_and_safe_approach():
 
 
 
+def test_id_boring_preview_adds_separate_finish_radial_and_axial_passes():
+    result = make_id_boring(
+        finish_allowance_mm=0.25,
+        finish_feed_rate_mm_min=90.0,
+    )
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    radial_cuts = [move for move in cuts if abs(move.end[0] - move.start[0]) > 1e-9]
+    axial_cuts = [move for move in cuts if abs(move.end[0] - move.start[0]) <= 1e-9]
+
+    assert result.name.startswith("Внутреннее растачивание ID с чистовым проходом")
+    assert result.lane_count == 5
+    assert result.pass_levels_mm[-1] == pytest.approx(6.0)
+    assert radial_cuts[-1].end[0] - radial_cuts[-1].start[0] == pytest.approx(2.0)
+    assert radial_cuts[-1].feed_rate_mm_min == pytest.approx(90.0)
+    assert axial_cuts[-1].feed_rate_mm_min == pytest.approx(90.0)
+    assert axial_cuts[-1].start[0] == pytest.approx(6.0)
+    assert axial_cuts[-1].end[2] - axial_cuts[-1].start[2] == pytest.approx(30.0)
+    assert all(move.feed_rate_mm_min == pytest.approx(180.0) for move in cuts[:-2])
+    assert any("чистовой проход" in warning for warning in result.warnings)
+    assert result.estimated_time_seconds > 0
+
+
+@pytest.mark.parametrize(
+    ("finish_allowance_mm", "finish_feed_rate_mm_min", "message"),
+    [
+        (-0.1, 90.0, "неотрицательным"),
+        (2.0, 90.0, "меньше общей радиальной глубины"),
+        (0.2, 3001.0, "превышает ограничение станка"),
+        (0.2, 0.0, "Подача чистового прохода"),
+        (0.2, float("nan"), "конечными числами"),
+    ],
+)
+def test_id_boring_preview_rejects_invalid_finish_pass_parameters(
+    finish_allowance_mm, finish_feed_rate_mm_min, message
+):
+    with pytest.raises(ValueError, match=message):
+        make_id_boring(
+            finish_allowance_mm=finish_allowance_mm,
+            finish_feed_rate_mm_min=finish_feed_rate_mm_min,
+        )
+
+
 def test_id_boring_preview_respects_radial_step_and_caps_pass_count():
     result = make_id_boring(radial_depth_per_pass_mm=1.0)
     assert result.lane_count == 2

@@ -1252,10 +1252,19 @@ class MainWindow(QMainWindow):
         ):
             if widget is None:
                 continue
-            widget.setVisible(is_od)
+            widget.setVisible(is_od or is_id)
             label = self.turning_operation_group.layout().labelForField(widget)
             if label is not None:
-                label.setVisible(is_od)
+                label.setVisible(is_od or is_id)
+                label.setText(
+                    "Радиальный припуск на чистовую расточку:"
+                    if is_id and widget is getattr(self, "turning_finish_allowance", None)
+                    else "Подача чистовой расточки:"
+                    if is_id and widget is getattr(self, "turning_finish_feed", None)
+                    else "Радиальный припуск на чистовую:"
+                    if widget is getattr(self, "turning_finish_allowance", None)
+                    else "Подача чистового прохода:"
+                )
         for widget in (self.turning_initial_bore, self.turning_bore_depth):
             widget.setVisible(is_id)
             label = self.turning_operation_group.layout().labelForField(widget)
@@ -2352,6 +2361,10 @@ class MainWindow(QMainWindow):
                 "max_spindle_rpm": min(machine.max_spindle_rpm, turning_tool.max_rpm),
             }
             if operation_type == "turning_id":
+                finish_allowance_control = getattr(self, "turning_finish_allowance", None)
+                finish_feed_control = getattr(self, "turning_finish_feed", None)
+                finish_allowance = finish_allowance_control.value() if finish_allowance_control is not None else 0.0
+                finish_feed = finish_feed_control.value() if finish_feed_control is not None else turning_feed
                 self.toolpath_result = generate_id_boring_preview(
                     self.stock_result,
                     initial_bore_diameter_mm=self.turning_initial_bore.value(),
@@ -2359,6 +2372,8 @@ class MainWindow(QMainWindow):
                     bore_depth_mm=self.turning_bore_depth.value(),
                     boring_bar_width_mm=max(turning_tool.holder_width_mm, turning_tool.holder_height_mm),
                     radial_depth_per_pass_mm=self.turning_radial_step.value(),
+                    finish_allowance_mm=finish_allowance,
+                    finish_feed_rate_mm_min=finish_feed,
                     **common_limits,
                 )
             elif operation_type == "turning_grooving":
@@ -3070,7 +3085,7 @@ class MainWindow(QMainWindow):
                     else "turn_cnmg_right"
                 ),
             }
-            if parameters["turning_strategy"] == "turning_od":
+            if parameters["turning_strategy"] in {"turning_od", "turning_id"}:
                 finish_allowance_control = getattr(self, "turning_finish_allowance", None)
                 finish_feed_control = getattr(self, "turning_finish_feed", None)
                 parameters["finish_allowance_mm"] = (

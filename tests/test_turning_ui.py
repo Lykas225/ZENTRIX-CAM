@@ -518,6 +518,50 @@ def test_switching_to_id_selects_boring_tool_and_safe_bore_dimensions(qapp):
     assert controls["turning_face_combo"].isHidden()
 
 
+def test_calculate_turning_id_preview_persists_separate_finish_pass(qapp):
+    machine, controls = make_lathe_controls()
+    controls["turning_strategy_combo"].setCurrentIndex(
+        controls["turning_strategy_combo"].findData("turning_id")
+    )
+    controls["turning_initial_bore"].setValue(8.0)
+    controls["turning_target_diameter"].setValue(12.0)
+    controls["turning_finish_allowance"].setValue(0.25)
+    controls["turning_finish_feed"].setValue(90.0)
+    summary, status = QLabel(), QLabel()
+    instance = SimpleNamespace(
+        stock_result=cylindrical_stock(),
+        current_machine=lambda: MACHINE_LIBRARY["lathe"],
+        stock_simulation_result=None,
+        turning_simulation_result=None,
+        turning_simulation_error=None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=summary,
+        file_label=status,
+        refresh_project_tree=lambda: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        operation_records=[],
+        operation_count=0,
+        operation_toolpaths={},
+        selected_operation_id=None,
+        machine_type=machine,
+        **controls,
+    )
+    instance.capture_operation_parameters = lambda: MainWindow.capture_operation_parameters(instance)
+
+    MainWindow.calculate_turning_preview(instance)
+
+    record = instance.operation_records[0]
+    cuts = [move for move in instance.toolpath_result.moves if move.motion == "cut"]
+    assert record["operation_type"] == "turning_id"
+    assert record["parameters"]["finish_allowance_mm"] == pytest.approx(0.25)
+    assert record["parameters"]["finish_feed_rate_mm_min"] == pytest.approx(90.0)
+    assert instance.toolpath_result.name.startswith("Внутреннее растачивание ID с чистовым проходом")
+    assert cuts[-1].feed_rate_mm_min == pytest.approx(90.0)
+    assert instance.turning_simulation_result is not None
+    assert "отдельный чистовой проход" in summary.text().lower()
+    assert "NC-код не сформирован" in status.text()
+
+
 def test_apply_turning_id_operation_restores_boring_tool_and_dimensions(qapp):
     machine, controls = make_lathe_controls()
     strategy = controls["turning_strategy_combo"]

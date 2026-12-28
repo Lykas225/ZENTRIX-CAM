@@ -256,14 +256,17 @@ def test_turning_post_rejects_facing_cut_inside_stock_or_wrong_face_plane():
         )
 
 
-def sample_id_boring():
+def sample_id_boring(**overrides):
     model = SimpleNamespace(n_points=8, bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0))
     stock = create_stock(model, kind="cylinder", allowance=2.0)
-    path = generate_id_boring_preview(
-        stock, initial_bore_diameter_mm=8.0, target_bore_diameter_mm=12.0,
+    parameters = dict(
+        initial_bore_diameter_mm=8.0, target_bore_diameter_mm=12.0,
         bore_depth_mm=30.0, boring_bar_width_mm=6.0, feed_rate_mm_min=180.0,
         rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0, max_feed_mm_min=3000.0,
-        spindle_rpm=900, max_spindle_rpm=4000)
+        spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    parameters.update(overrides)
+    path = generate_id_boring_preview(stock, **parameters)
     return path, stock, get_wcs_origin(stock, mode="bottom_center")
 
 
@@ -280,6 +283,26 @@ def test_turning_post_outputs_id_boring_and_requires_initial_bore():
     assert "G01 X12 F180" in program
     assert "G01 Z32 F180" in program
     assert "X12" in program
+
+
+@pytest.mark.parametrize("invalid_diameter", [True, False, 0, -1.0, float("nan"), float("inf"), "8", 10**400])
+def test_turning_post_outputs_separate_id_finish_feed():
+    path, stock, origin = sample_id_boring(
+        finish_allowance_mm=0.25,
+        finish_feed_rate_mm_min=90.0,
+    )
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin,
+        FanucTurningPostConfig(
+            operation_mode="turning_id",
+            spindle_rpm=900,
+            initial_bore_diameter_mm=8.0,
+        ),
+    )
+    assert "G01 X12 F90" in program
+    assert "G01 Z32 F90" in program
+    assert "G01 X11.5 F180" in program
+    assert "G01 Z32 F90" in program
 
 
 @pytest.mark.parametrize("invalid_diameter", [True, False, 0, -1.0, float("nan"), float("inf"), "8", 10**400])
