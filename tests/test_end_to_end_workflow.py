@@ -533,3 +533,42 @@ def test_peck_drilling_ui_and_project_roundtrip(qapp, tmp_path, monkeypatch):
         window.close()
         qapp.processEvents()
 
+
+def test_direct_drilling_ui_uses_one_feed_per_hole(qapp, tmp_path):
+    part_path = tmp_path / "direct_drilling_part.stl"
+    pv.Cube(bounds=(0, 20, 0, 20, 0, 10)).save(part_path)
+
+    window = MainWindow()
+    try:
+        window.import_model_path(str(part_path))
+        window.calculate_stock()
+
+        drilling_index = window.operation_strategy.findData("drilling")
+        drill_index = window.tool_combo.findData("drill8")
+        direct_index = window.drill_peck_mode.findData(False)
+        assert drilling_index >= 0
+        assert drill_index >= 0
+        assert direct_index >= 0
+
+        window.operation_strategy.setCurrentIndex(drilling_index)
+        window.tool_combo.setCurrentIndex(drill_index)
+        window.drill_peck_mode.setCurrentIndex(direct_index)
+        window.drill_columns.setValue(2)
+        window.drill_rows.setValue(2)
+        window.drill_start_x.setValue(4.0)
+        window.drill_start_y.setValue(4.0)
+        window.drill_spacing_x.setValue(8.0)
+        window.drill_spacing_y.setValue(8.0)
+        window.total_depth.setValue(1.0)
+        window.calculate_toolpath()
+
+        assert len(window.operation_records) == 1
+        record = window.operation_records[0]
+        assert record["parameters"]["drill_peck_enabled"] is False
+        path = window.operation_toolpaths[record["id"]]
+        cuts = [move for move in path.moves if move.motion == "cut"]
+        assert len(cuts) == 4
+        assert len(path.pass_levels_mm) == 1
+    finally:
+        window.close()
+        qapp.processEvents()
