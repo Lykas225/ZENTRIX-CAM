@@ -670,3 +670,22 @@ def test_cam_project_rejects_duplicate_mesh_obstacle_ids(tmp_path):
 
     with pytest.raises(ValueError, match="Повторяется ID 3D-препятствия"):
         load_cam_project(destination)
+
+
+def test_operation_records_reject_non_string_names():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    with pytest.raises(ValueError):
+        normalize_operation_records([{
+            "operation_type": "facing",
+            "tool_id": "em10",
+            "name": ["not", "a", "label"],
+            "parameters": {},
+        }])
+
+
+def test_make_operation_record_rejects_non_string_name():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    with pytest.raises(ValueError):
+        make_operation_record("facing", {}, "em10", name=["not", "a", "label"])
