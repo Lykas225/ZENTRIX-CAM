@@ -727,6 +727,14 @@ class MainWindow(QMainWindow):
         self.turning_groove_width = self.make_spin(0.1, 1000.0, 3.0, 0.5, 3, " мм")
         turning_form.addRow("Отступ канавки от переднего торца:", self.turning_groove_start)
         turning_form.addRow("Ширина канавки:", self.turning_groove_width)
+        self.turning_g75_input_increment = QComboBox()
+        self.turning_g75_input_increment.addItem("Не задан — экспорт G75 заблокирован", None)
+        self.turning_g75_input_increment.addItem("0.001 мм (1 мкм)", 0.001)
+        self.turning_g75_input_increment.addItem("0.0001 мм (0.1 мкм)", 0.0001)
+        self.turning_g75_input_increment.addItem("0.01 мм (10 мкм)", 0.01)
+        self.turning_g75_return = self.make_spin(0.001, 10.0, 0.5, 0.1, 3, " мм")
+        turning_form.addRow("Шаг ввода CNC для G75 P:", self.turning_g75_input_increment)
+        turning_form.addRow("Радиальный отвод G75 R(e):", self.turning_g75_return)
         self.turning_feed = self.make_spin(1.0, 100000.0, 200.0, 25.0, 1, " мм/мин")
         self.turning_rpm = self.make_spin(1, 100000, 1000, 100, 0, " об/мин")
         self.turning_offset_number = self.make_spin(1, 99, 1, 1, 0)
@@ -1238,7 +1246,10 @@ class MainWindow(QMainWindow):
         face_label = self.turning_operation_group.layout().labelForField(self.turning_face_combo)
         if face_label is not None:
             face_label.setVisible(is_facing)
-        for attribute in ("turning_groove_start", "turning_groove_width"):
+        for attribute in (
+            "turning_groove_start", "turning_groove_width",
+            "turning_g75_input_increment", "turning_g75_return",
+        ):
             widget = getattr(self, attribute, None)
             if widget is None:
                 continue
@@ -2617,11 +2628,11 @@ class MainWindow(QMainWindow):
             )
             return
         record = self.operation_records[index]
-        supported_types = {"turning_od", "turning_facing", "turning_id"}
+        supported_types = {"turning_od", "turning_facing", "turning_id", "turning_grooving"}
         if record.get("operation_type") not in supported_types:
             QMessageBox.warning(
                 self, "Неподдерживаемая операция",
-                "Токарный FANUC preview поддерживает OD, торцевание и ограниченное ID-растачивание.",
+                "Токарный FANUC preview поддерживает OD, торцевание, ограниченное ID и одну наружную канавку G75.",
             )
             return
 
@@ -2669,6 +2680,12 @@ class MainWindow(QMainWindow):
                         spindle_rpm=spindle_rpm,
                         feed_rate_mm_min=move.feed_rate_mm_min,
                     )
+                operation_parameters = sequence_record.get("parameters", {})
+                if operation_type == "turning_grooving":
+                    validate_grooving_tool(
+                        operation_tool,
+                        groove_width_mm=float(operation_parameters["groove_width_mm"]),
+                    )
                 config = FanucTurningPostConfig(
                     operation_mode=operation_type,
                     program_number=int(self.nc_program_number.value()),
@@ -2677,8 +2694,28 @@ class MainWindow(QMainWindow):
                     spindle_rpm=spindle_rpm,
                     work_offset="G54",
                     initial_bore_diameter_mm=(
-                        float(sequence_record["parameters"]["initial_bore_diameter_mm"])
+                        float(operation_parameters["initial_bore_diameter_mm"])
                         if operation_type == "turning_id" else None
+                    ),
+                    groove_start_from_front_mm=(
+                        float(operation_parameters["groove_start_from_front_mm"])
+                        if operation_type == "turning_grooving" else None
+                    ),
+                    groove_width_mm=(
+                        float(operation_parameters["groove_width_mm"])
+                        if operation_type == "turning_grooving" else None
+                    ),
+                    grooving_insert_width_mm=(
+                        float(operation_tool.cutting_width_mm)
+                        if operation_type == "turning_grooving" else None
+                    ),
+                    g75_input_increment_mm=(
+                        operation_parameters.get("g75_input_increment_mm")
+                        if operation_type == "turning_grooving" else None
+                    ),
+                    g75_return_mm=(
+                        float(operation_parameters.get("g75_return_mm", 0.5))
+                        if operation_type == "turning_grooving" else 0.5
                     ),
                 )
                 steps.append((toolpath, config))
@@ -2727,6 +2764,11 @@ class MainWindow(QMainWindow):
                     "Создан общий FANUC 2-осевой preview для одной токарной операции. "
                     "X выведен в диаметрах, Z — относительно G54. "
                     "Для ID используется введённый исходный диаметр отверстия. "
+                    + (
+                        "Наружная канавка выведена циклом G75 в однопозиционном режиме; "
+                        "адрес P рассчитан по выбранному шагу ввода CNC. "
+                        if record.get("operation_type") == "turning_grooving" else ""
+                    )
                 )
                 if len(self.operation_records) > 1:
                     sequence_notice += (
@@ -2968,7 +3010,7 @@ class MainWindow(QMainWindow):
     def capture_operation_parameters(self):
         """Capture every UI parameter needed to restore one CAM operation."""
         if self.machine_type.currentData() == "lathe":
-            return {
+            parameters = {
                 "target_diameter_mm": self.turning_target_diameter.value(),
                 "radial_depth_per_pass_mm": self.turning_radial_step.value(),
                 "initial_bore_diameter_mm": self.turning_initial_bore.value(),
@@ -3000,6 +3042,14 @@ class MainWindow(QMainWindow):
                     else "turn_cnmg_right"
                 ),
             }
+            if parameters["turning_strategy"] == "turning_grooving":
+                increment_combo = getattr(self, "turning_g75_input_increment", None)
+                increment = increment_combo.currentData() if increment_combo is not None else None
+                if increment is not None:
+                    parameters["g75_input_increment_mm"] = float(increment)
+                return_spin = getattr(self, "turning_g75_return", None)
+                parameters["g75_return_mm"] = return_spin.value() if return_spin is not None else 0.5
+            return parameters
         return {
             "stepover_percent": self.stepover.value(),
             "total_depth_mm": self.total_depth.value(),
@@ -3054,10 +3104,16 @@ class MainWindow(QMainWindow):
             for key, attribute in (
                 ("groove_start_from_front_mm", "turning_groove_start"),
                 ("groove_width_mm", "turning_groove_width"),
+                ("g75_return_mm", "turning_g75_return"),
             ):
                 control = getattr(self, attribute, None)
                 if control is not None:
                     control.setValue(parameters.get(key, turning_defaults[key]))
+            increment_combo = getattr(self, "turning_g75_input_increment", None)
+            if increment_combo is not None:
+                increment = parameters.get("g75_input_increment_mm")
+                increment_index = increment_combo.findData(increment)
+                increment_combo.setCurrentIndex(increment_index if increment_index >= 0 else 0)
             strategy_combo = getattr(self, "turning_strategy_combo", None)
             if strategy_combo is not None:
                 strategy_index = strategy_combo.findData(operation_type)

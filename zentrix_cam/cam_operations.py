@@ -60,6 +60,8 @@ _TURNING_NUMERIC_PARAMETER_RANGES = {
     "safe_clearance_mm": (0.1, 1000.0),
     "groove_start_from_front_mm": (0.0, 100000.0),
     "groove_width_mm": (0.1, 100000.0),
+    "g75_input_increment_mm": (0.0001, 0.01),
+    "g75_return_mm": (0.001, 10.0),
 }
 _TURNING_INTEGER_PARAMETER_RANGES = {"spindle_rpm": (1, 100000)}
 _TURNING_ENUM_PARAMETER_VALUES = {

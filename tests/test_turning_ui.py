@@ -1139,6 +1139,13 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
     )
     controls["turning_groove_start"].setValue(5.0)
     controls["turning_groove_width"].setValue(3.0)
+    increment_combo = QComboBox()
+    increment_combo.addItem("Не задан", None)
+    increment_combo.addItem("0.001 мм", 0.001)
+    increment_combo.setCurrentIndex(1)
+    controls["turning_g75_input_increment"] = increment_combo
+    controls["turning_g75_return"] = QDoubleSpinBox()
+    controls["turning_g75_return"].setValue(0.75)
     summary, status = QLabel(), QLabel()
     grooving_tool = replace(
         TURNING_TOOL_LIBRARY["turn_cnmg_right"],
@@ -1176,6 +1183,8 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
     operation = instance.operation_records[0]
     assert operation["operation_type"] == "turning_grooving"
     assert operation["parameters"]["groove_width_mm"] == pytest.approx(3.0)
+    assert operation["parameters"]["g75_input_increment_mm"] == pytest.approx(0.001)
+    assert operation["parameters"]["g75_return_mm"] == pytest.approx(0.75)
     assert operation["id"] in instance.operation_toolpaths
     assert instance.turning_simulation_result is not None
     assert instance.turning_simulation_result.removed_volume_mm3 > 0
@@ -1193,6 +1202,8 @@ def test_apply_turning_grooving_parameters_restores_strategy_and_axial_band(qapp
             "radial_depth_per_pass_mm": 0.5,
             "groove_start_from_front_mm": 7.0,
             "groove_width_mm": 4.0,
+            "g75_input_increment_mm": 0.0001,
+            "g75_return_mm": 0.75,
             "feed_rate_mm_min": 180.0,
             "spindle_rpm": 900,
             "safe_clearance_mm": 5.0,
@@ -1209,3 +1220,5 @@ def test_apply_turning_grooving_parameters_restores_strategy_and_axial_band(qapp
     assert instance.turning_strategy_combo.currentData() == "turning_grooving"
     assert instance.turning_groove_start.value() == pytest.approx(7.0)
     assert instance.turning_groove_width.value() == pytest.approx(4.0)
+    assert instance.turning_g75_input_increment.currentData() == pytest.approx(0.0001)
+    assert instance.turning_g75_return.value() == pytest.approx(0.75)

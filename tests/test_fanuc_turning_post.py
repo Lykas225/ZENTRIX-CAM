@@ -8,6 +8,7 @@ from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.turning_operations import (
     generate_od_roughing_preview, generate_facing_turning_preview,
     generate_id_boring_preview,
+    generate_od_grooving_preview,
 )
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
@@ -434,11 +435,115 @@ def test_turning_post_rejects_non_string_operation_mode():
         make_program(FanucTurningPostConfig(operation_mode=[]))
 
 
-def test_fanuc_turning_post_explicitly_rejects_od_grooving_preview():
-    path, stock, origin = sample_turning()
-    with pytest.raises(ValueError, match="Токарный пост поддерживает OD"):
+def sample_grooving():
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+    )
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_od_grooving_preview(
+        stock,
+        target_diameter_mm=21.0,
+        groove_start_from_front_mm=5.0,
+        groove_width_mm=3.0,
+        radial_depth_per_pass_mm=0.5,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    return path, stock, get_wcs_origin(stock, mode="bottom_center")
+
+
+def grooving_config(**overrides):
+    values = dict(
+        operation_mode="turning_grooving",
+        spindle_rpm=900,
+        groove_start_from_front_mm=5.0,
+        groove_width_mm=3.0,
+        grooving_insert_width_mm=3.0,
+        g75_input_increment_mm=0.001,
+        g75_return_mm=0.5,
+    )
+    values.update(overrides)
+    return FanucTurningPostConfig(**values)
+
+
+def test_turning_post_outputs_single_od_groove_as_g75_with_integer_p():
+    path, stock, origin = sample_grooving()
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin, grooving_config(),
+    )
+    assert "G75 R0.5" in program
+    assert "G75 X21 P500 F180" in program
+    assert "(Z AND Q OMITTED FOR ONE GROOVE AT CURRENT Z)" in program
+    assert "G01 X" not in program
+    assert program.endswith("M05\nM30\n%\n")
+
+
+def test_g75_requires_explicit_controller_increment_and_matching_insert_width():
+    path, stock, origin = sample_grooving()
+    with pytest.raises(ValueError, match="шаг ввода оси CNC"):
         generate_fanuc_turning_program(
             path, MACHINE_LIBRARY["lathe"], stock, origin,
-            FanucTurningPostConfig(operation_mode="turning_grooving", spindle_rpm=900),
+            grooving_config(g75_input_increment_mm=None),
         )
+    with pytest.raises(ValueError, match="не совпадает"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            grooving_config(grooving_insert_width_mm=4.0),
+        )
+
+
+def test_g75_rejects_depth_not_representable_in_controller_increment():
+    path, stock, origin = sample_grooving()
+    with pytest.raises(ValueError, match="не кратна выбранному шагу ввода"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            grooving_config(g75_input_increment_mm=0.01),
+        )
+
+
+def test_g75_rejects_axial_groove_band_mismatch_and_unsafe_moves():
+    path, stock, origin = sample_grooving()
+    with pytest.raises(ValueError, match="выходит за осевую длину"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            grooving_config(groove_start_from_front_mm=39.0, groove_width_mm=3.0),
+        )
+    cut_index = next(i for i, move in enumerate(path.moves) if move.motion == "cut")
+    moves = list(path.moves)
+    cut = moves[cut_index]
+    moves[cut_index] = replace(
+        cut,
+        end=(cut.end[0], cut.end[1], cut.end[2] + 1.0),
+    )
+    bad_path = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="радиальное врезание"):
+        generate_fanuc_turning_program(
+            bad_path, MACHINE_LIBRARY["lathe"], stock, origin, grooving_config(),
+        )
+
+
+def test_g75_supports_ordered_same_tool_turning_sequence():
+    from zentrix_cam.fanuc_turning_post import generate_fanuc_turning_sequence_program
+
+    groove, stock, origin = sample_grooving()
+    facing, _stock, _origin = sample_facing("front", allowance=10.0)
+    groove_config = grooving_config(
+        program_number=2467, tool_number=3, geometry_offset_number=4,
+    )
+    facing_config = FanucTurningPostConfig(
+        operation_mode="turning_facing", program_number=2467,
+        tool_number=3, geometry_offset_number=4, spindle_rpm=900,
+    )
+    program = generate_fanuc_turning_sequence_program(
+        [(facing, facing_config), (groove, groove_config)],
+        MACHINE_LIBRARY["lathe"], stock, origin,
+    )
+    assert program.count("G75 X21 P500 F180") == 1
+    assert program.count("M30") == 1
+    assert program.count("T0304") == 2
 
