@@ -1049,24 +1049,40 @@ class MainWindow(QMainWindow):
                 )
             self.operation_records[index] = updated
             self.operation_toolpaths.pop(updated["id"], None)
+            self.selected_operation_id = updated["id"]
             self.toolpath_result = None
             self.stock_simulation_result = None
             self.turning_simulation_result = None
+            if hasattr(self, "turning_simulation_error"):
+                self.turning_simulation_error = None
             self.collision_report = None
             self.collision_summary.setText(
                 "Параметры операции изменены. Проверку столкновений выполните повторно."
             )
             self.collision_summary.setStyleSheet("")
+
+            can_recalculate = (
+                getattr(self, "stock_result", None) is not None
+                and self.machine_type.currentData() in {"mill", "lathe"}
+            )
+            if can_recalculate:
+                self.recalculate_active_operation_history(
+                    preferred_operation_id=updated["id"]
+                )
+                return
+
             self.refresh_scene(reset_camera=False)
             self.refresh_operation_list(selected_id=updated["id"])
             self.refresh_project_tree()
+            if getattr(self, "stock_result", None) is None:
+                status = "Рассчитайте заготовку, чтобы автоматически перестроить траектории."
+            else:
+                status = "Автоматический пересчёт недоступен для текущего станка."
             self.file_label.setText(
-                "Параметры операции «" + updated["name"] +
-                "» обновлены. Траекторию необходимо пересчитать."
+                f"Параметры операции «{updated['name']}» обновлены. {status}"
             )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка операции", str(exc))
-
     def delete_selected_operation(self):
         index = self.selected_operation_index()
         if index is None:
