@@ -30,7 +30,10 @@ copy, and removes the temporary folder. The original IPT/IAM file is never
 written by the importer. When the source document is already open in Inventor,
 the importer reuses it and does not close it. IAM geometry is flattened into
 one triangulated mesh: component hierarchy, mates/constraints and per-component
-CAM setups are not preserved. If Inventor or its STEP translator is unavailable,
+CAM setups are not preserved. The top-level IAM is preview-only: stock and
+toolpath calculation, FANUC export and Autodesk Post Engine execution are
+blocked for the assembly; load the individual component to machine it. If
+Inventor or its STEP translator is unavailable,
 Inventor import fails with a clear error; STEP/STL/IGES import remains
 independent of Inventor.
 

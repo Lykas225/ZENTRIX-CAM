@@ -10,7 +10,7 @@
 | Inventor IPT | Autodesk Inventor COM automation exports a temporary STEP copy; Open CASCADE reads and validates the part mesh | Autodesk Inventor must be installed, activated and COM-registered on the same Windows PC |
 | Inventor IAM | Autodesk Inventor COM automation exports a temporary STEP copy; Open CASCADE reads and validates one flattened assembly mesh | Autodesk Inventor must be installed, activated and COM-registered on the same Windows PC |
 
-Native Inventor component-tree import, assembly constraints/mates, drawings and per-component CAM setups are not implemented. IAM is supported only as one flattened triangulated mesh.
+Native Inventor component-tree import, assembly constraints/mates, drawings and per-component CAM setups are not implemented. IAM is supported only as one flattened triangulated mesh. ZENTRIX detects the `.iam` source extension, labels the model as preview-only, and disables stock calculation, toolpath calculation and all NC/post-engine entry points for that top-level assembly. Import the individual `.ipt` component that is to be machined.
 
 ## Inventor import lifecycle (IPT / IAM)
 

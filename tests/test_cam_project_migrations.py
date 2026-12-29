@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -150,3 +151,25 @@ def test_save_defaults_machine_configuration_for_existing_snapshots(tmp_path):
 
     assert loaded["schema_version"] == 2
     assert loaded["machine_configuration"] is None
+
+
+def test_save_and_load_iam_asset_preserves_extension_and_portable_copy(tmp_path):
+    source_dir = tmp_path / "external"
+    source_dir.mkdir()
+    assembly_path = source_dir / "gearbox.iam"
+    assembly_payload = b"Inventor assembly fixture"
+    assembly_path.write_bytes(assembly_payload)
+
+    project_data = legacy_v1_project()
+    project_data["part"]["path"] = str(assembly_path)
+    project_path = tmp_path / "projects" / "gearbox.zcam"
+
+    saved = save_cam_project(project_path, project_data)
+    loaded = load_cam_project(saved)
+
+    stored_path = Path(loaded["part"]["path"])
+    assert stored_path.suffix.lower() == ".iam"
+    assert stored_path.is_file()
+    assert stored_path.read_bytes() == assembly_payload
+    assert stored_path.resolve() != assembly_path.resolve()
+    assert stored_path.parent.name == "gearbox_assets"

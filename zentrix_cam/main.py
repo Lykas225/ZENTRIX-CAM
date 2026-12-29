@@ -140,6 +140,7 @@ class MainWindow(QMainWindow):
         self._mesh_obstacle_sources = {}
         self.collision_report = None
         self.machine_configuration = None
+        self.assembly_preview_only = False
 
         central = QWidget(self)
         root = QVBoxLayout(central)
@@ -1869,9 +1870,19 @@ class MainWindow(QMainWindow):
             "mill": "fanuc_milling",
             "lathe": "fanuc_turning",
         }
-        enabled = supported_profiles.get(machine_type) == profile_id
+        assembly_preview = MainWindow.is_assembly_preview_active(self)
+        enabled = (
+            not assembly_preview
+            and supported_profiles.get(machine_type) == profile_id
+        )
         self.export_nc_button.setEnabled(enabled)
-        if enabled and machine_type == "lathe":
+        if assembly_preview:
+            self.export_nc_button.setText("NC-ЭКСПОРТ ДЛЯ IAM-СБОРКИ ЗАБЛОКИРОВАН")
+            tooltip = (
+                "IAM импортируется как объединённая сетка для просмотра. "
+                "Выберите отдельную деталь для CAM и NC."
+            )
+        elif enabled and machine_type == "lathe":
             self.export_nc_button.setText("СФОРМИРОВАТЬ FANUC TURNING NC (PREVIEW)")
             tooltip = (
                 "Ограниченный общий FANUC turning preview. Это не официальный "
@@ -2024,8 +2035,10 @@ class MainWindow(QMainWindow):
 
         toolpath_ready = getattr(self, "toolpath_result", None) is not None
         wcs_ready = getattr(self, "wcs_origin", None) is not None
+        assembly_preview = MainWindow.is_assembly_preview_active(self)
         enabled = (
-            machine_type == "mill"
+            not assembly_preview
+            and machine_type == "mill"
             and profile_id == "doosan_vmc_fanuc"
             and is_doosan_vmc_cps
             and cps_ready
@@ -2034,7 +2047,12 @@ class MainWindow(QMainWindow):
             and wcs_ready
         )
 
-        if machine_type != "mill" or profile_id != "doosan_vmc_fanuc":
+        if assembly_preview:
+            reason = (
+                "IAM-сборка доступна только для просмотра как единая сетка. "
+                "Загрузите отдельную деталь для расчёта CAM."
+            )
+        elif machine_type != "mill" or profile_id != "doosan_vmc_fanuc":
             reason = (
                 "Этот APT-мост рассчитан только на 3-осевой Doosan VMC. "
                 "Doosan Mill/Turn остаётся заблокирован."
@@ -2099,6 +2117,8 @@ class MainWindow(QMainWindow):
 
     def run_autodesk_post(self):
         """Run the selected Doosan VMC CPS only after an explicit user confirmation."""
+        if MainWindow.block_assembly_preview_action(self, "запуск Autodesk Post Engine"):
+            return
         if not MainWindow.update_autodesk_post_availability(self):
             QMessageBox.warning(
                 self,
@@ -2360,7 +2380,11 @@ class MainWindow(QMainWindow):
             self.stock_type.setCurrentIndex(stock_index)
         self.stock_type.setEnabled(milling_enabled)
 
-        self.path_button.setEnabled(supported_mode)
+        assembly_preview = MainWindow.is_assembly_preview_active(self)
+        stock_button = getattr(self, "stock_button", None)
+        if stock_button is not None:
+            stock_button.setEnabled(not assembly_preview)
+        self.path_button.setEnabled(supported_mode and not assembly_preview)
         self.path_button.setText(
             "РАССЧИТАТЬ ТОКАРНУЮ ОПЕРАЦИЮ" if turning_enabled
             else "РАССЧИТАТЬ ТРАЕКТОРИЮ" if milling_enabled
@@ -2368,6 +2392,12 @@ class MainWindow(QMainWindow):
         )
         MainWindow.update_nc_export_availability(self)
         MainWindow.update_autodesk_post_availability(self)
+        if assembly_preview:
+            self.nc_note.setText(
+                "IAM-сборка загружена как объединённая сетка только для просмотра. "
+                "Расчёт заготовки, траекторий и NC-экспорт отключены. "
+                "Загрузите отдельную деталь для обработки."
+            )
 
         if turning_enabled:
             message = (
@@ -2502,6 +2532,41 @@ class MainWindow(QMainWindow):
             raise RuntimeError("Габариты модели выходят за допустимый диапазон.")
         return mesh, bounds
 
+    @staticmethod
+    def is_assembly_preview_path(path) -> bool:
+        """Return True only for an Inventor IAM assembly source."""
+        if not path:
+            return False
+        try:
+            return Path(path).suffix.casefold() == ".iam"
+        except (TypeError, ValueError, OSError):
+            return False
+
+    @staticmethod
+    def is_assembly_preview_active(window) -> bool:
+        """Detect the flattened IAM preview even after a project is reopened."""
+        return bool(
+            getattr(window, "assembly_preview_only", False)
+            or MainWindow.is_assembly_preview_path(
+                getattr(window, "part_path", None)
+            )
+        )
+
+    @staticmethod
+    def block_assembly_preview_action(window, action: str) -> bool:
+        """Prevent treating a flattened Inventor assembly as one machinable part."""
+        if not MainWindow.is_assembly_preview_active(window):
+            return False
+        QMessageBox.warning(
+            window,
+            "Сборка IAM — только просмотр",
+            f"Действие «{action}» заблокировано. IAM импортируется как одна "
+            "объединённая сетка без дерева компонентов и сборочных связей. "
+            "Загрузите отдельную деталь .ipt, .step или .stl для расчёта "
+            "заготовки, траектории и NC.",
+        )
+        return True
+
     def import_model_path(self, filename, *, prepared_cad=None):
         self.open_button.setEnabled(False)
         self.file_label.setText("Загрузка и проверка геометрии...")
@@ -2516,6 +2581,7 @@ class MainWindow(QMainWindow):
 
             self.mesh = mesh
             self.part_path = str(Path(filename).expanduser().resolve())
+            self.assembly_preview_only = MainWindow.is_assembly_preview_path(self.part_path)
             self.stock_result = None
             self.wcs_origin = None
             self.toolpath_result = None
@@ -2531,17 +2597,35 @@ class MainWindow(QMainWindow):
             self._active_operation_mode = self.machine_type.currentData()
             self.operation_toolpaths = {}
             self.selected_operation_id = None
-            self.operations_list.addItem("01 — CAD-модель импортирована")
-            self.stock_summary.setText(
-                "Модель загружена. Рассчитайте заготовку."
-            )
+            if self.assembly_preview_only:
+                self.operations_list.addItem(
+                    "01 — IAM-сборка импортирована · только просмотр"
+                )
+                self.stock_summary.setText(
+                    "IAM-сборка загружена как единая сетка. "
+                    "CAM-расчёт и NC-экспорт заблокированы: дерево компонентов "
+                    "и сборочные связи не сохранены. Для обработки загрузите "
+                    "отдельную деталь."
+                )
+            else:
+                self.operations_list.addItem("01 — CAD-модель импортирована")
+                self.stock_summary.setText(
+                    "Модель загружена. Рассчитайте заготовку."
+                )
             self.source_units.setEnabled(False)
             self.refresh_scene(reset_camera=True)
             self.refresh_project_tree()
+            update_capability_ui = getattr(self, "update_machine_capability_ui", None)
+            if callable(update_capability_ui):
+                update_capability_ui()
 
             xmin, xmax, ymin, ymax, zmin, zmax = bounds
+            assembly_prefix = (
+                "IAM-СБОРКА · ТОЛЬКО ПРОСМОТР | "
+                if self.assembly_preview_only else ""
+            )
             self.file_label.setText(
-                f"Загружено: {Path(filename).name} | "
+                f"{assembly_prefix}Загружено: {Path(filename).name} | "
                 f"X {xmax - xmin:.3f} мм · "
                 f"Y {ymax - ymin:.3f} мм · "
                 f"Z {zmax - zmin:.3f} мм | "
@@ -2559,6 +2643,8 @@ class MainWindow(QMainWindow):
             self.open_button.setEnabled(True)
 
     def calculate_stock(self):
+        if MainWindow.block_assembly_preview_action(self, "расчёт заготовки"):
+            return
         if self.mesh is None:
             QMessageBox.information(
                 self, "Нет модели", "Сначала загрузите CAD-модель."
@@ -2614,6 +2700,8 @@ class MainWindow(QMainWindow):
 
     def recalculate_active_operation_history(self, preferred_operation_id=None):
         """Rebuild active-mode toolpaths from saved operation parameter snapshots."""
+        if MainWindow.is_assembly_preview_active(self):
+            return []
         machine_mode = self.machine_type.currentData()
         if machine_mode not in {"mill", "lathe"} or self.stock_result is None:
             return []
@@ -2785,6 +2873,8 @@ class MainWindow(QMainWindow):
 
     def calculate_turning_preview(self, record_operation=True):
         """Build and optionally store a limited OD turning centreline preview."""
+        if MainWindow.block_assembly_preview_action(self, "расчёт токарной операции"):
+            return
         if self.machine_type.currentData() != "lathe":
             QMessageBox.warning(self, "Несовместимый режим", "Токарные операции доступны только для токарного станка.")
             return
@@ -2965,6 +3055,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Ошибка расчёта точения", str(exc))
 
     def calculate_toolpath(self, record_operation=True):
+        if MainWindow.block_assembly_preview_action(self, "расчёт CAM-траектории"):
+            return
         if self.machine_type.currentData() == "lathe":
             self.calculate_turning_preview(record_operation=record_operation)
             return
@@ -3157,6 +3249,8 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Ошибка расчёта траектории", str(exc))
 
     def export_fanuc_turning_nc(self):
+        if MainWindow.block_assembly_preview_action(self, "токарный NC-экспорт"):
+            return
         if self.post_profile_combo.currentData() != "fanuc_turning":
             QMessageBox.warning(
                 self,
@@ -3340,6 +3434,8 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Ошибка токарного FANUC preview", str(exc))
 
     def export_fanuc_nc(self):
+        if MainWindow.block_assembly_preview_action(self, "NC-экспорт"):
+            return
         if self.machine_type.currentData() == "lathe":
             self.export_fanuc_turning_nc()
             return
@@ -4122,14 +4218,22 @@ class MainWindow(QMainWindow):
             else:
                 self.mesh = None
                 self.part_path = part_path or None
+                self.assembly_preview_only = MainWindow.is_assembly_preview_path(part_path)
                 self.source_units.setEnabled(True)
                 self.file_label.setText(
                     "Проект открыт, но исходная CAD-модель не найдена. "
                     "Загрузите модель вручную."
                 )
+                update_capability_ui = getattr(self, "update_machine_capability_ui", None)
+                if callable(update_capability_ui):
+                    update_capability_ui()
 
             self.allowance.setValue(float(stock.get("allowance_mm", 2.0)))
-            if self.mesh is not None and stock.get("calculated", False):
+            if (
+                self.mesh is not None
+                and stock.get("calculated", False)
+                and not MainWindow.is_assembly_preview_active(self)
+            ):
                 self.calculate_stock()
 
             self.mesh_obstacles = []
