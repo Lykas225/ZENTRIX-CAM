@@ -2265,7 +2265,11 @@ class MainWindow(QMainWindow):
         turning_enabled = machine_type == "lathe"
         mill_turn_selected = machine_type == "mill_turn"
         supported_mode = milling_enabled or turning_enabled
-        self.update_machine_configuration_status()
+        update_configuration_status = getattr(
+            self, "update_machine_configuration_status", None
+        )
+        if callable(update_configuration_status):
+            update_configuration_status()
 
         # A combined machine displays both workbenches, but keeps them locked
         # until C-axis / driven-tool kinematics and synchronized post support exist.

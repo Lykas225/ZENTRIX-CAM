@@ -122,7 +122,7 @@ def test_cam_project_round_trip(tmp_path):
     }
     save_cam_project(destination, data)
     loaded = load_cam_project(destination)
-    assert loaded["schema_version"] == 1
+    assert loaded["schema_version"] == 2
     assert loaded["part"]["path"] == str((tmp_path / "part.step").resolve())
     assert loaded["part"]["source_units"] == data["part"]["source_units"]
     assert loaded["operations"] == data["operations"]
