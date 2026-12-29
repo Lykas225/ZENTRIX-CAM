@@ -182,15 +182,15 @@ def test_tool_library_import_rejects_turning_id_conflicts_and_name_conflicts():
 
     renamed = {**record, "tool_id": "turn_custom_name_conflict",
                "name": TURNING_TOOL_LIBRARY["turn_parting_2mm"].name.upper()}
-    with pytest.raises(ValueError, match="уже существует"):
+    with pytest.raises(ValueError, match="уже используется"):
         validate_tool_library_document(document([], [renamed]))
 
 
 @pytest.mark.parametrize(
     ("bad_document", "message"),
     [
-        ([], "JSON-объектом"),
-        ({"format": "other", "schema_version": 1, "milling_tools": [], "turning_tools": []}, "формат"),
+        ([], "JSON-объект"),
+        ({"format": "other", "schema_version": 1, "milling_tools": [], "turning_tools": []}, "(?i)формат"),
         ({"format": TOOL_LIBRARY_FORMAT, "schema_version": 2, "milling_tools": [], "turning_tools": []}, "Версия"),
         ({**document(), "schema_version": True}, "Версия"),
         ({**document(), "extra": []}, "неизвестные разделы"),

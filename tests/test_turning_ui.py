@@ -1604,6 +1604,7 @@ def test_main_window_exports_user_tool_library_to_ztlib(qapp, tmp_path, monkeypa
 
 def test_main_window_imports_both_tool_families_after_full_validation(qapp, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from zentrix_cam.cam_library import TOOL_LIBRARY
     from zentrix_cam.tool_library_io import write_tool_library
 
     milling, turning = _portable_tool_library_samples()
