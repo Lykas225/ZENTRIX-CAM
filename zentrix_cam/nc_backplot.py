@@ -15,7 +15,7 @@ from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 
 
 _WORD_RE = re.compile(r"([A-Z])([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
-_ALLOWED_WORDS = frozenset({"N", "O", "G", "M", "X", "Y", "Z", "R", "Q", "F", "T", "H", "S"})
+_ALLOWED_WORDS = frozenset({"N", "O", "G", "M", "X", "Y", "Z", "R", "Q", "P", "F", "T", "H", "S"})
 _ALLOWED_G_CODES = frozenset({0, 1, 17, 21, 40, 43, 49, 54, 80, 81, 83, 90, 94, 98})
 _ALLOWED_M_CODES = frozenset({0, 3, 5, 6, 30})
 _TOL = 1e-8
@@ -234,6 +234,10 @@ def parse_zentrix_fanuc_nc(source: str) -> NCBackplotResult:
         words = _parse_words(raw_line, line_number)
         if not words:
             continue
+        if "P" in words:
+            raise NCBackplotError(
+                f"Строка {line_number}: адрес P не поддерживается фрезерным backplot-парсером."
+            )
         if saw_program_end:
             raise NCBackplotError(
                 f"Строка {line_number}: после M30 не допускаются дополнительные NC-блоки."
