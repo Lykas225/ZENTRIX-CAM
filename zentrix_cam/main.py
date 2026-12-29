@@ -94,6 +94,7 @@ from zentrix_cam.fanuc_turning_post import (
 from zentrix_cam.nc_backplot import parse_zentrix_fanuc_nc
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
+    generate_circular_drilling_pattern_toolpath,
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
     generate_rectangular_contour_toolpath,
@@ -728,6 +729,14 @@ class MainWindow(QMainWindow):
         self.drill_rows = self.make_spin(1, 50, 2, 1, 0)
         self.drill_spacing_x = self.make_spin(0, 100000, 20, 1, 3, " мм")
         self.drill_spacing_y = self.make_spin(0, 100000, 20, 1, 3, " мм")
+        self.drill_pattern_mode = QComboBox()
+        self.drill_pattern_mode.addItem("Прямоугольный массив", "rectangular")
+        self.drill_pattern_mode.addItem("По делительной окружности PCD", "circular")
+        self.drill_circle_center_x = self.make_spin(-100000, 100000, 0.0, 1, 3, " мм")
+        self.drill_circle_center_y = self.make_spin(-100000, 100000, 0.0, 1, 3, " мм")
+        self.drill_circle_diameter = self.make_spin(0.1, 100000, 18.0, 1, 3, " мм")
+        self.drill_hole_count = self.make_spin(2, 500, 4, 1, 0)
+        self.drill_start_angle = self.make_spin(-3600, 3600, 0.0, 15, 2, "°")
         self.drill_peck_mode = QComboBox()
         self.drill_peck_mode.addItem("Прямое сверление", False)
         self.drill_peck_mode.addItem("Peck · полный отвод", True)
@@ -748,8 +757,14 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Начало паза Y:", self.slot_start_y)
         operation_form.addRow("Конец паза X:", self.slot_end_x)
         operation_form.addRow("Конец паза Y:", self.slot_end_y)
+        operation_form.addRow("Схема отверстий:", self.drill_pattern_mode)
         operation_form.addRow("Начало массива X:", self.drill_start_x)
         operation_form.addRow("Начало массива Y:", self.drill_start_y)
+        operation_form.addRow("Центр PCD X:", self.drill_circle_center_x)
+        operation_form.addRow("Центр PCD Y:", self.drill_circle_center_y)
+        operation_form.addRow("Делительный диаметр PCD:", self.drill_circle_diameter)
+        operation_form.addRow("Количество отверстий:", self.drill_hole_count)
+        operation_form.addRow("Начальный угол:", self.drill_start_angle)
         operation_form.addRow("Режим сверления:", self.drill_peck_mode)
         operation_form.addRow("Число отверстий по X:", self.drill_columns)
         operation_form.addRow("Число отверстий по Y:", self.drill_rows)
@@ -771,7 +786,10 @@ class MainWindow(QMainWindow):
             self.contour_mode, self.facing_entry_mode, self.pocket_entry_mode, self.circular_pocket_entry_mode, self.slot_start_x, self.slot_start_y,
             self.slot_end_x, self.slot_end_y, self.drill_columns,
             self.drill_rows, self.drill_spacing_x, self.drill_spacing_y,
-            self.drill_start_x, self.drill_start_y, self.drill_peck_mode,
+            self.drill_start_x, self.drill_start_y, self.drill_pattern_mode,
+            self.drill_circle_center_x, self.drill_circle_center_y,
+            self.drill_circle_diameter, self.drill_hole_count, self.drill_start_angle,
+            self.drill_peck_mode,
             self.drill_peck_depth, self.drill_point_angle, self.cutting_estimate,
         ]
         layout.addWidget(operation_group)
@@ -948,6 +966,9 @@ class MainWindow(QMainWindow):
             self.update_operation_parameter_visibility
         )
         self.drill_peck_mode.currentIndexChanged.connect(
+            self.update_operation_parameter_visibility
+        )
+        self.drill_pattern_mode.currentIndexChanged.connect(
             self.update_operation_parameter_visibility
         )
         self.update_operation_parameter_visibility()
@@ -2306,6 +2327,10 @@ class MainWindow(QMainWindow):
     def update_operation_parameter_visibility(self, *_args):
         """Show only parameters that apply to the selected 2.5D strategy."""
         strategy = self.operation_strategy.currentData()
+        is_drilling = strategy == "drilling"
+        pattern_mode = self.drill_pattern_mode.currentData()
+        rectangular_drilling = is_drilling and pattern_mode == "rectangular"
+        circular_drilling = is_drilling and pattern_mode == "circular"
         visibility = {
             self.stepover: strategy in {"facing", "pocket", "circular_pocket"},
             self.facing_entry_mode: strategy == "facing",
@@ -2321,18 +2346,23 @@ class MainWindow(QMainWindow):
             self.slot_start_y: strategy == "slot",
             self.slot_end_x: strategy == "slot",
             self.slot_end_y: strategy == "slot",
-            self.drill_start_x: strategy == "drilling",
-            self.drill_start_y: strategy == "drilling",
-            self.drill_peck_mode: strategy == "drilling",
-            self.drill_columns: strategy == "drilling",
-            self.drill_rows: strategy == "drilling",
-            self.drill_spacing_x: strategy == "drilling",
-            self.drill_spacing_y: strategy == "drilling",
+            self.drill_pattern_mode: is_drilling,
+            self.drill_start_x: rectangular_drilling,
+            self.drill_start_y: rectangular_drilling,
+            self.drill_columns: rectangular_drilling,
+            self.drill_rows: rectangular_drilling,
+            self.drill_spacing_x: rectangular_drilling,
+            self.drill_spacing_y: rectangular_drilling,
+            self.drill_circle_center_x: circular_drilling,
+            self.drill_circle_center_y: circular_drilling,
+            self.drill_circle_diameter: circular_drilling,
+            self.drill_hole_count: circular_drilling,
+            self.drill_start_angle: circular_drilling,
+            self.drill_peck_mode: is_drilling,
             self.drill_peck_depth: (
-                strategy == "drilling"
-                and self.drill_peck_mode.currentData() is True
+                is_drilling and self.drill_peck_mode.currentData() is True
             ),
-            self.drill_point_angle: strategy == "drilling",
+            self.drill_point_angle: is_drilling,
         }
         for widget, visible in visibility.items():
             self.operation_form.setRowVisible(widget, visible)
@@ -2950,25 +2980,47 @@ class MainWindow(QMainWindow):
                     end_x_mm=self.slot_end_x.value(),
                     end_y_mm=self.slot_end_y.value(), **common,
                 )
-            else:
-                self.toolpath_result = generate_drilling_pattern_toolpath(
-                    self.stock_result, self.current_tool(),
-                    start_x_mm=self.drill_start_x.value(),
-                    start_y_mm=self.drill_start_y.value(),
-                    columns=int(self.drill_columns.value()),
-                    rows=int(self.drill_rows.value()),
-                    spacing_x_mm=self.drill_spacing_x.value(),
-                    spacing_y_mm=self.drill_spacing_y.value(),
-                    total_depth_mm=self.total_depth.value(),
-                    peck_depth_mm=(
-                        self.drill_peck_depth.value()
-                        if self.drill_peck_mode.currentData() is True
-                        else None
-                    ),
-                    feed_rate_mm_min=self.feed_rate.value(),
-                    rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
-                    safe_clearance_mm=self.safe_clearance.value(),
+            elif strategy == "drilling":
+                peck_depth = (
+                    self.drill_peck_depth.value()
+                    if self.drill_peck_mode.currentData() is True
+                    else None
                 )
+                pattern_mode = self.drill_pattern_mode.currentData()
+                if pattern_mode == "circular":
+                    self.toolpath_result = generate_circular_drilling_pattern_toolpath(
+                        self.stock_result,
+                        self.current_tool(),
+                        center_x_mm=self.drill_circle_center_x.value(),
+                        center_y_mm=self.drill_circle_center_y.value(),
+                        circle_diameter_mm=self.drill_circle_diameter.value(),
+                        hole_count=int(self.drill_hole_count.value()),
+                        start_angle_deg=self.drill_start_angle.value(),
+                        total_depth_mm=self.total_depth.value(),
+                        peck_depth_mm=peck_depth,
+                        feed_rate_mm_min=self.feed_rate.value(),
+                        rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
+                        safe_clearance_mm=self.safe_clearance.value(),
+                    )
+                elif pattern_mode == "rectangular":
+                    self.toolpath_result = generate_drilling_pattern_toolpath(
+                        self.stock_result, self.current_tool(),
+                        start_x_mm=self.drill_start_x.value(),
+                        start_y_mm=self.drill_start_y.value(),
+                        columns=int(self.drill_columns.value()),
+                        rows=int(self.drill_rows.value()),
+                        spacing_x_mm=self.drill_spacing_x.value(),
+                        spacing_y_mm=self.drill_spacing_y.value(),
+                        total_depth_mm=self.total_depth.value(),
+                        peck_depth_mm=peck_depth,
+                        feed_rate_mm_min=self.feed_rate.value(),
+                        rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
+                        safe_clearance_mm=self.safe_clearance.value(),
+                    )
+                else:
+                    raise ValueError("Неизвестная схема сверления.")
+            else:
+                raise ValueError(f"Неизвестная CAM-стратегия: {strategy!r}")
             validate_toolpath_result(
                 self.toolpath_result,
                 self.stock_result,
@@ -3579,6 +3631,12 @@ class MainWindow(QMainWindow):
             "slot_end_y_mm": self.slot_end_y.value(),
             "drill_start_x_mm": self.drill_start_x.value(),
             "drill_start_y_mm": self.drill_start_y.value(),
+            "drill_pattern_mode": self.drill_pattern_mode.currentData() or "rectangular",
+            "drill_circle_center_x_mm": self.drill_circle_center_x.value(),
+            "drill_circle_center_y_mm": self.drill_circle_center_y.value(),
+            "drill_circle_diameter_mm": self.drill_circle_diameter.value(),
+            "drill_hole_count": int(self.drill_hole_count.value()),
+            "drill_start_angle_deg": self.drill_start_angle.value(),
             "drill_peck_enabled": self.drill_peck_mode.currentData() is True,
             "drill_columns": int(self.drill_columns.value()),
             "drill_rows": int(self.drill_rows.value()),
@@ -3679,6 +3737,11 @@ class MainWindow(QMainWindow):
             "slot_end_y_mm": self.slot_end_y,
             "drill_start_x_mm": self.drill_start_x,
             "drill_start_y_mm": self.drill_start_y,
+            "drill_circle_center_x_mm": getattr(self, "drill_circle_center_x", None),
+            "drill_circle_center_y_mm": getattr(self, "drill_circle_center_y", None),
+            "drill_circle_diameter_mm": getattr(self, "drill_circle_diameter", None),
+            "drill_hole_count": getattr(self, "drill_hole_count", None),
+            "drill_start_angle_deg": getattr(self, "drill_start_angle", None),
             "drill_columns": self.drill_columns,
             "drill_rows": self.drill_rows,
             "drill_spacing_x_mm": self.drill_spacing_x,
@@ -3705,6 +3768,11 @@ class MainWindow(QMainWindow):
             "slot_end_y_mm": 0.0,
             "drill_start_x_mm": -5.0,
             "drill_start_y_mm": 0.0,
+            "drill_circle_center_x_mm": 0.0,
+            "drill_circle_center_y_mm": 0.0,
+            "drill_circle_diameter_mm": 18.0,
+            "drill_hole_count": 4,
+            "drill_start_angle_deg": 0.0,
             "drill_columns": 2,
             "drill_rows": 2,
             "drill_spacing_x_mm": 20.0,
@@ -3713,10 +3781,17 @@ class MainWindow(QMainWindow):
             "drill_point_angle_deg": 118.0,
         }
         for key, control in controls.items():
-            control.setValue(parameters.get(key, milling_defaults[key]))
+            if control is not None:
+                control.setValue(parameters.get(key, milling_defaults[key]))
         peck_enabled = parameters.get(
             "drill_peck_enabled", "drill_peck_depth_mm" in parameters
         )
+        pattern_combo = getattr(self, "drill_pattern_mode", None)
+        if pattern_combo is not None:
+            pattern_index = pattern_combo.findData(
+                parameters.get("drill_pattern_mode", "rectangular")
+            )
+            pattern_combo.setCurrentIndex(pattern_index if pattern_index >= 0 else 0)
         peck_index = self.drill_peck_mode.findData(peck_enabled)
         self.drill_peck_mode.setCurrentIndex(peck_index if peck_index >= 0 else 0)
         contour_index = self.contour_mode.findData(
