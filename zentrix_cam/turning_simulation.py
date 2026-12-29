@@ -188,45 +188,73 @@ def simulate_turning_stock_sequence(
             if operation_type == "turning_grooving":
                 raw_start = operation_parameters.get("groove_start_from_front_mm")
                 raw_width = operation_parameters.get("groove_width_mm")
+                raw_count = operation_parameters.get("groove_count", 1)
+                raw_pitch = operation_parameters.get("groove_pitch_mm")
                 if (
                     isinstance(raw_start, bool) or not isinstance(raw_start, (int, float))
                     or isinstance(raw_width, bool) or not isinstance(raw_width, (int, float))
+                    or isinstance(raw_count, bool) or not isinstance(raw_count, int)
+                    or not 1 <= raw_count <= 50
                 ):
                     raise ValueError(
-                        f"Операция {operation_index}: для канавки нужны отступ от переднего торца и ширина."
+                        f"Операция {operation_index}: для канавок нужны отступ, ширина и количество от 1 до 50."
                     )
+                if raw_count > 1 and (
+                    isinstance(raw_pitch, bool) or not isinstance(raw_pitch, (int, float))
+                ):
+                    raise ValueError(
+                        f"Операция {operation_index}: для нескольких канавок нужен числовой межцентровый шаг."
+                    )
+                if raw_pitch is None:
+                    raw_pitch = raw_width
                 try:
                     groove_start = float(raw_start)
                     groove_width = float(raw_width)
+                    groove_pitch = float(raw_pitch)
                 except (OverflowError, TypeError, ValueError):
                     raise ValueError(f"Операция {operation_index}: параметры канавки некорректны.") from None
                 if (
-                    not math.isfinite(groove_start) or not math.isfinite(groove_width)
-                    or groove_start < 0 or groove_width <= 0
-                    or groove_start + groove_width > model_zmax - model_zmin + _TOL
+                    not math.isfinite(groove_start)
+                    or not math.isfinite(groove_width)
+                    or not math.isfinite(groove_pitch)
+                    or groove_start < 0 or groove_width <= 0 or groove_pitch <= 0
+                    or (raw_count > 1 and groove_pitch <= groove_width + 1e-6)
+                    or groove_start + groove_width + (raw_count - 1) * groove_pitch
+                    > model_zmax - model_zmin + _TOL
                 ):
-                    raise ValueError(f"Операция {operation_index}: канавка выходит за длину CAD-модели.")
-                groove_low = model_zmin + groove_start
-                groove_high = groove_low + groove_width
-                groove_center = (groove_low + groove_high) / 2.0
+                    raise ValueError(
+                        f"Операция {operation_index}: позиции канавок пересекаются или выходят за длину CAD-модели."
+                    )
+                groove_bands = tuple(
+                    (
+                        model_zmin + groove_start + groove_index * groove_pitch,
+                        model_zmin + groove_start + groove_index * groove_pitch + groove_width,
+                        model_zmin + groove_start + groove_index * groove_pitch + groove_width / 2.0,
+                    )
+                    for groove_index in range(raw_count)
+                )
+                start_radius = sx - center_x
+                end_radius = ex - center_x
+                groove_index, (groove_low, groove_high, groove_center) = min(
+                    enumerate(groove_bands),
+                    key=lambda item: abs((sz + ez) / 2.0 - item[1][2]),
+                )
+                if (
+                    abs(dz) > _TOL or dx >= -_TOL
+                    or abs((sz + ez) / 2.0 - groove_center) > 1e-5
+                    or abs(start_radius - stock_radius) > 1e-5
+                    or end_radius <= 0 or end_radius >= stock_radius
+                ):
+                    raise ValueError(
+                        f"Операция {operation_index}, движение {move_index}: "
+                        "канавка должна быть радиальным plunge-проходом на одной из заданных осевых позиций."
+                    )
                 groove_mask = (
                     (z_values >= groove_low - _TOL)
                     & (z_values <= groove_high + _TOL)
                 )
                 if not np.any(groove_mask):
                     groove_mask[int(np.argmin(np.abs(z_values - groove_center)))] = True
-                start_radius = sx - center_x
-                end_radius = ex - center_x
-                if (
-                    abs(dz) > _TOL or dx >= -_TOL
-                    or abs((sz + ez) / 2.0 - groove_center) > max(1e-5, resolution)
-                    or abs(start_radius - stock_radius) > 1e-5
-                    or end_radius <= 0 or end_radius >= stock_radius
-                ):
-                    raise ValueError(
-                        f"Операция {operation_index}, движение {move_index}: "
-                        "канавка должна быть радиальным plunge-проходом от наружной поверхности."
-                    )
                 raw_allowance = getattr(stock, "allowance", 0.0)
                 try:
                     allowance = float(raw_allowance)

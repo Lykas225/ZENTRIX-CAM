@@ -500,7 +500,7 @@ def test_turning_post_outputs_single_od_groove_as_g75_with_integer_p():
     )
     assert "G75 R0.5" in program
     assert f"G75 X{(stock.dimensions[0] - 2.0 * stock.allowance + 1.0):.3f} P500 F180" in program
-    assert "(Z AND Q OMITTED FOR ONE GROOVE AT CURRENT Z)" in program
+    assert "(A SEPARATE G75 CYCLE IS EMITTED AT EACH CONFIGURED Z POSITION; Z/Q OMITTED)" in program
     assert "G01 X" not in program
     assert program.endswith("M05\nM30\n%\n")
 
@@ -569,3 +569,72 @@ def test_g75_supports_ordered_same_tool_turning_sequence():
     assert program.count("M30") == 1
     assert program.count("T0304") == 2
 
+
+
+
+def _multi_grooving_fixture(groove_count=3, groove_pitch_mm=10.0):
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+    )
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_od_grooving_preview(
+        stock,
+        target_diameter_mm=stock.dimensions[0] - 2.0 * stock.allowance + 1.0,
+        groove_start_from_front_mm=5.0,
+        groove_width_mm=3.0,
+        groove_count=groove_count,
+        groove_pitch_mm=groove_pitch_mm,
+        radial_depth_per_pass_mm=0.5,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    return path, stock, get_wcs_origin(stock, mode="bottom_center")
+
+
+def test_turning_post_outputs_multiple_g75_cycles_for_ordered_groove_positions():
+    path, stock, origin = _multi_grooving_fixture()
+    config = grooving_config(groove_count=3, groove_pitch_mm=10.0)
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin, config,
+    )
+
+    lines = program.splitlines()
+    g75_cycles = [line for line in lines if line.startswith("G75 X")]
+    groove_z_moves = [
+        line for line in lines
+        if line.startswith("G00 Z") and line != lines[-2]
+    ]
+    assert len(g75_cycles) == 3
+    assert program.count("G75 R0.5") == 3
+    assert len(set(groove_z_moves)) >= 3
+    assert "(MULTI-POSITION OD GROOVING" in program
+    assert all("P500 F180" in line for line in g75_cycles)
+    assert program.endswith("M05\nM30\n%\n")
+
+
+def test_g75_rejects_pattern_count_mismatch_and_overlapping_pitch():
+    path, stock, origin = _multi_grooving_fixture(groove_count=3)
+    with pytest.raises(ValueError, match="Количество позиций G75"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            grooving_config(groove_count=True),
+        )
+    with pytest.raises(ValueError, match="больше ширины канавки"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            grooving_config(groove_count=2, groove_pitch_mm=2.0),
+        )
+
+
+def test_g75_rejects_toolpath_missing_one_configured_groove_position():
+    path, stock, origin = sample_grooving()
+    with pytest.raises(ValueError, match="осевых групп проходов"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            grooving_config(groove_count=2, groove_pitch_mm=8.0),
+        )

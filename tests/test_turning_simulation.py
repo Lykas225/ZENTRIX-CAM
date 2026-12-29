@@ -201,3 +201,54 @@ def test_grooving_simulation_rejects_invalid_axial_band(parameters):
             cylindrical_stock(), [(path, "turning_grooving", parameters)],
         )
 
+
+
+
+def test_multi_groove_simulation_removes_material_only_in_each_axial_band():
+    stock = cylindrical_stock()
+    stock_radius = stock.dimensions[0] / 2.0
+    target_radius = stock_radius - 1.0
+    groove_width = 2.0
+    start = 2.0
+    pitch = 5.0
+    count = 3
+    centres = tuple(
+        stock.model_bounds[4] + start + index * pitch + groove_width / 2.0
+        for index in range(count)
+    )
+    path = toolpath(*[
+        ToolpathMove(
+            (stock.center[0] + stock_radius, 0.0, centre),
+            (stock.center[0] + target_radius, 0.0, centre),
+            "cut",
+            180.0,
+        )
+        for centre in centres
+    ])
+
+    result = simulate_turning_stock_sequence(
+        stock,
+        [(path, "turning_grooving", {
+            "groove_start_from_front_mm": start,
+            "groove_width_mm": groove_width,
+            "groove_count": count,
+            "groove_pitch_mm": pitch,
+        })],
+        resolution_mm=0.25,
+    )
+
+    expected_bands = [
+        (stock.model_bounds[4] + start + index * pitch,
+         stock.model_bounds[4] + start + index * pitch + groove_width)
+        for index in range(count)
+    ]
+    removed_mask = np.zeros_like(result.z_values_mm, dtype=bool)
+    for low, high in expected_bands:
+        band = (
+            (result.z_values_mm >= low - 1e-9)
+            & (result.z_values_mm <= high + 1e-9)
+        )
+        removed_mask |= band
+        assert np.min(result.outer_radius_mm[band]) == pytest.approx(target_radius)
+    assert np.min(result.outer_radius_mm[~removed_mask]) == pytest.approx(stock_radius)
+    assert result.removed_volume_mm3 > 0

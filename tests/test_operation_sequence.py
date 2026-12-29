@@ -189,3 +189,36 @@ def test_legacy_drilling_record_without_point_angle_remains_valid():
         "Legacy drilling",
     )
     assert "drill_point_angle_deg" not in operation["parameters"]
+
+
+
+def test_multi_groove_turning_operation_record_round_trips_pattern_parameters():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    record = make_operation_record(
+        "turning_grooving",
+        {
+            "groove_start_from_front_mm": 4.0,
+            "groove_width_mm": 3.0,
+            "groove_count": 4,
+            "groove_pitch_mm": 8.0,
+            "g75_input_increment_mm": 0.001,
+        },
+        "turn_cnmg_right",
+        "Four OD grooves",
+        "groove-pattern-1",
+    )
+    restored = normalize_operation_records([record])[0]
+    assert restored["parameters"]["groove_count"] == 4
+    assert restored["parameters"]["groove_pitch_mm"] == pytest.approx(8.0)
+
+    with pytest.raises(ValueError, match="межцентровый шаг"):
+        make_operation_record(
+            "turning_grooving",
+            {
+                "groove_width_mm": 3.0,
+                "groove_count": 2,
+                "groove_pitch_mm": 3.0,
+            },
+            "turn_cnmg_right",
+        )

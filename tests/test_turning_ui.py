@@ -30,6 +30,8 @@ def make_lathe_controls():
         "turning_bore_depth": 20.0,
         "turning_groove_start": 10.0,
         "turning_groove_width": 3.0,
+        "turning_groove_count": 1.0,
+        "turning_groove_pitch": 8.0,
         "turning_feed": 180.0,
         "turning_rpm": 900.0,
         "turning_clearance": 5.0,
@@ -1245,6 +1247,8 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
     )
     controls["turning_groove_start"].setValue(5.0)
     controls["turning_groove_width"].setValue(3.0)
+    controls["turning_groove_count"].setValue(3.0)
+    controls["turning_groove_pitch"].setValue(10.0)
     increment_combo = QComboBox()
     increment_combo.addItem("Не задан", None)
     increment_combo.addItem("0.001 мм", 0.001)
@@ -1289,6 +1293,8 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
     operation = instance.operation_records[0]
     assert operation["operation_type"] == "turning_grooving"
     assert operation["parameters"]["groove_width_mm"] == pytest.approx(3.0)
+    assert operation["parameters"]["groove_count"] == 3
+    assert operation["parameters"]["groove_pitch_mm"] == pytest.approx(10.0)
     assert operation["parameters"]["g75_input_increment_mm"] == pytest.approx(0.001)
     assert operation["parameters"]["g75_return_mm"] == pytest.approx(0.75)
     assert operation["id"] in instance.operation_toolpaths
@@ -1313,6 +1319,8 @@ def test_apply_turning_grooving_parameters_restores_strategy_and_axial_band(qapp
             "radial_depth_per_pass_mm": 0.5,
             "groove_start_from_front_mm": 7.0,
             "groove_width_mm": 4.0,
+            "groove_count": 3,
+            "groove_pitch_mm": 9.0,
             "g75_input_increment_mm": 0.0001,
             "g75_return_mm": 0.75,
             "feed_rate_mm_min": 180.0,
@@ -1331,5 +1339,7 @@ def test_apply_turning_grooving_parameters_restores_strategy_and_axial_band(qapp
     assert instance.turning_strategy_combo.currentData() == "turning_grooving"
     assert instance.turning_groove_start.value() == pytest.approx(7.0)
     assert instance.turning_groove_width.value() == pytest.approx(4.0)
+    assert instance.turning_groove_count.value() == pytest.approx(3.0)
+    assert instance.turning_groove_pitch.value() == pytest.approx(9.0)
     assert instance.turning_g75_input_increment.currentData() == pytest.approx(0.0001)
     assert instance.turning_g75_return.value() == pytest.approx(0.75)

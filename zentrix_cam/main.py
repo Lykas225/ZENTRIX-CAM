@@ -819,8 +819,12 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Глубина растачивания:", self.turning_bore_depth)
         self.turning_groove_start = self.make_spin(0.0, 100000.0, 10.0, 1.0, 3, " мм")
         self.turning_groove_width = self.make_spin(0.1, 1000.0, 3.0, 0.5, 3, " мм")
-        turning_form.addRow("Отступ канавки от переднего торца:", self.turning_groove_start)
+        self.turning_groove_count = self.make_spin(1, 50, 1, 1, 0)
+        self.turning_groove_pitch = self.make_spin(0.1, 100000.0, 8.0, 1.0, 3, " мм")
+        turning_form.addRow("Отступ первой канавки от переднего торца:", self.turning_groove_start)
         turning_form.addRow("Ширина канавки:", self.turning_groove_width)
+        turning_form.addRow("Количество канавок:", self.turning_groove_count)
+        turning_form.addRow("Шаг между центрами канавок:", self.turning_groove_pitch)
         self.turning_g75_input_increment = QComboBox()
         self.turning_g75_input_increment.addItem("Не задан — экспорт G75 заблокирован", None)
         self.turning_g75_input_increment.addItem("0.001 мм (1 мкм)", 0.001)
@@ -861,8 +865,8 @@ class MainWindow(QMainWindow):
             "OD поддерживает черновые проходы и отдельный чистовой проход с радиальным припуском и своей подачей. "
             "Доступны ограниченные ID, торцевание и геометрический preview наружной канавки. "
             "FANUC preview поддерживает одну наружную канавку циклом G75 только с отдельной "
-            "GROOVING-пластиной и выбранным шагом ввода X оси CNC. Z/Q не задаются, "
-            "многопозиционная канавка не поддерживается. Геометрия пластины, патрон и кинематика не моделируются."
+            "GROOVING-пластиной и выбранным шагом ввода X оси CNC. Каждая позиция получает отдельный G75-цикл; "
+            "Z/Q внутри цикла не задаются. Геометрия пластины, патрон и кинематика не моделируются."
         )
         self.turning_capability_note.setObjectName("muted")
         self.turning_capability_note.setWordWrap(True)
@@ -873,6 +877,7 @@ class MainWindow(QMainWindow):
             self.turning_finish_allowance, self.turning_finish_feed,
             self.turning_initial_bore, self.turning_bore_depth,
             self.turning_groove_start, self.turning_groove_width,
+            self.turning_groove_count, self.turning_groove_pitch,
             self.turning_g75_input_increment, self.turning_g75_return,
             self.turning_feed, self.turning_rpm, self.turning_clearance,
         ]
@@ -1384,6 +1389,7 @@ class MainWindow(QMainWindow):
             face_label.setVisible(is_facing)
         for attribute in (
             "turning_groove_start", "turning_groove_width",
+            "turning_groove_count", "turning_groove_pitch",
             "turning_g75_input_increment", "turning_g75_return",
         ):
             widget = getattr(self, attribute, None)
@@ -2791,6 +2797,10 @@ class MainWindow(QMainWindow):
                     target_diameter_mm=self.turning_target_diameter.value(),
                     groove_start_from_front_mm=self.turning_groove_start.value(),
                     groove_width_mm=self.turning_groove_width.value(),
+                    groove_count=int(getattr(self, "turning_groove_count", None).value())
+                    if getattr(self, "turning_groove_count", None) is not None else 1,
+                    groove_pitch_mm=getattr(self, "turning_groove_pitch", None).value()
+                    if getattr(self, "turning_groove_pitch", None) is not None else 8.0,
                     radial_depth_per_pass_mm=self.turning_radial_step.value(),
                     **common_limits,
                 )
@@ -2875,8 +2885,10 @@ class MainWindow(QMainWindow):
                     if operation_type == "turning_od" else
                     f"Диаметр отверстия: {self.turning_target_diameter.value():.3f} мм\nИсходное отверстие: {self.turning_initial_bore.value():.3f} мм\n"
                     if operation_type == "turning_id" else
-                    f"Канавка от переднего торца: {self.turning_groove_start.value():.3f} мм; "
+                    f"Канавки: {int(getattr(self, 'turning_groove_count', None).value()) if getattr(self, 'turning_groove_count', None) is not None else 1}; "
+                    f"первая от переднего торца: {self.turning_groove_start.value():.3f} мм; "
                     f"ширина: {self.turning_groove_width.value():.3f} мм; "
+                    f"межцентровый шаг: {getattr(self, 'turning_groove_pitch', None).value() if getattr(self, 'turning_groove_pitch', None) is not None else 8.0:.3f} мм; "
                     f"диаметр дна: {self.turning_target_diameter.value():.3f} мм\n"
                     if operation_type == "turning_grooving" else
                     f"Сторона: {self.turning_face_combo.currentText()}\n"
@@ -3187,6 +3199,14 @@ class MainWindow(QMainWindow):
                         float(operation_parameters["groove_width_mm"])
                         if operation_type == "turning_grooving" else None
                     ),
+                    groove_count=(
+                        int(operation_parameters.get("groove_count", 1))
+                        if operation_type == "turning_grooving" else 1
+                    ),
+                    groove_pitch_mm=(
+                        float(operation_parameters.get("groove_pitch_mm", operation_parameters["groove_width_mm"]))
+                        if operation_type == "turning_grooving" else None
+                    ),
                     grooving_insert_width_mm=(
                         float(operation_tool.cutting_width_mm)
                         if operation_type == "turning_grooving" else None
@@ -3247,7 +3267,7 @@ class MainWindow(QMainWindow):
                     "X выведен в диаметрах, Z — относительно G54. "
                     "Для ID используется введённый исходный диаметр отверстия. "
                     + (
-                        "Наружная канавка выведена циклом G75 в однопозиционном режиме; "
+                        "Каждая наружная канавка выведена отдельным G75-циклом; "
                         "адрес P рассчитан по выбранному шагу ввода CNC. "
                         if record.get("operation_type") == "turning_grooving" else ""
                     )
@@ -3601,6 +3621,10 @@ class MainWindow(QMainWindow):
                     finish_feed_control.value() if finish_feed_control is not None else parameters["feed_rate_mm_min"]
                 )
             if parameters["turning_strategy"] == "turning_grooving":
+                count_control = getattr(self, "turning_groove_count", None)
+                pitch_control = getattr(self, "turning_groove_pitch", None)
+                parameters["groove_count"] = int(count_control.value()) if count_control is not None else 1
+                parameters["groove_pitch_mm"] = pitch_control.value() if pitch_control is not None else 8.0
                 increment_combo = getattr(self, "turning_g75_input_increment", None)
                 increment = increment_combo.currentData() if increment_combo is not None else None
                 if increment is not None:
@@ -3673,6 +3697,8 @@ class MainWindow(QMainWindow):
                 "bore_depth_mm": 20.0,
                 "groove_start_from_front_mm": 10.0,
                 "groove_width_mm": 3.0,
+                "groove_count": 1,
+                "groove_pitch_mm": 8.0,
                 "g75_return_mm": 0.5,
                 "feed_rate_mm_min": 200.0,
                 "spindle_rpm": 1000,
@@ -3684,6 +3710,8 @@ class MainWindow(QMainWindow):
             for key, attribute in (
                 ("groove_start_from_front_mm", "turning_groove_start"),
                 ("groove_width_mm", "turning_groove_width"),
+                ("groove_count", "turning_groove_count"),
+                ("groove_pitch_mm", "turning_groove_pitch"),
                 ("g75_return_mm", "turning_g75_return"),
             ):
                 control = getattr(self, attribute, None)

@@ -391,13 +391,16 @@ def generate_od_grooving_preview(
     max_feed_mm_min: float,
     spindle_rpm: int,
     max_spindle_rpm: int,
+    groove_count: int = 1,
+    groove_pitch_mm: float = 8.0,
     minimum_skin_mm: float = 0.5,
 ) -> ToolpathResult:
-    """Create a radial OD plunge-groove preview with a manually defined width.
+    """Create one or more radial OD plunge-groove previews.
 
-    The toolpath is a centreline at the groove centre. The stock simulator
-    applies the entered width as an axisymmetric band. Insert/holder geometry
-    and machine kinematics are not modelled.
+    groove_start_from_front_mm locates the first groove's front edge.
+    groove_pitch_mm is the centre-to-centre distance for subsequent grooves.
+    Each axial position is approached and retracted at an outside-stock radius.
+    Insert/holder geometry and machine kinematics are not modelled.
     """
     if stock is None or stock.kind != "cylinder":
         raise ValueError("Для наружной канавки нужна цилиндрическая заготовка.")
@@ -405,7 +408,7 @@ def generate_od_grooving_preview(
     values = (
         target_diameter_mm, groove_start_from_front_mm, groove_width_mm,
         radial_depth_per_pass_mm, feed_rate_mm_min, rapid_rate_mm_min,
-        safe_clearance_mm, max_feed_mm_min, minimum_skin_mm,
+        safe_clearance_mm, max_feed_mm_min, groove_pitch_mm, minimum_skin_mm,
     )
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
         raise ValueError("Параметры канавки должны быть числовыми значениями.")
@@ -415,10 +418,21 @@ def generate_od_grooving_preview(
         raise ValueError("Параметры канавки должны быть конечными числами.") from None
     if not all(math.isfinite(value) for value in finite_values):
         raise ValueError("Параметры канавки должны быть конечными числами.")
+    if (
+        isinstance(groove_count, bool)
+        or not isinstance(groove_count, int)
+        or not 1 <= groove_count <= 50
+    ):
+        raise ValueError("Количество канавок должно быть целым числом от 1 до 50.")
     if target_diameter_mm <= 0 or radial_depth_per_pass_mm <= 0:
         raise ValueError("Диаметр дна и глубина резания за проход должны быть больше нуля.")
-    if groove_start_from_front_mm < 0 or groove_width_mm <= 0:
-        raise ValueError("Отступ от переднего торца не может быть отрицательным; ширина канавки должна быть положительной.")
+    if groove_start_from_front_mm < 0 or groove_width_mm <= 0 or groove_pitch_mm <= 0:
+        raise ValueError("Отступ должен быть неотрицательным; ширина и шаг канавок должны быть положительными.")
+    if groove_count > 1 and groove_pitch_mm <= groove_width_mm + 1e-6:
+        raise ValueError(
+            "Шаг между центрами канавок должен быть больше ширины канавки, "
+            "чтобы оставить перемычку между канавками."
+        )
     if min(feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min) <= 0:
         raise ValueError("Подача, быстрый ход и безопасный зазор должны быть больше нуля.")
     if minimum_skin_mm < 0:
@@ -447,10 +461,20 @@ def generate_od_grooving_preview(
         raise ValueError("Геометрия цилиндрической заготовки некорректна.")
 
     model_length = model_zmax - model_zmin
-    groove_end_from_front = groove_start_from_front_mm + groove_width_mm
-    if groove_end_from_front > model_length + 1e-9:
-        raise ValueError(f"Канавка выходит за длину CAD-модели ({model_length:.3f} мм).")
-    groove_center_z = model_zmin + groove_start_from_front_mm + groove_width_mm / 2.0
+    final_groove_end = (
+        groove_start_from_front_mm
+        + groove_width_mm
+        + (groove_count - 1) * groove_pitch_mm
+    )
+    if final_groove_end > model_length + 1e-9:
+        raise ValueError(
+            f"Последняя канавка выходит за длину CAD-модели ({model_length:.3f} мм)."
+        )
+    groove_centers_z = tuple(
+        model_zmin + groove_start_from_front_mm
+        + index * groove_pitch_mm + groove_width_mm / 2.0
+        for index in range(groove_count)
+    )
 
     protected_radius = stock_radius - allowance + minimum_skin_mm
     target_radius = float(target_diameter_mm) / 2.0
@@ -483,11 +507,12 @@ def generate_od_grooving_preview(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
 
-    add((center_x + clearance_radius, center_y, groove_center_z), "rapid")
-    for radius in radii:
-        add((center_x + stock_radius, center_y, groove_center_z), "rapid")
-        add((center_x + radius, center_y, groove_center_z), "cut", feed_rate_mm_min)
+    for groove_center_z in groove_centers_z:
         add((center_x + clearance_radius, center_y, groove_center_z), "rapid")
+        for radius in radii:
+            add((center_x + stock_radius, center_y, groove_center_z), "rapid")
+            add((center_x + radius, center_y, groove_center_z), "cut", feed_rate_mm_min)
+            add((center_x + clearance_radius, center_y, groove_center_z), "rapid")
     add((center_x + clearance_radius, center_y, approach_z), "rapid")
 
     cut_length = sum(math.dist(move.start, move.end) for move in moves if move.motion == "cut")
@@ -497,18 +522,26 @@ def generate_od_grooving_preview(
         + rapid_length / rapid_rate_mm_min * 60.0
     )
     return ToolpathResult(
-        name="Наружная радиальная канавка — геометрический preview",
+        name=(
+            "Наружные радиальные канавки — геометрический preview"
+            if groove_count > 1
+            else "Наружная радиальная канавка — геометрический preview"
+        ),
         moves=tuple(moves),
         pass_levels_mm=radii,
-        lane_count=len(radii),
+        lane_count=len(radii) * groove_count,
         stepover_mm=radial_depth / pass_count,
         estimated_time_seconds=estimated,
         warnings=(
-            "Это ограниченный preview радиального plunge-резания одной наружной канавки.",
-            "Ширина канавки задаётся вручную и должна совпадать с режущей шириной отдельной GROOVING-пластины; её фактическая форма не моделируется.",
+            (
+                f"Рассчитано {groove_count} отдельных осевых позиций канавки; "
+                f"межцентровый шаг {groove_pitch_mm:.3f} мм."
+                if groove_count > 1
+                else "Это ограниченный preview радиального plunge-резания одной наружной канавки."
+            ),
+            "Ширина каждой канавки задаётся вручную и должна совпадать с режущей шириной отдельной GROOVING-пластины; её фактическая форма не моделируется.",
             "Не моделируются радиус вершины, державка, револьвер, патрон, кулачки и кинематика станка.",
-            "Ограниченный FANUC preview может вывести одну наружную канавку циклом G75; это не универсальный пост для всех FANUC и Doosan.",
+            "Ограниченный FANUC preview может вывести отдельный цикл G75 на каждой позиции; Z/Q не задаются, машинная совместимость не подтверждена.",
             "Это визуализация снятия материала, а не проверка столкновений или безопасный машинный симулятор.",
         ),
     )
-

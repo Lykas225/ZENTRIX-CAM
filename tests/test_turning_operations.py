@@ -395,3 +395,32 @@ def test_od_grooving_preview_rejects_invalid_or_unsafe_parameters(field, value, 
     with pytest.raises(ValueError, match=message):
         make_od_groove(**{field: value})
 
+
+
+
+def test_od_grooving_preview_generates_multiple_separate_axial_positions():
+    stock = cylindrical_stock()
+    result = make_od_groove(groove_count=3, groove_pitch_mm=9.0)
+
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    expected_centres = (
+        stock.model_bounds[4] + 6.5,
+        stock.model_bounds[4] + 15.5,
+        stock.model_bounds[4] + 24.5,
+    )
+    assert result.name.startswith("Наружные радиальные канавки")
+    assert result.lane_count == 6
+    assert len(cuts) == 6
+    assert sorted({round(move.start[2], 6) for move in cuts}) == pytest.approx(expected_centres)
+    assert all(previous.end == pytest.approx(current.start)
+               for previous, current in zip(result.moves, result.moves[1:]))
+    assert any("3 отдельных осевых позиции" in warning for warning in result.warnings)
+
+
+def test_od_grooving_preview_rejects_overlapping_or_out_of_length_patterns():
+    with pytest.raises(ValueError, match="между центрами канавок"):
+        make_od_groove(groove_count=3, groove_pitch_mm=3.0)
+    with pytest.raises(ValueError, match="Последняя канавка выходит"):
+        make_od_groove(groove_start_from_front_mm=35.0, groove_count=2, groove_pitch_mm=5.0)
+    with pytest.raises(ValueError, match="Количество канавок"):
+        make_od_groove(groove_count=51)

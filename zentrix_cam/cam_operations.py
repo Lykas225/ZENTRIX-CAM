@@ -71,10 +71,14 @@ _TURNING_NUMERIC_PARAMETER_RANGES = {
     "safe_clearance_mm": (0.1, 1000.0),
     "groove_start_from_front_mm": (0.0, 100000.0),
     "groove_width_mm": (0.1, 100000.0),
+    "groove_pitch_mm": (0.1, 100000.0),
     "g75_input_increment_mm": (0.0001, 0.01),
     "g75_return_mm": (0.001, 10.0),
 }
-_TURNING_INTEGER_PARAMETER_RANGES = {"spindle_rpm": (1, 100000)}
+_TURNING_INTEGER_PARAMETER_RANGES = {
+    "spindle_rpm": (1, 100000),
+    "groove_count": (1, 50),
+}
 _TURNING_ENUM_PARAMETER_VALUES = {
     "turning_face": frozenset({"front", "back"}),
     "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving"}),
@@ -148,6 +152,16 @@ def validate_operation_parameters(
         value = parameters[field]
         if not isinstance(value, str) or value not in allowed_values:
             raise ValueError(f"Некорректное значение параметра операции {field}: {value!r}.")
+
+    if is_turning and operation_type == "turning_grooving":
+        groove_count = parameters.get("groove_count", 1)
+        if groove_count > 1:
+            groove_width = parameters.get("groove_width_mm")
+            groove_pitch = parameters.get("groove_pitch_mm")
+            if groove_width is None or groove_pitch is None:
+                raise ValueError("Для нескольких канавок задайте ширину и межцентровый шаг.")
+            if groove_pitch <= groove_width + 1e-6:
+                raise ValueError("Межцентровый шаг канавок должен быть больше ширины канавки.")
 
     if is_turning and "turning_tool_id" in parameters:
         tool_id = parameters["turning_tool_id"]
