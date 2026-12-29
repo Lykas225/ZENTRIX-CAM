@@ -70,8 +70,16 @@ def _generate_fanuc_threading_preview(toolpath, machine, stock, wcs_origin, conf
         raise ValueError("Для G76 нужны токарный станок и цилиндрическая заготовка.")
     if not getattr(toolpath, "moves", None):
         raise ValueError("Траектория наружной резьбы пуста.")
-    if not 1 <= config.program_number <= 9999 or not 1 <= config.tool_number <= 99 or not 1 <= config.geometry_offset_number <= 99:
-        raise ValueError("Номер программы, инструмента или корректора вне диапазона.")
+    integer_fields = (
+        ("Номер программы G76", config.program_number, 1, 9999),
+        ("Номер инструмента G76", config.tool_number, 1, 99),
+        ("Номер корректора G76", config.geometry_offset_number, 1, 99),
+    )
+    for label, value, minimum, maximum in integer_fields:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"{label} должен быть целым числом.")
+        if not minimum <= value <= maximum:
+            raise ValueError(f"{label} вне диапазона {minimum}–{maximum}.")
     if not isinstance(config.spindle_rpm, int) or isinstance(config.spindle_rpm, bool) or not 1 <= config.spindle_rpm <= machine.max_spindle_rpm:
         raise ValueError("Обороты G76 превышают ограничение токарного станка.")
     if config.work_offset != "G54":
