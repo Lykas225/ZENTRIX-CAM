@@ -2,11 +2,13 @@
 
 ## Current support boundary
 
-ZENTRIX CAM can import a local Autodesk `.cps` file and read its descriptive
-metadata without executing JavaScript. The selected file path, vendor, output
+ZENTRIX CAM can import a local Autodesk `.cps` file and inspect its descriptive
+metadata without evaluating JavaScript. The selected file path, vendor, output
 extension, revision field and SHA-256 fingerprint are stored in the `.zcam`
-project. The application does **not** execute the CPS script or generate NC
-code through it yet.
+project. An experimental execution path exists only for the 3-axis Doosan VMC
+profile: it uses a limited ISO APT adapter and a user-supplied local Autodesk
+Post Engine, and runs the selected CPS only after explicit user confirmation.
+Doosan Turning and Mill/Turn are not executable through this bridge.
 
 ## Why an adapter is required
 
@@ -21,7 +23,7 @@ community guidance states that the binary CNC intermediate format has no public
 format specification. Therefore ZENTRIX CAM must not invent CNC records or
 pretend that an arbitrary ZENTRIX toolpath JSON file is a valid Autodesk input.
 
-## Planned integration boundary
+## Production integration requirements
 
 1. Keep toolpaths in a controller-neutral ZENTRIX event model.
 2. Implement a documented, versioned ZENTRIX-to-APT/NCI adapter only after
@@ -47,13 +49,15 @@ pretend that an arbitrary ZENTRIX toolpath JSON file is a valid Autodesk input.
   HSMWorks and Inventor CAM. ZENTRIX integration is a separate compatibility
   task, not an Autodesk-supported workflow.
 
-## First target
+## Production validation boundary
 
-The first target is a 3-axis FANUC milling post profile. Do not mark a profile
-as production-ready solely because the CPS file loads or the post engine exits
-successfully. Machine kinematics, cycles, M-codes, tool changes, offsets,
-work offsets, safe start/end blocks and limits must be validated for the
-specific CNC machine and control configuration.
+The experimental Doosan VMC bridge is restricted to connected 3-axis XYZ
+linear paths; it is not a validated 5-axis post and does not approve any
+machine configuration. Do not mark a profile as production-ready solely
+because the CPS file loads or the post engine exits successfully. Machine
+kinematics, cycles, M-codes, tool changes, offsets, work offsets, safe
+start/end blocks and limits must be validated for the specific CNC machine
+and control configuration.
 
 
 ## Native ZENTRIX FANUC preview writer

@@ -49,10 +49,20 @@ but its version, minimum engine revision and output extension remain unknown.
 Other profiles may still link only to the official reference where card
 identifiers or metadata have not been independently confirmed.
 
-ZENTRIX CAM does not execute Autodesk CPS scripts, invoke the Autodesk post
-engine, or generate NC code from these entries. The profile selector prevents
-mixing milling, turning and mill-turn categories, but category matching alone
-does not establish machine compatibility.
+The profile entries remain catalog metadata; selecting a profile does not by
+itself launch a post or approve NC output. A narrow experimental exception is
+the Doosan VMC bridge: the desktop UI can pass a connected 3-axis XYZ milling
+path through a limited ISO APT adapter to a user-supplied local Autodesk Post
+Engine and a locally selected .cps file. It requires static Doosan/VMC/FANUC
+metadata, .nc output, a satisfied engine-revision gate, and explicit user
+confirmation immediately before the external JavaScript runs. The selected
+CPS hash is checked again before launch. This does not support simultaneous
+5-axis moves despite the Autodesk card's 3/5-axis class description.
+
+Doosan Turning and Doosan Mill/Turn remain catalog-only: no corresponding
+turning or multi-axis APT adapter is implemented. No catalog entry is
+production-ready, and a successful VMC engine run does not establish
+compatibility with a particular machine.
 
 Autodesk states that standard posts in this library are intended for Fusion,
 HSMWorks and Inventor CAM, and that use is governed by Autodesk's License and
