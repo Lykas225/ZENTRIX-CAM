@@ -18,9 +18,9 @@
 
 ## Phase 3 — Verify and converge
 
-- [ ] **T007** Run targeted 3D roughing tests and the full pytest suite in GitHub Actions.
-- [ ] **T008** Confirm the portable Windows build, startup probes, ZIP verification and executable smoke test.
-- [ ] **T009** Complete the requirement-to-evidence convergence review and record the commit/workflow IDs.
+- [x] **T007** Run targeted 3D roughing tests and the full pytest suite in GitHub Actions. Linux full suite passed in run 52481883710 on merge commit feadd6c.
+- [x] **T008** Confirm the portable Windows build, startup probes, ZIP verification and executable smoke test. Workflow 52481883621 passed all stages on feadd6c.
+- [x] **T009** Complete the requirement-to-evidence convergence review and record the commit/workflow IDs. Review: implementation-review.md; Linux tests 52481883710, CodeQL 52481883632, Windows portable 52481883621.
 
 ## Definition of Done
 

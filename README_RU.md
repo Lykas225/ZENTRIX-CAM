@@ -10,7 +10,7 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 - Rectangular and cylindrical stock envelopes, basic WCS/G54 origin placement.
 - Tool, material and machine preset catalogues with estimated cutting data.
 - 3-axis facing preview.
-- Dimensioned 2.5D previews for rectangular and circular pockets, external/internal rounded-rectangle contours, straight slots plus rectangular and circular PCD drilling patterns.
+- Dimensioned 2.5D previews for rectangular and circular pockets, external/internal rounded-rectangle and circular contours with software cutter-radius offset, straight slots, and rectangular/circular PCD drilling patterns. Circular contours use configurable chord-tolerance linearization.
 - Experimental 3-axis Z-level roughing preview from a closed triangle mesh, using a sampled upper-surface envelope, configurable XY grid, stepover, stepdown and stock-to-leave. It is preview-only and blocked from FANUC and Autodesk NC export.
 - CAM project save/open in the versioned .zcam format, including fixture and imported 3D-obstacle references.
 - Experimental Doosan Mill/Turn machine-configuration foundation in `.zcam` schema v2: exact machine/controller/options, axes, main/sub/milling spindles and turrets. It records configuration data only; it does not add Mill/Turn machining strategies or machine kinematics, and NC output remains blocked in every readiness state.
