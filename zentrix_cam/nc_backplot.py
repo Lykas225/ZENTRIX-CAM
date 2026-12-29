@@ -468,7 +468,7 @@ def parse_zentrix_fanuc_nc(source: str) -> NCBackplotResult:
     )
 
 
-_TURNING_ALLOWED_G_CODES = frozenset({0, 1, 18, 21, 40, 50, 54, 80, 90, 97, 98})
+_TURNING_ALLOWED_G_CODES = frozenset({0, 1, 18, 21, 40, 50, 54, 75, 80, 90, 97, 98})
 _TURNING_ALLOWED_M_CODES = frozenset({0, 3, 5, 30})
 
 
