@@ -105,7 +105,7 @@ from zentrix_cam.fanuc_turning_post import (
     generate_fanuc_turning_program,
     generate_fanuc_turning_sequence_program,
 )
-from zentrix_cam.nc_backplot import parse_zentrix_fanuc_nc
+from zentrix_cam.nc_backplot import parse_zentrix_fanuc_program
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
     generate_circular_contour_toolpath,
@@ -721,9 +721,9 @@ class MainWindow(QMainWindow):
         self.clear_nc_backplot_button.clicked.connect(self.clear_nc_backplot)
         backplot_layout.addWidget(self.clear_nc_backplot_button)
         self.nc_backplot_note = QLabel(
-            "Ограниченный парсер собственных NC-файлов ZENTRIX: G0/G1, G81/G83 и G98. "
-            "H-корректоры, кинематика станка, оснастка и столкновения не моделируются. "
-            "Для совмещения с CAD выберите тот же WCS origin, что использовался при экспорте."
+            "Ограниченный парсер NC ZENTRIX: фрезерование G0/G1, G81/G83; "
+            "токарные G00/G01 с X в диаметрах и Z относительно G54. G75/G76 пока не разбираются. "
+            "Корректоры, оснастка, кинематика и столкновения не моделируются."
         )
         self.nc_backplot_note.setObjectName("muted")
         self.nc_backplot_note.setWordWrap(True)
@@ -4054,7 +4054,7 @@ class MainWindow(QMainWindow):
             return
         try:
             content = Path(filename).read_text(encoding="utf-8-sig")
-            result = parse_zentrix_fanuc_nc(content)
+            result = parse_zentrix_fanuc_program(content)
             offset = getattr(self, "wcs_origin", None) or (0.0, 0.0, 0.0)
             translated_moves = tuple(
                 replace(
@@ -4068,13 +4068,21 @@ class MainWindow(QMainWindow):
             self.nc_backplot_result = replace(result, toolpath=display_toolpath)
             self.nc_backplot_file = Path(filename)
             self.refresh_scene(reset_camera=False)
-            cycles = ", ".join(result.drilling_cycles) if result.drilling_cycles else "нет"
-            self.file_label.setText(
-                f"NC backplot O{result.program_number:04d}: {self.nc_backplot_file.name}; "
-                f"движений {len(result.toolpath.moves)}, "
-                f"отверстий {result.drilled_hole_count}, циклы {cycles}. "
-                "Это ограниченный preview, не симуляция станка."
-            )
+            if result.dialect == "turning":
+                self.file_label.setText(
+                    f"Токарный FANUC backplot O{result.program_number:04d}: "
+                    f"{self.nc_backplot_file.name}; X отображён как радиус X/2, "
+                    f"движений {len(result.toolpath.moves)}. G75/G76 не моделируются. "
+                    "Это ограниченный preview, не симуляция станка."
+                )
+            else:
+                cycles = ", ".join(result.drilling_cycles) if result.drilling_cycles else "нет"
+                self.file_label.setText(
+                    f"Фрезерный FANUC backplot O{result.program_number:04d}: "
+                    f"{self.nc_backplot_file.name}; движений {len(result.toolpath.moves)}, "
+                    f"отверстий {result.drilled_hole_count}, циклы {cycles}. "
+                    "Это ограниченный preview, не симуляция станка."
+                )
         except Exception as exc:
             QMessageBox.warning(
                 self,

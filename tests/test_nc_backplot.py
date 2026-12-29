@@ -11,7 +11,14 @@ from zentrix_cam.fanuc_post import (
     generate_fanuc_sequence_program,
 )
 from zentrix_cam.main import MainWindow
-from zentrix_cam.nc_backplot import NCBackplotError, parse_zentrix_fanuc_nc
+from zentrix_cam.nc_backplot import (
+    NCBackplotError,
+    parse_zentrix_fanuc_nc,
+    parse_zentrix_fanuc_program,
+    parse_zentrix_fanuc_turning_nc,
+)
+from zentrix_cam.fanuc_turning_post import FanucTurningPostConfig, generate_fanuc_turning_program
+from zentrix_cam.turning_operations import generate_od_roughing_preview
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
@@ -340,3 +347,112 @@ def test_main_window_clear_nc_backplot(qapp):
     assert fake.nc_backplot_result is None
     assert fake.nc_backplot_file is None
     assert refreshed == [{"reset_camera": False}]
+
+
+def make_turning_program():
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+    )
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_od_roughing_preview(
+        stock,
+        target_diameter_mm=30.0,
+        radial_depth_per_pass_mm=0.5,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    origin = get_wcs_origin(stock, mode="bottom_center")
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin,
+        FanucTurningPostConfig(),
+    )
+    return program, path, stock, origin
+
+
+
+def test_turning_backplot_parses_g00_g01_and_converts_diameter_x_to_radius():
+    program, source_path, _stock, _origin = make_turning_program()
+
+    result = parse_zentrix_fanuc_turning_nc(program)
+
+    assert result.dialect == "turning"
+    assert result.program_number == 1000
+    assert result.drilling_cycles == ()
+    assert result.drilled_hole_count == 0
+    assert result.toolpath.moves
+    assert any(move.motion == "cut" for move in result.toolpath.moves)
+    assert all(move.start[1] == pytest.approx(0.0) for move in result.toolpath.moves)
+    assert all(move.end[1] == pytest.approx(0.0) for move in result.toolpath.moves)
+    assert min(move.end[0] for move in result.toolpath.moves) >= 0.0
+    source_max_radius = max(
+        max(move.start[0], move.end[0]) for move in source_path.moves
+    )
+    plotted_max_radius = max(
+        max(move.start[0], move.end[0]) for move in result.toolpath.moves
+    )
+    assert plotted_max_radius == pytest.approx(source_max_radius, abs=0.001)
+
+
+def test_backplot_dispatches_turning_and_milling_programs_by_explicit_header():
+    turning_program, *_ = make_turning_program()
+    milling_program, _path = make_drilling_program(False)
+
+    assert parse_zentrix_fanuc_program(turning_program).dialect == "turning"
+    assert parse_zentrix_fanuc_program(milling_program).dialect == "milling"
+
+
+@pytest.mark.parametrize("cycle", ["G75 R0.5", "G76 P020060 Q50 R0"])
+def test_turning_backplot_rejects_g75_and_g76_instead_of_guessing(cycle):
+    program, *_ = make_turning_program()
+    program = program.replace("G97 S1000 M03", f"G97 S1000 M03\\n{cycle}", 1)
+
+    with pytest.raises(NCBackplotError, match="циклы G75/G76"):
+        parse_zentrix_fanuc_turning_nc(program)
+
+
+def test_turning_backplot_rejects_diagonal_rapid_and_unknown_feed_mode():
+    program = """%\nO1000\nG21 G18 G90 G40 G80 G98\nG54\nG50 S4000\nT0101\nM00\nG97 S1000 M03\nG00 X40\nG00 Z5\nG00 X38 Z4\nG01 Z0 F180\nM05\nM30\n%\n"""
+    with pytest.raises(NCBackplotError, match="диагональный быстрый ход"):
+        parse_zentrix_fanuc_turning_nc(program)
+
+    wrong_feed_mode = program.replace("G98", "G99", 1)
+    with pytest.raises(NCBackplotError, match="команды G99"):
+        parse_zentrix_fanuc_turning_nc(wrong_feed_mode)
+
+
+def test_main_window_loads_turning_nc_backplot_and_applies_wcs(qapp, tmp_path, monkeypatch):
+    program, *_ = make_turning_program()
+    source = tmp_path / "turning-backplot.nc"
+    source.write_text(program, encoding="ascii")
+    refreshed = []
+    fake = SimpleNamespace(
+        nc_backplot_result=None,
+        nc_backplot_file=None,
+        wcs_origin=(10.0, 20.0, 30.0),
+        file_label=QLabel(),
+        refresh_scene=lambda **kwargs: refreshed.append(kwargs),
+    )
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *_args, **_kwargs: (str(source), "NC files (*.nc)"),
+    )
+
+    MainWindow.load_nc_backplot(fake)
+
+    assert fake.nc_backplot_result is not None
+    assert fake.nc_backplot_result.dialect == "turning"
+    assert "Токарный FANUC backplot" in fake.file_label.text()
+    assert refreshed == [{"reset_camera": False}]
+    cut = next(
+        move for move in fake.nc_backplot_result.toolpath.moves
+        if move.motion == "cut"
+    )
+    assert cut.start[0] >= 10.0
+    assert cut.start[1] == pytest.approx(20.0)
+    assert cut.start[2] >= 30.0

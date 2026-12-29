@@ -194,3 +194,10 @@ explicit generic FANUC Milling profile, validates trajectory continuity,
 finite coordinates, tool and machine feed/RPM limits, and rejects rapid
 moves combining Z with X/Y. The generated file contains an M00 operator pause.
 Machine-specific simulation and controlled prove-out remain mandatory.
+
+
+## NC backplot
+
+The text backplot has two explicit, limited FANUC dialects. Milling accepts
+absolute metric XYZ G0/G1 moves and the generated G81/G83 drilling cycles with
+G98 return. Turning accepts the generated two-axis G00/G01 subset in G21/G18/G90/G98/G54; X diameter is mapped to radius X/2 on one side of the spindle axis, and Z remains relative to G54. The parser rejects G75/G76 and other turning canned cycles until their exact expansion is independently validated. Neither backplot models tool offsets, tool nose compensation, machine kinematics, chuck/jaws, holders or collisions. It is not a controller simulator and must not be used as evidence that NC is safe to run.

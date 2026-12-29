@@ -37,6 +37,7 @@ class NCBackplotResult:
     drilling_cycles: tuple[str, ...]
     drilled_hole_count: int
     source_line_count: int
+    dialect: str = "milling"
 
 
 @dataclass(frozen=True)
@@ -461,3 +462,265 @@ def parse_zentrix_fanuc_nc(source: str) -> NCBackplotResult:
         drilled_hole_count=drilled_holes,
         source_line_count=len(lines),
     )
+
+
+_TURNING_ALLOWED_G_CODES = frozenset({0, 1, 18, 21, 40, 50, 54, 80, 90, 97, 98})
+_TURNING_ALLOWED_M_CODES = frozenset({0, 3, 5, 30})
+
+
+def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
+    """Parse the limited two-axis FANUC turning G00/G01 dialect emitted by ZENTRIX.
+
+    X addresses are programmed in diameter mode and are divided by two for the
+    radial display coordinate. Z remains relative to G54. G75/G76 and other
+    canned cycles are deliberately rejected until their controller-specific
+    expansion can be validated independently.
+    """
+    if not isinstance(source, str):
+        raise NCBackplotError("Содержимое NC-файла должно быть текстом.")
+    if not source.strip():
+        raise NCBackplotError("NC-файл пуст.")
+    if len(source) > _MAX_PROGRAM_CHARS:
+        raise NCBackplotError("NC-файл превышает лимит backplot-парсера.")
+    lines = source.splitlines()
+    if len(lines) > _MAX_PROGRAM_LINES:
+        raise NCBackplotError("В NC-файле слишком много строк для backplot-парсера.")
+
+    units_mm = False
+    absolute_mode = False
+    xz_plane = False
+    feed_per_minute = False
+    g54_selected = False
+    cutter_comp_cancelled = False
+    fixed_cycles_cancelled = False
+    constant_rpm_mode = False
+    spindle_limit_seen = False
+    current_x_diameter: float | None = None
+    current_z: float | None = None
+    moves: list[ToolpathMove] = []
+    program_number = None
+    saw_program_start = False
+    saw_program_end = False
+    tool_calls = 0
+
+    def require_motion_header(line_number: int) -> None:
+        if not all((
+            units_mm,
+            absolute_mode,
+            xz_plane,
+            feed_per_minute,
+            g54_selected,
+            cutter_comp_cancelled,
+            fixed_cycles_cancelled,
+            constant_rpm_mode,
+            spindle_limit_seen,
+        )):
+            raise NCBackplotError(
+                f"Строка {line_number}: перед токарными движениями требуются "
+                "G21, G18, G90, G98, G40, G80, G97, G50 и G54."
+            )
+
+    for line_number, raw_line in enumerate(lines, start=1):
+        words = _parse_words(raw_line, line_number)
+        if not words:
+            continue
+        if saw_program_end:
+            raise NCBackplotError(
+                f"Строка {line_number}: после M30 не допускаются дополнительные NC-блоки."
+            )
+
+        g_codes = [_integer_word(value, "G", line_number) for value in words.get("G", [])]
+        m_codes = [_integer_word(value, "M", line_number) for value in words.get("M", [])]
+        if len(g_codes) != len(set(g_codes)) or len(m_codes) != len(set(m_codes)):
+            raise NCBackplotError(f"Строка {line_number}: повторяющийся G- или M-код.")
+
+        unsupported_cycles = set(g_codes).intersection({71, 72, 73, 74, 75, 76})
+        if unsupported_cycles:
+            codes = ", ".join(f"G{code}" for code in sorted(unsupported_cycles))
+            raise NCBackplotError(
+                f"Строка {line_number}: токарные циклы {codes} пока не поддерживаются "
+                "backplot-парсером; загрузите программу без этих циклов или используйте "
+                "отдельную проверку цикла на целевом ЧПУ."
+            )
+
+        unsupported_g = set(g_codes) - _TURNING_ALLOWED_G_CODES
+        if unsupported_g:
+            codes = ", ".join(f"G{code}" for code in sorted(unsupported_g))
+            raise NCBackplotError(
+                f"Строка {line_number}: команды {codes} не поддерживаются токарным backplot-парсером."
+            )
+        unsupported_m = set(m_codes) - _TURNING_ALLOWED_M_CODES
+        if unsupported_m:
+            codes = ", ".join(f"M{code}" for code in sorted(unsupported_m))
+            raise NCBackplotError(
+                f"Строка {line_number}: команды {codes} не поддерживаются токарным backplot-парсером."
+            )
+
+        if "O" in words:
+            if saw_program_start:
+                raise NCBackplotError(f"Строка {line_number}: найден повторный номер программы O.")
+            program_number = _integer_word(words["O"][0], "O", line_number)
+            if not 1 <= program_number <= 9999:
+                raise NCBackplotError(
+                    f"Строка {line_number}: номер программы O вне диапазона 1–9999."
+                )
+            saw_program_start = True
+        if "N" in words:
+            _integer_word(words["N"][0], "N", line_number)
+        if "T" in words:
+            tool_code = _integer_word(words["T"][0], "T", line_number)
+            if not 1 <= tool_code <= 9999:
+                raise NCBackplotError(f"Строка {line_number}: номер T вне диапазона 1–9999.")
+            tool_calls += 1
+        if "H" in words:
+            raise NCBackplotError(f"Строка {line_number}: токарный backplot не поддерживает H-корректор.")
+        if "S" in words and words["S"][0] <= 0:
+            raise NCBackplotError(f"Строка {line_number}: обороты S должны быть положительными.")
+
+        for code in g_codes:
+            if code == 18:
+                xz_plane = True
+            elif code == 21:
+                units_mm = True
+            elif code == 40:
+                cutter_comp_cancelled = True
+            elif code == 50:
+                if "S" not in words:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: G50 должен содержать ограничение оборотов S."
+                    )
+                spindle_limit_seen = True
+            elif code == 54:
+                g54_selected = True
+            elif code == 80:
+                fixed_cycles_cancelled = True
+            elif code == 90:
+                absolute_mode = True
+            elif code == 97:
+                constant_rpm_mode = True
+            elif code == 98:
+                feed_per_minute = True
+
+        if 30 in m_codes:
+            if any(letter in words for letter in ("X", "Z", "R", "Q", "P", "F")):
+                raise NCBackplotError(f"Строка {line_number}: M30 не должен содержать координаты.")
+            saw_program_end = True
+            continue
+
+        axes = {axis: words[axis][0] for axis in ("X", "Z") if axis in words}
+        if "Y" in words:
+            raise NCBackplotError(
+                f"Строка {line_number}: токарный backplot поддерживает только оси X и Z."
+            )
+        motion_codes = [code for code in g_codes if code in {0, 1}]
+        if not axes:
+            if motion_codes:
+                raise NCBackplotError(f"Строка {line_number}: G00/G01 без координат X/Z.")
+            unexpected = set(words) - {"N", "O", "G", "M", "T", "S"}
+            if unexpected:
+                names = ", ".join(sorted(unexpected))
+                raise NCBackplotError(
+                    f"Строка {line_number}: адреса {names} не поддерживаются вне движения."
+                )
+            if 3 in m_codes and not constant_rpm_mode:
+                raise NCBackplotError(
+                    f"Строка {line_number}: перед M03 требуется режим постоянных оборотов G97."
+                )
+            continue
+
+        if len(motion_codes) != 1:
+            raise NCBackplotError(
+                f"Строка {line_number}: для токарных координат требуется ровно один G00 или G01."
+            )
+        require_motion_header(line_number)
+        if set(words) - {"N", "G", "M", "X", "Z", "F"}:
+            names = ", ".join(sorted(set(words) - {"N", "G", "M", "X", "Z", "F"}))
+            raise NCBackplotError(
+                f"Строка {line_number}: адреса {names} не поддерживаются в блоке движения."
+            )
+
+        motion = "rapid" if motion_codes[0] == 0 else "cut"
+        feed = words.get("F", [0.0])[0]
+        if motion == "cut" and feed <= 0:
+            raise NCBackplotError(
+                f"Строка {line_number}: для G01 требуется положительная подача F в мм/мин."
+            )
+        if motion == "rapid" and "F" in words:
+            raise NCBackplotError(f"Строка {line_number}: для G00 адрес F не поддерживается.")
+
+        previous_x = current_x_diameter
+        previous_z = current_z
+        candidate_x = words.get("X", [current_x_diameter])[0]
+        candidate_z = words.get("Z", [current_z])[0]
+        if candidate_x is not None and candidate_x < -_TOL:
+            raise NCBackplotError(
+                f"Строка {line_number}: диаметр X не может быть отрицательным."
+            )
+
+        if previous_x is not None and previous_z is not None:
+            if candidate_x is None or candidate_z is None:
+                raise NCBackplotError(
+                    f"Строка {line_number}: не удалось восстановить текущее положение X/Z."
+                )
+            x_changed = abs(candidate_x - previous_x) > _TOL
+            z_changed = abs(candidate_z - previous_z) > _TOL
+            if motion == "rapid" and x_changed and z_changed:
+                raise NCBackplotError(
+                    f"Строка {line_number}: диагональный быстрый ход G00 по X/Z запрещён в backplot."
+                )
+            start = (previous_x / 2.0, 0.0, previous_z)
+            end = (candidate_x / 2.0, 0.0, candidate_z)
+            if math.dist(start, end) > _TOL:
+                moves.append(ToolpathMove(start, end, motion, feed))
+
+        current_x_diameter = candidate_x
+        current_z = candidate_z
+
+    if not saw_program_start or program_number is None:
+        raise NCBackplotError("Не найден заголовок программы O####.")
+    if not saw_program_end:
+        raise NCBackplotError("Не найден завершающий блок M30.")
+    if tool_calls == 0:
+        raise NCBackplotError("В токарной программе не найден вызов инструмента T.")
+    if not moves or not any(move.motion == "cut" for move in moves):
+        raise NCBackplotError("В токарном NC-файле не найдены движения для backplot.")
+
+    warnings = (
+        "Токарный backplot читает ограниченный диалект FANUC G00/G01 в режимах G21/G18/G90/G98/G54.",
+        "Адрес X задан как диаметр и отображается как радиус X/2 на одной стороне оси шпинделя.",
+        "G75/G76, компенсация вершины пластины, инструмент/державка и кинематика станка не моделируются.",
+        "G00 проверяется только на отсутствие диагонального перемещения X/Z; зазор до патрона, кулачков и оснастки не рассчитывается.",
+        "Это визуализация ограниченного текстового пути, а не симулятор конкретного FANUC и не подтверждение безопасности NC.",
+    )
+    toolpath = ToolpathResult(
+        name="NC backplot — ограниченный FANUC turning preview",
+        moves=tuple(moves),
+        pass_levels_mm=tuple(sorted({
+            move.end[2] for move in moves if move.motion == "cut"
+        })),
+        lane_count=sum(move.motion == "cut" for move in moves),
+        stepover_mm=0.0,
+        estimated_time_seconds=0.0,
+        warnings=warnings,
+    )
+    return NCBackplotResult(
+        toolpath=toolpath,
+        program_number=program_number,
+        drilling_cycles=(),
+        drilled_hole_count=0,
+        source_line_count=len(lines),
+        dialect="turning",
+    )
+
+
+def parse_zentrix_fanuc_program(source: str) -> NCBackplotResult:
+    """Dispatch only between the two explicit ZENTRIX FANUC preview headers."""
+    if not isinstance(source, str):
+        raise NCBackplotError("Содержимое NC-файла должно быть текстом.")
+    turning_header = (
+        "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)" in source
+        or re.search(r"(?m)^\s*G21\s+G18\s+G90\b", source) is not None
+    )
+    if turning_header:
+        return parse_zentrix_fanuc_turning_nc(source)
+    return parse_zentrix_fanuc_nc(source)

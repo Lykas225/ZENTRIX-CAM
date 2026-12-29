@@ -80,15 +80,17 @@ The Windows executable is generated separately by the GitHub Actions workflow.
 
 ## NC backplot preview
 
-The built-in backplot loader reads only the limited ZENTRIX XYZ preview dialect:
-absolute metric G0/G1 moves and G81/G83 drilling cycles with G98 return. It
-rejects arcs, incremental coordinates, inch mode, other canned cycles and
-unknown addresses instead of guessing. G83 is expanded into an idealized
-full-retract-to-R visualization. Tool-length H offsets, machine kinematics,
-fixtures and collisions are not modelled. For visual alignment with the CAD
-part, select the same WCS origin that was used when the NC file was exported.
-This is a text-path visualization, not a controller simulator or a safety
-certificate.
+The built-in backplot loader reads the limited ZENTRIX milling dialect (absolute
+metric G0/G1 and G81/G83 with G98) and a separate two-axis FANUC turning dialect
+(G00/G01 in G21/G18/G90/G98/G54; X is interpreted as diameter and displayed as
+one radial side X/2). It rejects arcs, incremental coordinates, inch mode,
+unknown addresses and unsupported cycles instead of guessing. Milling G83 is
+expanded into an idealized full-retract-to-R visualization. Turning G75/G76 and
+other canned cycles are deliberately not expanded yet. Tool-length H offsets,
+tool nose compensation, machine kinematics, fixtures and collisions are not
+modelled. For visual alignment with the CAD part, select the same WCS origin
+that was used when the NC file was exported. This is a text-path visualization,
+not a controller simulator or a safety certificate.
 
 ## Экспериментальный запуск Doosan VMC через Autodesk Post Engine
 
