@@ -306,6 +306,34 @@ def generate_3d_roughing_toolpath(
     if row_indices[-1] != len(ys) - 1:
         row_indices.append(len(ys) - 1)
 
+    # Count candidate cutting lanes before allocating ToolpathMove objects.
+    # Each lane can require at most four moves: approach, plunge, feed, retract.
+    # Reject an over-budget plan before entering the nested level/row generation loop.
+    planned_lanes = 0
+    for z_level in levels:
+        for row in row_indices:
+            valid_columns = np.flatnonzero(envelope[row, :] <= z_level + _TOL)
+            if valid_columns.size < 2:
+                continue
+            breaks = np.flatnonzero(np.diff(valid_columns) > 1) + 1
+            starts = np.concatenate(([0], breaks))
+            ends = np.concatenate((breaks - 1, [len(valid_columns) - 1]))
+            planned_lanes += sum(
+                int(last > first)
+                for first, last in zip(
+                    (int(valid_columns[index]) for index in starts),
+                    (int(valid_columns[index]) for index in ends),
+                )
+            )
+            if planned_lanes * 4 > max_moves:
+                raise ValueError(
+                    f"План 3D Z-level может потребовать до {planned_lanes * 4:,} "
+                    f"перемещений; лимит {max_moves:,}. Увеличьте шаг сетки/перекрытия "
+                    "или уменьшите глубину обработки."
+                )
+    if planned_lanes == 0:
+        raise ValueError("Не найдено доступных участков для 3D Z-level обработки.")
+
     safe_z = zmax + clearance
     if not math.isfinite(safe_z):
         raise ValueError("Безопасная высота 3D Z-level выходит за числовой диапазон.")

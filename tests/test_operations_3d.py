@@ -85,6 +85,22 @@ def test_3d_roughing_generates_connected_z_level_feed_passes():
     assert any("только для просмотра" in warning for warning in path.warnings)
 
 
+def test_3d_roughing_rejects_move_budget_before_building_toolpath():
+    mesh, stock = cube_fixture()
+    with pytest.raises(ValueError, match="может потребовать до"):
+        generate_3d_roughing_toolpath(
+            mesh, stock, TOOL_LIBRARY["em6"],
+            stepover_percent=40.0,
+            depth_per_pass_mm=0.75,
+            feed_rate_mm_min=400.0,
+            rapid_rate_mm_min=MACHINE_LIBRARY["mill"].rapid_rate_mm_min,
+            safe_clearance_mm=5.0,
+            resolution_mm=0.5,
+            stock_to_leave_mm=0.25,
+            max_moves=4,
+        )
+
+
 def test_3d_roughing_rejects_non_center_cutting_tool():
     mesh, stock = cube_fixture()
     tool = replace(TOOL_LIBRARY["em6"], center_cutting=False)
