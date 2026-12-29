@@ -2,7 +2,7 @@ name: Build ZENTRIX CAM Portable
 
 concurrency:
   group: zentrix-cam-windows-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 on:
   workflow_dispatch:
