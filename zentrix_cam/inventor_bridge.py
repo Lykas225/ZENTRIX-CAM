@@ -105,8 +105,11 @@ def convert_inventor_to_step(source_path: str | Path, target_path: str | Path) -
                 raise RuntimeError(
                     "Autodesk Inventor не найден или не зарегистрирован в Windows. "
                     "Для открытия .ipt/.iam установите и активируйте Autodesk Inventor "
-                    "на этом же компьютере. Один только ZENTRIX CAM не содержит "
-                    "движок Autodesk."
+                    "на этом же компьютере. Если Inventor не установлен, "
+                    "для деталей .ipt можно настроить FreeCAD Portable и внешний "
+                    "InventorLoader через меню Файл → Настроить FreeCAD Portable для импорта IPT. "
+                    "Для .iam-сборок этот альтернативный путь пока не поддерживается. "
+                    "Один только ZENTRIX CAM не содержит движок Autodesk."
                 ) from exc
 
         document, opened_by_bridge = _open_or_reuse_document(
