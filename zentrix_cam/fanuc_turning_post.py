@@ -514,25 +514,28 @@ def generate_fanuc_turning_program(
             if len(tapered_profiles) != len(od_cut_profiles):
                 raise ValueError("Нельзя смешивать прямые и конические OD-проходы в одной траектории.")
             is_tapered_od = True
-            taper_delta = tapered_profiles[0][1] - tapered_profiles[0][0]
-            previous_front = previous_rear = None
+            final_front_radius, final_rear_radius = tapered_profiles[-1]
+            front_total_depth = stock_radius - final_front_radius
+            rear_total_depth = stock_radius - final_rear_radius
+            if min(front_total_depth, rear_total_depth) <= 1e-9:
+                raise ValueError("Конический OD-профиль должен снимать материал на обоих торцах.")
+            previous_progress = 0.0
             for pass_index, (front_radius, rear_radius) in enumerate(tapered_profiles, start=1):
-                if not math.isclose(
-                    rear_radius - front_radius, taper_delta,
-                    rel_tol=0.0, abs_tol=1e-6,
+                front_progress = (stock_radius - front_radius) / front_total_depth
+                rear_progress = (stock_radius - rear_radius) / rear_total_depth
+                if (
+                    not math.isfinite(front_progress)
+                    or not math.isfinite(rear_progress)
+                    or not 0.0 < front_progress <= 1.0 + 1e-6
+                    or not math.isclose(front_progress, rear_progress, rel_tol=0.0, abs_tol=1e-6)
+                    or front_progress <= previous_progress + 1e-9
                 ):
                     raise ValueError(
-                        f"Конический OD-проход {pass_index}: все черновые и чистовые проходы "
-                        "должны быть параллельными."
+                        f"Конический OD-проход {pass_index}: проходы должны следовать "
+                        "одной линейной прогрессии от исходной цилиндрической поверхности "
+                        "к заданному конечному конусу."
                     )
-                if previous_front is not None and (
-                    front_radius >= previous_front - 1e-6
-                    or rear_radius >= previous_rear - 1e-6
-                ):
-                    raise ValueError(
-                        "Радиальные уровни конических OD-проходов должны последовательно уменьшаться."
-                    )
-                previous_front, previous_rear = front_radius, rear_radius
+                previous_progress = front_progress
 
     if config.operation_mode == "turning_grooving":
         cut_moves = [move for move in moves if move.motion == "cut"]

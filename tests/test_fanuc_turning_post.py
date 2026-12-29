@@ -808,7 +808,7 @@ def test_fanuc_turning_post_accepts_taper_in_same_tool_ordered_sequence():
     assert program.splitlines()[-3:] == ["M05", "M30", "%"]
 
 
-def test_fanuc_turning_post_rejects_non_parallel_taper_passes():
+def test_fanuc_turning_post_rejects_taper_pass_outside_linear_progression():
     path, stock, origin = sample_tapered_od()
     moves = list(path.moves)
     cut_index = next(i for i, move in enumerate(moves) if move.motion == "cut")
@@ -818,7 +818,7 @@ def test_fanuc_turning_post_rejects_non_parallel_taper_passes():
     following = moves[cut_index + 1]
     moves[cut_index + 1] = replace(following, start=changed_end)
     malformed = replace(path, moves=tuple(moves))
-    with pytest.raises(ValueError, match="параллельными"):
+    with pytest.raises(ValueError, match="одной линейной прогрессии"):
         generate_fanuc_turning_program(
             malformed, MACHINE_LIBRARY["lathe"], stock, origin, FanucTurningPostConfig(),
         )
