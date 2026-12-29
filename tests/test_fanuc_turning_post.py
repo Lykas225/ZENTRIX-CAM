@@ -861,3 +861,14 @@ def test_fanuc_turning_post_keeps_diagonal_cut_blocked_for_non_od_modes():
             path, MACHINE_LIBRARY["lathe"], stock, origin,
             FanucTurningPostConfig(operation_mode="turning_facing"),
         )
+
+
+@pytest.mark.parametrize("field", ["program_number", "tool_number", "geometry_offset_number"])
+@pytest.mark.parametrize("value", [12.0, 12.5])
+def test_g76_rejects_float_identifiers_even_when_integral_or_near_integral(field, value):
+    path, stock, origin = sample_external_thread()
+    config = replace(external_thread_config(), **{field: value})
+    with pytest.raises(ValueError, match="целым числом"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin, config,
+        )
