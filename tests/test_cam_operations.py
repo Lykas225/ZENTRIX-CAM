@@ -262,3 +262,41 @@ def test_parting_operation_record_round_trips_and_rejects_missing_or_invalid_wid
             {**parameters, "parting_width_mm": 0.0},
             "turn_parting_2mm",
         )
+
+
+def test_circular_contour_operation_record_round_trips_and_validates_mode():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    record = make_operation_record(
+        "circular_contour",
+        {
+            "center_x_mm": 4.0,
+            "center_y_mm": 5.0,
+            "circular_contour_diameter_mm": 18.0,
+            "circular_contour_mode": "internal",
+            "circular_contour_chord_tolerance_mm": 0.05,
+        },
+        "em6",
+        "Внутренний круговой контур",
+        "circle-contour-1",
+    )
+    assert record["strategy"] == "circular_contour"
+    restored = normalize_operation_records([record])[0]
+    duplicate = duplicate_operation_record(restored)
+    assert restored["operation_type"] == "circular_contour"
+    assert restored["parameters"]["circular_contour_mode"] == "internal"
+    assert duplicate["parameters"] == restored["parameters"]
+    assert duplicate["id"] != restored["id"]
+
+    with pytest.raises(ValueError, match="circular_contour_mode"):
+        make_operation_record(
+            "circular_contour",
+            {"circular_contour_mode": "helix"},
+            "em6",
+        )
+    with pytest.raises(ValueError, match="circular_contour_chord_tolerance_mm"):
+        make_operation_record(
+            "circular_contour",
+            {"circular_contour_chord_tolerance_mm": 0.0001},
+            "em6",
+        )

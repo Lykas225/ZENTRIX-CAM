@@ -668,3 +668,72 @@ def test_mill_turn_mode_stays_locked_until_kinematics_and_post_support_exist(qap
     finally:
         window.close()
         qapp.processEvents()
+
+
+def test_circular_contour_ui_toolpath_nc_and_project_roundtrip(qapp, tmp_path, monkeypatch):
+    part_path = tmp_path / "circular_contour_part.stl"
+    pv.Cube(bounds=(0, 20, 0, 20, 0, 10)).save(part_path)
+    window = MainWindow()
+    reopened = None
+    try:
+        window.import_model_path(str(part_path))
+        window.calculate_stock()
+        tool_index = window.tool_combo.findData("em6")
+        strategy_index = window.operation_strategy.findData("circular_contour")
+        assert tool_index >= 0
+        assert strategy_index >= 0
+        window.tool_combo.setCurrentIndex(tool_index)
+        window.operation_strategy.setCurrentIndex(strategy_index)
+        window.feature_center_x.setValue(10.0)
+        window.feature_center_y.setValue(10.0)
+        window.circular_contour_diameter.setValue(8.0)
+        window.circular_contour_chord_tolerance.setValue(0.05)
+        external_index = window.circular_contour_mode.findData("external")
+        assert external_index >= 0
+        window.circular_contour_mode.setCurrentIndex(external_index)
+        window.total_depth.setValue(0.5)
+        window.depth_per_pass.setValue(0.5)
+        window.calculate_toolpath()
+
+        assert window.toolpath_result is not None
+        assert window.operation_records[-1]["operation_type"] == "circular_contour"
+        record = window.operation_records[-1]
+        assert record["parameters"]["circular_contour_mode"] == "external"
+        assert record["parameters"]["circular_contour_diameter_mm"] == pytest.approx(8.0)
+
+        program = generate_fanuc_sequence_program(
+            window.operation_records,
+            window.operation_toolpaths,
+            window.available_tools(),
+            window.current_machine(),
+            window.stock_result,
+            window.wcs_origin,
+            {record["tool_id"]: (1, 1)},
+            program_number=1300,
+        )
+        assert "GENERIC FANUC" in program
+        assert "G1" in program
+        assert not any(line.startswith(("G2 ", "G3 ")) for line in program.splitlines())
+
+        project_path = save_cam_project(
+            tmp_path / "circular_contour.zcam",
+            window.create_project_snapshot(),
+        )
+        saved = load_cam_project(project_path)
+        assert saved["operations"][0]["operation_type"] == "circular_contour"
+
+        monkeypatch.setattr(
+            QFileDialog,
+            "getOpenFileName",
+            lambda *_args, **_kwargs: (str(project_path), "ZENTRIX CAM Project (*.zcam)"),
+        )
+        reopened = MainWindow()
+        reopened.open_project()
+        assert reopened.operation_records[0]["operation_type"] == "circular_contour"
+        assert reopened.toolpath_result is not None
+        assert reopened.circular_contour_mode.currentData() == "external"
+    finally:
+        if reopened is not None:
+            reopened.close()
+        window.close()
+        qapp.processEvents()
