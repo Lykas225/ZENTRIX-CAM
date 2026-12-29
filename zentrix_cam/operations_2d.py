@@ -209,7 +209,7 @@ def generate_rectangular_pocket_toolpath(
             xa, xb = (x0, x1) if i % 2 == 0 else (x1, x0)
             add((xa, y, safe_z), "rapid")
             if entry_mode == "ramp" and i == 0:
-                add((xa, y, previous_z), "rapid")
+                add((xa, y, previous_z), "cut", feed_rate_mm_min * 0.25)
                 add((xb, y, z), "cut", feed_rate_mm_min * 0.25)
             else:
                 add((xa, y, z), "cut", feed_rate_mm_min * 0.25)
@@ -385,7 +385,7 @@ def generate_circular_pocket_toolpath(
         add((center_x_mm, center_y_mm, safe_z), "rapid")
         if entry_mode == "helix":
             add((center_x_mm + helix_radius, center_y_mm, safe_z), "rapid")
-            add((center_x_mm + helix_radius, center_y_mm, previous_z), "rapid")
+            add((center_x_mm + helix_radius, center_y_mm, previous_z), "cut", feed_rate_mm_min * 0.25)
             for segment in range(1, segment_count + 1):
                 angle = 2.0 * math.pi * segment / segment_count
                 fraction = segment / segment_count

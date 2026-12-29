@@ -113,6 +113,21 @@ def test_validator_rejects_upward_linear_xyz_cut_move():
         validate(path, stock, tool)
 
 
+def test_validator_accepts_rectangular_pocket_ramp_entry():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_rectangular_pocket_toolpath(
+        stock, tool, width_mm=30, height_mm=18,
+        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        safe_clearance_mm=5, entry_mode="ramp",
+    )
+    validate(path, stock, tool)
+    assert not any(
+        move.motion == "rapid" and move.end[2] < move.start[2] - 1e-9
+        for move in path.moves
+    )
+
+
 def test_validator_accepts_circular_helical_entry():
     stock = make_stock()
     tool = TOOL_LIBRARY["em6"]

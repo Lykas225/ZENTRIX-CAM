@@ -271,6 +271,10 @@ def test_circular_pocket_helical_entry_is_continuous_and_descends_over_one_turn(
         if move.motion == "rapid" and abs(move.start[2] - move.end[2]) > 1e-9
     )
     assert any("Спиральный заход" in warning for warning in result.warnings)
+    assert not any(
+        move.motion == "rapid" and move.end[2] < move.start[2] - 1e-9
+        for move in result.moves
+    )
 
 
 def test_circular_pocket_rejects_unknown_entry_mode():
@@ -442,6 +446,10 @@ def test_rectangular_pocket_ramp_entry_uses_shallow_continuous_entry():
     assert all(previous.end == pytest.approx(current.start)
                for previous, current in zip(result.moves, result.moves[1:]))
     assert any("Рамповый заход" in warning for warning in result.warnings)
+    assert not any(
+        move.motion == "rapid" and move.end[2] < move.start[2] - 1e-9
+        for move in result.moves
+    )
 
 
 def test_rectangular_pocket_ramp_entry_rejects_insufficient_lane_length():

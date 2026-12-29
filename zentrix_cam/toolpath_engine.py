@@ -168,7 +168,7 @@ def generate_facing_toolpath(
             if entry_mode == "ramp":
                 # The previous level has already cleared this lane. Ramp to the
                 # new depth, then reverse at constant Z to finish the full lane.
-                add_move((start_x, y, previous_z), "rapid")
+                add_move((start_x, y, previous_z), "cut", feed_rate_mm_min * 0.25)
                 add_move((end_x, y, z_level), "cut", feed_rate_mm_min * 0.25)
                 add_move((start_x, y, z_level), "cut", feed_rate_mm_min)
                 add_move((start_x, y, safe_z), "rapid")
