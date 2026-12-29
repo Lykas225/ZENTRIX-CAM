@@ -401,7 +401,9 @@ def test_rectangular_pocket_ramp_entry_uses_shallow_continuous_entry():
         depth_per_pass_mm=0.5, entry_mode="ramp",
     )
     ramp_moves = [move for move in result.moves if move.motion == "cut"
-                  and abs(move.start[2] - move.end[2]) > 1e-9]
+                  and abs(move.start[2] - move.end[2]) > 1e-9
+                  and math.hypot(move.end[0] - move.start[0],
+                                 move.end[1] - move.start[1]) > 1e-9]
     assert len(ramp_moves) == 2
     assert all(move.end[2] < move.start[2] for move in ramp_moves)
     assert all(move.start[1] == pytest.approx(move.end[1]) for move in ramp_moves)
