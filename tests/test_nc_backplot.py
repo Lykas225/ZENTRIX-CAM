@@ -409,7 +409,7 @@ def test_backplot_dispatches_turning_and_milling_programs_by_explicit_header():
 @pytest.mark.parametrize("cycle", ["G75 R0.5", "G76 P020060 Q50 R0"])
 def test_turning_backplot_rejects_g75_and_g76_instead_of_guessing(cycle):
     program, *_ = make_turning_program()
-    program = program.replace("G97 S1000 M03", f"G97 S1000 M03\\n{cycle}", 1)
+    program = program.replace("G97 S1000 M03", f"G97 S1000 M03\n{cycle}", 1)
 
     with pytest.raises(NCBackplotError, match="циклы G75/G76"):
         parse_zentrix_fanuc_turning_nc(program)

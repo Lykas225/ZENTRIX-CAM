@@ -538,7 +538,7 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
         if unsupported_cycles:
             codes = ", ".join(f"G{code}" for code in sorted(unsupported_cycles))
             raise NCBackplotError(
-                f"Строка {line_number}: токарные циклы {codes} пока не поддерживаются "
+                f"Строка {line_number}: циклы G75/G76 и другие токарные циклы ({codes}) пока не поддерживаются "
                 "backplot-парсером; загрузите программу без этих циклов или используйте "
                 "отдельную проверку цикла на целевом ЧПУ."
             )
