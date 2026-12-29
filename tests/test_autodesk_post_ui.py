@@ -276,3 +276,26 @@ def test_selecting_another_post_engine_resets_reported_revision(
 
     assert instance.autodesk_post_engine_path == engine_path
     assert revision.value() == 0
+
+
+def test_fanuc_turning_profile_details_match_current_preview_scope(qapp, monkeypatch):
+    monkeypatch.setattr(MainWindow, "update_nc_export_availability", lambda _self: None)
+    monkeypatch.setattr(MainWindow, "update_autodesk_post_availability", lambda _self: None)
+    combo = QComboBox()
+    combo.addItem("FANUC Turning", "fanuc_turning")
+    instance = SimpleNamespace(
+        post_profile_combo=combo,
+        controller_label=QLabel(),
+        post_profile_details=QLabel(),
+    )
+
+    MainWindow.update_post_profile_details(instance)
+
+    details = instance.post_profile_details.text()
+    assert "многопозиционные наружные канавки G75" in details
+    assert "отдельный двухблочный G76" in details
+    assert "OD-конус" in details
+    assert "конический ID" in details
+    assert "отрезка NC заблокированы" in details
+    assert "не Doosan-пост" in details
+    assert "не проверен для конкретного станка" in details
