@@ -384,6 +384,7 @@ def generate_circular_pocket_toolpath(
     for z_level in levels:
         add((center_x_mm, center_y_mm, safe_z), "rapid")
         if entry_mode == "helix":
+            add((center_x_mm + helix_radius, center_y_mm, safe_z), "rapid")
             add((center_x_mm + helix_radius, center_y_mm, previous_z), "rapid")
             for segment in range(1, segment_count + 1):
                 angle = 2.0 * math.pi * segment / segment_count
