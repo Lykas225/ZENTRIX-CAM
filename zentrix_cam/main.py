@@ -2678,9 +2678,6 @@ class MainWindow(QMainWindow):
             self.pocket_width: strategy in {"pocket", "contour"},
             self.pocket_height: strategy in {"pocket", "contour"},
             self.circular_pocket_diameter: strategy == "circular_pocket",
-            self.circular_contour_diameter: strategy == "circular_contour",
-            self.circular_contour_mode: strategy == "circular_contour",
-            self.circular_contour_chord_tolerance: strategy == "circular_contour",
             self.contour_mode: strategy == "contour",
             self.contour_corner_radius: strategy == "contour",
             self.slot_start_x: strategy == "slot",
@@ -2705,6 +2702,14 @@ class MainWindow(QMainWindow):
             ),
             self.drill_point_angle: is_drilling,
         }
+        for attribute in (
+            "circular_contour_diameter",
+            "circular_contour_mode",
+            "circular_contour_chord_tolerance",
+        ):
+            widget = getattr(self, attribute, None)
+            if widget is not None:
+                visibility[widget] = strategy == "circular_contour"
         total_depth_control = getattr(self, "total_depth", None)
         if total_depth_control is not None:
             visibility[total_depth_control] = not is_3d_roughing
@@ -4168,9 +4173,6 @@ class MainWindow(QMainWindow):
             "width_mm": self.pocket_width.value(),
             "height_mm": self.pocket_height.value(),
             "circular_pocket_diameter_mm": self.circular_pocket_diameter.value(),
-            "circular_contour_diameter_mm": self.circular_contour_diameter.value(),
-            "circular_contour_mode": self.circular_contour_mode.currentData(),
-            "circular_contour_chord_tolerance_mm": self.circular_contour_chord_tolerance.value(),
             "contour_mode": self.contour_mode.currentData(),
             "pocket_entry_mode": self.pocket_entry_mode.currentData(),
             "circular_pocket_entry_mode": self.circular_pocket_entry_mode.currentData(),
@@ -4195,6 +4197,15 @@ class MainWindow(QMainWindow):
             "drill_spacing_y_mm": self.drill_spacing_y.value(),
             "drill_peck_depth_mm": self.drill_peck_depth.value(),
         }
+        circular_contour_diameter = getattr(self, "circular_contour_diameter", None)
+        circular_contour_mode = getattr(self, "circular_contour_mode", None)
+        circular_contour_chord = getattr(self, "circular_contour_chord_tolerance", None)
+        if circular_contour_diameter is not None:
+            parameters["circular_contour_diameter_mm"] = circular_contour_diameter.value()
+        if circular_contour_mode is not None:
+            parameters["circular_contour_mode"] = circular_contour_mode.currentData()
+        if circular_contour_chord is not None:
+            parameters["circular_contour_chord_tolerance_mm"] = circular_contour_chord.value()
         if self.operation_strategy.currentData() == "drilling":
             parameters["drill_point_angle_deg"] = self.drill_point_angle.value()
         if self.operation_strategy.currentData() == "roughing_3d":
@@ -4308,8 +4319,8 @@ class MainWindow(QMainWindow):
             "width_mm": self.pocket_width,
             "height_mm": self.pocket_height,
             "circular_pocket_diameter_mm": self.circular_pocket_diameter,
-            "circular_contour_diameter_mm": self.circular_contour_diameter,
-            "circular_contour_chord_tolerance_mm": self.circular_contour_chord_tolerance,
+            "circular_contour_diameter_mm": getattr(self, "circular_contour_diameter", None),
+            "circular_contour_chord_tolerance_mm": getattr(self, "circular_contour_chord_tolerance", None),
             "contour_corner_radius_mm": self.contour_corner_radius,
             "slot_start_x_mm": self.slot_start_x,
             "slot_start_y_mm": self.slot_start_y,

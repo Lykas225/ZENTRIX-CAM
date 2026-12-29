@@ -321,8 +321,86 @@ def test_parting_simulation_removes_material_only_inside_cutoff_band():
         & (result.z_values_mm <= high + 1e-9)
     )
     outside = ~band
-    assert np.min(result.outer_radius_mm[band]) == pytest.approx(0.0002)
+    assert np.allclose(result.outer_radius_mm[band], 0.0, atol=1e-12)
+    assert np.allclose(result.inner_radius_mm[band], 0.0, atol=1e-12)
     assert np.min(result.outer_radius_mm[outside]) == pytest.approx(stock_radius)
+    assert result.parting_gap_bands_mm == ((low, high),)
+    assert result.mesh_component_count == 2
+    connected = result.mesh.connectivity()
+    assert len(np.unique(connected.cell_data["RegionId"])) == 2
     assert result.removed_volume_mm3 > 0
     assert result.mesh.n_cells > 0
-    assert any("отделённая деталь" in warning for warning in result.warnings)
+    assert any("отдельных связных оболочек mesh" in warning for warning in result.warnings)
+
+
+def test_multiple_parting_operations_create_three_separate_mesh_components():
+    stock = cylindrical_stock()
+    steps = []
+    for start in (5.0, 15.0):
+        path = generate_od_parting_preview(
+            stock,
+            parting_start_from_front_mm=start,
+            parting_width_mm=2.0,
+            radial_depth_per_pass_mm=3.0,
+            feed_rate_mm_min=180.0,
+            rapid_rate_mm_min=6000.0,
+            safe_clearance_mm=5.0,
+            max_feed_mm_min=3000.0,
+            spindle_rpm=900,
+            max_spindle_rpm=4000,
+        )
+        steps.append((path, "turning_parting", {
+            "parting_start_from_front_mm": start,
+            "parting_width_mm": 2.0,
+        }))
+    result = simulate_turning_stock_sequence(stock, steps, resolution_mm=0.5)
+
+    expected_bands = (
+        (stock.model_bounds[4] + 5.0, stock.model_bounds[4] + 7.0),
+        (stock.model_bounds[4] + 15.0, stock.model_bounds[4] + 17.0),
+    )
+    assert result.parting_gap_bands_mm == expected_bands
+    assert result.mesh_component_count == 3
+    connected = result.mesh.connectivity()
+    assert len(np.unique(connected.cell_data["RegionId"])) == 3
+
+
+def test_parting_preview_preserves_exact_gap_boundaries_within_sample_budget():
+    stock = cylindrical_stock()
+    path = generate_od_parting_preview(
+        stock,
+        parting_start_from_front_mm=5.0,
+        parting_width_mm=2.0,
+        radial_depth_per_pass_mm=3.0,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    result = simulate_turning_stock_sequence(
+        stock,
+        [(path, "turning_parting", {
+            "parting_start_from_front_mm": 5.0,
+            "parting_width_mm": 2.0,
+        })],
+        resolution_mm=0.25,
+        max_z_samples=100,
+    )
+    low, high = stock.model_bounds[4] + 5.0, stock.model_bounds[4] + 7.0
+    assert np.count_nonzero(result.z_values_mm == low) == 1
+    assert np.count_nonzero(result.z_values_mm == high) == 1
+    assert np.any(result.z_values_mm < low)
+    assert np.any(result.z_values_mm > high)
+
+    with pytest.raises(ValueError, match="Лимит осевой сетки"):
+        simulate_turning_stock_sequence(
+            stock,
+            [(path, "turning_parting", {
+                "parting_start_from_front_mm": 5.0,
+                "parting_width_mm": 2.0,
+            })],
+            resolution_mm=0.25,
+            max_z_samples=5,
+        )

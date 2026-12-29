@@ -17,7 +17,6 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 _TOL = 1e-7
 _SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_parting"}
-_PARTING_CORE_RADIUS_MM = 0.0002
 
 
 @dataclass(frozen=True)
@@ -32,6 +31,8 @@ class TurningSimulationResult:
     remaining_volume_mm3: float
     removed_volume_mm3: float
     warnings: tuple[str, ...]
+    parting_gap_bands_mm: tuple[tuple[float, float], ...] = ()
+    mesh_component_count: int = 1
 
 
 def simulate_turning_stock_sequence(
@@ -86,12 +87,6 @@ def simulate_turning_stock_sequence(
     if not all(math.isfinite(value) for value in (center_x, center_y, stock_radius)):
         raise ValueError("Центр или радиус заготовки содержит некорректные значения.")
 
-    sample_count = max(2, int(math.ceil((stock_zmax - stock_zmin) / resolution)) + 1)
-    sample_count = min(sample_count, max_z_samples)
-    z_values = np.linspace(stock_zmin, stock_zmax, sample_count, dtype=np.float64)
-    outer = np.full(sample_count, stock_radius, dtype=np.float64)
-    inner = np.zeros(sample_count, dtype=np.float64)
-
     normalized_steps = []
     for index, step in enumerate(sequence, start=1):
         if not isinstance(step, (tuple, list)) or len(step) != 3:
@@ -106,6 +101,76 @@ def simulate_turning_stock_sequence(
         if not isinstance(parameters, dict):
             raise ValueError(f"Операция {index}: параметры должны быть словарём.")
         normalized_steps.append((toolpath, operation_type, parameters))
+
+    # Add exact cutoff-band boundaries before sampling so the mesh can split
+    # at physical band edges instead of leaving a numerical bridge.
+    raw_parting_bands: list[tuple[float, float]] = []
+    for index, (_toolpath, operation_type, parameters) in enumerate(normalized_steps, start=1):
+        if operation_type != "turning_parting":
+            continue
+        raw_start = parameters.get("parting_start_from_front_mm")
+        raw_width = parameters.get("parting_width_mm")
+        if (
+            isinstance(raw_start, bool) or not isinstance(raw_start, (int, float))
+            or isinstance(raw_width, bool) or not isinstance(raw_width, (int, float))
+        ):
+            raise ValueError(
+                f"Операция {index}: для отрезки задайте осевой отступ и ширину инструмента."
+            )
+        try:
+            parting_start = float(raw_start)
+            parting_width = float(raw_width)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError(f"Операция {index}: параметры отрезки некорректны.") from None
+        if (
+            not math.isfinite(parting_start) or not math.isfinite(parting_width)
+            or parting_start < 0 or parting_width <= 0
+            or parting_start + parting_width > model_zmax - model_zmin + _TOL
+        ):
+            raise ValueError(
+                f"Операция {index}: отрезная полоса выходит за осевую длину CAD-модели."
+            )
+        band_low = model_zmin + parting_start
+        band_high = band_low + parting_width
+        if band_low < stock_zmin - _TOL or band_high > stock_zmax + _TOL:
+            raise ValueError(
+                f"Операция {index}: отрезная полоса выходит за границы цилиндрической заготовки."
+            )
+        raw_parting_bands.append((band_low, band_high))
+
+    merged_parting_bands: list[tuple[float, float]] = []
+    for band_low, band_high in sorted(raw_parting_bands):
+        if merged_parting_bands and band_low <= merged_parting_bands[-1][1] + _TOL:
+            previous_low, previous_high = merged_parting_bands[-1]
+            merged_parting_bands[-1] = (previous_low, max(previous_high, band_high))
+        else:
+            merged_parting_bands.append((band_low, band_high))
+
+    extra_z_values: list[float] = []
+    for band_low, band_high in merged_parting_bands:
+        if band_low > stock_zmin:
+            extra_z_values.append(float(np.nextafter(band_low, -math.inf)))
+        extra_z_values.append(band_low)
+        extra_z_values.append(band_high)
+        if band_high < stock_zmax:
+            extra_z_values.append(float(np.nextafter(band_high, math.inf)))
+    extra_z = np.unique(np.asarray(extra_z_values, dtype=np.float64))
+    base_budget = max_z_samples - len(extra_z)
+    if base_budget < 2:
+        raise ValueError(
+            "Лимит осевой сетки слишком мал для точного отображения границ отрезки."
+        )
+    sample_count = max(2, int(math.ceil((stock_zmax - stock_zmin) / resolution)) + 1)
+    sample_count = min(sample_count, base_budget)
+    base_z = np.linspace(stock_zmin, stock_zmax, sample_count, dtype=np.float64)
+    z_values = np.unique(np.concatenate((base_z, extra_z)))
+    if z_values.size > max_z_samples:
+        raise ValueError("Отрезные зазоры превышают лимит осевой сетки.")
+    outer = np.full(z_values.size, stock_radius, dtype=np.float64)
+    inner = np.zeros(z_values.size, dtype=np.float64)
+    parting_gap_mask = np.zeros(z_values.size, dtype=bool)
+    for band_low, band_high in merged_parting_bands:
+        parting_gap_mask |= (z_values >= band_low) & (z_values <= band_high)
 
     # The pre-bored hole is a user-supplied assumption, not CAD recognition.
     for index, (_toolpath, operation_type, parameters) in enumerate(normalized_steps, start=1):
@@ -326,12 +391,11 @@ def simulate_turning_stock_sequence(
                 band_low = model_zmin + parting_start
                 band_high = band_low + parting_width
                 band_center = (band_low + band_high) / 2.0
-                parting_mask = (
-                    (z_values >= band_low - _TOL)
-                    & (z_values <= band_high + _TOL)
-                )
+                parting_mask = (z_values >= band_low) & (z_values <= band_high)
                 if not np.any(parting_mask):
-                    parting_mask[int(np.argmin(np.abs(z_values - band_center)))] = True
+                    raise ValueError(
+                        f"Операция {operation_index}: осевая сетка не содержит заданную полосу отрезки."
+                    )
                 start_radius = sx - center_x
                 end_radius = ex - center_x
                 if (
@@ -344,11 +408,8 @@ def simulate_turning_stock_sequence(
                         f"Операция {operation_index}, движение {move_index}: "
                         "отрезка должна быть радиальным проходом от наружного диаметра к осевой линии на заданной позиции."
                     )
-                outer[parting_mask] = np.minimum(
-                    outer[parting_mask],
-                    max(_PARTING_CORE_RADIUS_MM, max(0.0, end_radius)),
-                )
-                # A full radial cutoff removes any pre-existing bore wall in the band too.
+                # A complete cutoff removes the cross-section for this axial band.
+                outer[parting_mask] = 0.0
                 inner[parting_mask] = 0.0
                 cut_count += 1
                 continue
@@ -395,7 +456,8 @@ def simulate_turning_stock_sequence(
     active = (z_values >= current_zmin - _TOL) & (z_values <= current_zmax + _TOL)
     if np.count_nonzero(active) < 2:
         raise ValueError("Осевая сетка слишком грубая для отображения остаточной заготовки.")
-    if np.any(inner[active] >= outer[active] - _TOL):
+    remaining_material = active & ~parting_gap_mask
+    if np.any(inner[remaining_material] >= outer[remaining_material] - _TOL):
         raise ValueError("ID/OD траектории пересекают друг друга: остаточная стенка неположительна.")
 
     outer[~active] = 0.0
@@ -412,15 +474,40 @@ def simulate_turning_stock_sequence(
     render_z = z_values[active]
     render_outer = outer[active]
     render_inner = inner[active]
+    render_gap_mask = parting_gap_mask[active]
     theta = np.linspace(0.0, 2.0 * math.pi, angular_segments, endpoint=False)
-    outer_grid = np.repeat(render_outer[:, None], angular_segments, axis=1)
-    inner_grid = np.repeat(np.maximum(render_inner[:, None], 1e-4), angular_segments, axis=1)
-    radii = np.stack((outer_grid, inner_grid), axis=-1)
-    theta_grid = np.broadcast_to(theta[None, :, None], radii.shape)
-    z_grid = np.broadcast_to(render_z[:, None, None], radii.shape)
-    x_grid = center_x + radii * np.cos(theta_grid)
-    y_grid = center_y + radii * np.sin(theta_grid)
-    mesh = pv.StructuredGrid(x_grid, y_grid, z_grid).extract_surface().triangulate()
+    valid_indices = np.flatnonzero(~render_gap_mask)
+    if valid_indices.size < 2:
+        raise ValueError("После отрезки в осевой сетке не осталось отображаемой части заготовки.")
+    split_points = np.flatnonzero(np.diff(valid_indices) > 1) + 1
+    axial_segments = np.split(valid_indices, split_points)
+    mesh_parts = []
+    for segment_indices in axial_segments:
+        if segment_indices.size < 2:
+            raise ValueError(
+                "Остаточная часть короче разрешения осевой сетки; уменьшите шаг сетки."
+            )
+        segment_z = render_z[segment_indices]
+        segment_outer = render_outer[segment_indices]
+        segment_inner = render_inner[segment_indices]
+        outer_grid = np.repeat(segment_outer[:, None], angular_segments, axis=1)
+        inner_grid = np.repeat(np.maximum(segment_inner[:, None], 1e-4), angular_segments, axis=1)
+        radii = np.stack((outer_grid, inner_grid), axis=-1)
+        theta_grid = np.broadcast_to(theta[None, :, None], radii.shape)
+        z_grid = np.broadcast_to(segment_z[:, None, None], radii.shape)
+        x_grid = center_x + radii * np.cos(theta_grid)
+        y_grid = center_y + radii * np.sin(theta_grid)
+        segment_mesh = pv.StructuredGrid(x_grid, y_grid, z_grid).extract_surface().triangulate()
+        if segment_mesh.n_cells:
+            mesh_parts.append(segment_mesh)
+    if not mesh_parts:
+        raise ValueError("Не удалось построить mesh остаточной заготовки.")
+    mesh_component_count = len(mesh_parts)
+    mesh = (
+        mesh_parts[0]
+        if len(mesh_parts) == 1
+        else pv.merge(mesh_parts, merge_points=False)
+    )
 
     for values in (render_z, render_outer, render_inner):
         values.setflags(write=False)
@@ -438,7 +525,15 @@ def simulate_turning_stock_sequence(
             "Не моделируются радиус вершины пластины, державка, револьвер, патрон, кулачки, задняя бабка и кинематика станка.",
             "Ширина наружной канавки берётся из ручного параметра; режущая кромка не моделируется.",
             "Резьба показывается осесимметрично по диаметру впадин; винтовая поверхность и шаг витка геометрически не моделируются.",
-            "Отрезная полоса отображается как осесимметричный зазор с микроскопическим остаточным центром; отделённая деталь не моделируется как отдельное тело.",
+            (
+                f"Отрезные зазоры: {len(merged_parting_bands)}; остаток показан как "
+                f"{mesh_component_count} отдельных связных оболочек mesh. Это не B-rep сборка "
+                "и не моделирование удержания/падения отделённой детали."
+                if merged_parting_bands
+                else "Операции отрезки в последовательности нет."
+            ),
             "Это визуализация снятия материала, а не непрерывная проверка столкновений или безопасный машинный симулятор.",
         ),
+        parting_gap_bands_mm=tuple(merged_parting_bands),
+        mesh_component_count=mesh_component_count,
     )
