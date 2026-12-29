@@ -27,6 +27,8 @@ class FanucTurningPostConfig:
     thread_min_cut_depth_mm: float = 0.05
     g76_input_increment_mm: float | None = None
     thread_finishing_passes: int = 2
+    taper_start_diameter_mm: float | None = None
+    taper_end_diameter_mm: float | None = None
 
 
 def _fmt(value: float) -> str:
@@ -191,7 +193,8 @@ def generate_fanuc_turning_program(
     """Generate a guarded, generic FANUC lathe preview for one OD operation.
 
     The neutral preview stores X as radius from the spindle centreline. The post
-    converts X to diameter. Only axis-aligned X/Z moves are accepted.
+    converts X to diameter. Only axis-aligned moves and the guarded diagonal
+    X/Z taper cut are accepted.
     """
     if getattr(config, "operation_mode", None) == "turning_threading":
         return _generate_fanuc_threading_preview(toolpath, machine, stock, wcs_origin, config)
@@ -202,13 +205,18 @@ def generate_fanuc_turning_program(
     if not getattr(toolpath, "moves", None):
         raise ValueError("Траектория точения пуста.")
     if not isinstance(config.operation_mode, str) or config.operation_mode not in {
-        "turning_od", "turning_facing", "turning_id", "turning_grooving",
+        "turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_taper",
     }:
         raise ValueError(
             "Токарный пост поддерживает OD, торцевание, ограниченное ID-растачивание "
             "и наружные канавки циклом G75."
         )
     initial_bore_radius = None
+    taper_start_radius = None
+    taper_end_radius = None
+    taper_model_zmin = None
+    taper_model_zmax = None
+    taper_cut_offsets = []
     groove_centers_z = ()
     groove_count = 1
     groove_pitch = None
@@ -277,6 +285,29 @@ def generate_fanuc_turning_program(
                 raise ValueError("Межцентровый шаг G75 должен быть положительным конечным числом.")
         if groove_count > 1 and groove_pitch <= groove_width + 1e-6:
             raise ValueError("Межцентровый шаг G75 должен быть больше ширины канавки.")
+    if config.operation_mode == "turning_taper":
+        raw_taper = (config.taper_start_diameter_mm, config.taper_end_diameter_mm)
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in raw_taper):
+            raise ValueError("Для конического точения задайте начальный и конечный диаметры.")
+        try:
+            taper_start_diameter, taper_end_diameter = (float(v) for v in raw_taper)
+            taper_model_zmin, taper_model_zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
+            allowance = float(stock.allowance)
+        except (OverflowError, TypeError, ValueError, IndexError):
+            raise ValueError("Параметры конического точения или CAD-границы некорректны.") from None
+        if not all(math.isfinite(v) for v in (taper_start_diameter, taper_end_diameter, taper_model_zmin, taper_model_zmax, allowance)):
+            raise ValueError("Параметры конического точения должны быть конечными числами.")
+        if min(taper_start_diameter, taper_end_diameter) <= 0 or allowance < 0 or taper_model_zmax <= taper_model_zmin:
+            raise ValueError("Диаметры конуса и осевая длина CAD-модели должны быть положительными.")
+        taper_start_radius = taper_start_diameter / 2.0
+        taper_end_radius = taper_end_diameter / 2.0
+        protected_radius = stock_radius - allowance + 0.5
+        if (
+            math.isclose(taper_start_radius, taper_end_radius, rel_tol=0.0, abs_tol=1e-6)
+            or min(taper_start_radius, taper_end_radius) < protected_radius - 1e-6
+            or max(taper_start_radius, taper_end_radius) >= stock_radius - 1e-6
+        ):
+            raise ValueError("Диаметры конуса пересекают защитный слой CAD-модели или не снимают материал.")
     if config.operation_mode == "turning_id":
         bore_diameter = config.initial_bore_diameter_mm
         if isinstance(bore_diameter, bool) or not isinstance(bore_diameter, (int, float)):
@@ -362,8 +393,11 @@ def generate_fanuc_turning_program(
         dx = abs(end[0] - start[0])
         dy = abs(end[1] - start[1])
         dz = abs(end[2] - start[2])
-        if dy > 1e-6 or (dx > 1e-6 and dz > 1e-6):
-            raise ValueError("Разрешены только отдельные осевые перемещения X или Z.")
+        if dy > 1e-6 or (
+            dx > 1e-6 and dz > 1e-6
+            and not (config.operation_mode == "turning_taper" and move.motion == "cut")
+        ):
+            raise ValueError("Разрешены только отдельные осевые перемещения X или проверенный диагональный рез X/Z для конуса.")
         if move.motion == "rapid":
             if dx <= 1e-6 and dz <= 1e-6:
                 raise ValueError(f"Движение {index}: пустой быстрый ход.")
@@ -377,6 +411,14 @@ def generate_fanuc_turning_program(
             elif config.operation_mode == "turning_facing":
                 if dz > 1e-6 and min(start_radius, end_radius) < stock_radius - 1e-6:
                     raise ValueError("Быстрый осевой ход торцевания должен проходить снаружи заготовки.")
+            elif config.operation_mode == "turning_taper":
+                if dz > 1e-6 and min(start_radius, end_radius) < stock_radius - 1e-6:
+                    raise ValueError("Быстрый осевой ход конического точения должен оставаться снаружи заготовки.")
+                if dx > 1e-6 and min(
+                    abs(start[2] - taper_model_zmin), abs(start[2] - taper_model_zmax),
+                    abs(end[2] - taper_model_zmin), abs(end[2] - taper_model_zmax),
+                ) > 1e-6:
+                    raise ValueError("Радиальный быстрый отвод конуса разрешён только на торцах CAD-модели.")
             elif config.operation_mode == "turning_grooving":
                 if dz > 1e-6 and min(start_radius, end_radius) < stock_radius - 1e-6:
                     raise ValueError("Быстрый осевой ход G75 должен оставаться снаружи заготовки.")
@@ -433,6 +475,31 @@ def generate_fanuc_turning_program(
                     raise ValueError("Плоскость торцевания должна совпадать с передним или задним торцом CAD-модели.")
                 if start_radius <= stock_radius:
                     raise ValueError("Торцевание должно начинаться снаружи радиального габарита заготовки.")
+            elif config.operation_mode == "turning_taper":
+                if dx <= 1e-6:
+                    raise ValueError("Проход конуса должен изменять радиус.")
+                if dz <= 1e-6:
+                    face_z = (start[2] + end[2]) / 2.0
+                    if abs(face_z - taper_model_zmin) <= 1e-6:
+                        if start_radius <= stock_radius + 1e-6 or end_radius >= start_radius:
+                            raise ValueError("Вход конуса на переднем торце должен быть подачей от внешнего зазора к профилю.")
+                    elif abs(face_z - taper_model_zmax) <= 1e-6:
+                        if end_radius <= start_radius or end_radius <= stock_radius:
+                            raise ValueError("Выход конуса на заднем торце должен быть подачей наружу за диаметр заготовки.")
+                    else:
+                        raise ValueError("Радиальная подача конуса разрешена только на CAD-торцах.")
+                else:
+                    if end[2] <= start[2] or abs(start[2] - taper_model_zmin) > 1e-6 or abs(end[2] - taper_model_zmax) > 1e-6:
+                        raise ValueError("Каждый диагональный проход конуса должен соединять оба торца CAD-модели.")
+                    start_offset = start_radius - taper_start_radius
+                    end_offset = end_radius - taper_end_radius
+                    if (
+                        start_offset < -1e-6
+                        or not math.isclose(start_offset, end_offset, rel_tol=0.0, abs_tol=1e-5)
+                        or min(start_radius, end_radius) >= stock_radius - 1e-6
+                    ):
+                        raise ValueError("Проход не совпадает с заданным прямолинейным профилем конуса.")
+                    taper_cut_offsets.append(start_offset)
             elif config.operation_mode == "turning_grooving":
                 if dx <= 1e-6 or dz > 1e-6 or end[0] >= start[0]:
                     raise ValueError("G75 должен выполнять только радиальное врезание при постоянном Z.")
@@ -475,6 +542,48 @@ def generate_fanuc_turning_program(
             raise ValueError(f"Движение {index}: неизвестный тип {move.motion!r}.")
         points.append(end)
 
+    if config.operation_mode == "turning_taper":
+        expected_depth = max(
+            stock_radius - taper_start_radius,
+            stock_radius - taper_end_radius,
+        )
+        expected_pass_count = len(taper_cut_offsets)
+        cut_moves = [move for move in moves if move.motion == "cut"]
+        if expected_pass_count < 1 or len(cut_moves) != expected_pass_count * 3:
+            raise ValueError("Каждый проход конуса должен содержать входную подачу, диагональный рез и выходную подачу.")
+        for pass_index in range(expected_pass_count):
+            entry, diagonal, exit_move = cut_moves[pass_index * 3:pass_index * 3 + 3]
+            if (
+                abs(float(entry.start[2]) - taper_model_zmin) > 1e-6
+                or abs(float(entry.end[2]) - taper_model_zmin) > 1e-6
+                or float(entry.start[0]) - center_x <= stock_radius + 1e-6
+                or abs(float(exit_move.start[2]) - taper_model_zmax) > 1e-6
+                or abs(float(exit_move.end[2]) - taper_model_zmax) > 1e-6
+                or abs(float(entry.end[0]) - float(diagonal.start[0])) > 1e-6
+                or abs(float(entry.end[2]) - float(diagonal.start[2])) > 1e-6
+                or abs(float(exit_move.start[0]) - float(diagonal.end[0])) > 1e-6
+                or abs(float(exit_move.start[2]) - float(diagonal.end[2])) > 1e-6
+                or float(exit_move.end[0]) - center_x < stock_radius - 1e-6
+            ):
+                raise ValueError("Вход или выход диагонального прохода конуса не совпадает с CAD-торцами.")
+        try:
+            radial_step = float(toolpath.stepover_mm)
+        except (AttributeError, OverflowError, TypeError, ValueError):
+            raise ValueError("Не удалось определить радиальный шаг конического точения.") from None
+        if not math.isfinite(radial_step) or radial_step <= 0:
+            raise ValueError("Радиальный шаг конического точения должен быть положительным.")
+        expected_step = expected_depth / expected_pass_count
+        if not math.isclose(radial_step, expected_step, rel_tol=0.0, abs_tol=1e-5):
+            raise ValueError("Радиальный шаг конуса не совпадает с количеством проходов.")
+        expected_offsets = [
+            expected_depth - expected_step * index
+            for index in range(1, expected_pass_count + 1)
+        ]
+        if any(
+            not math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-5)
+            for actual, expected in zip(taper_cut_offsets, expected_offsets)
+        ):
+            raise ValueError("Радиальные смещения проходов конуса имеют неверный порядок или глубину.")
     if config.operation_mode == "turning_grooving":
         cut_moves = [move for move in moves if move.motion == "cut"]
         if not cut_moves:
@@ -571,6 +680,11 @@ def generate_fanuc_turning_program(
             and abs(first[2] - face_z) > 1e-6
             and abs(last[2] - face_z) > 1e-6
         )
+    elif config.operation_mode == "turning_taper":
+        outside_stock = (
+            first[0] - center_x > stock_radius and first[2] < zmin
+            and last[0] - center_x > stock_radius and last[2] < zmin
+        )
     elif config.operation_mode == "turning_grooving":
         outside_stock = (
             first[0] - center_x > stock_radius and first[2] < zmin
@@ -601,6 +715,10 @@ def generate_fanuc_turning_program(
         "(GENERIC DIALECT - NOT VERIFIED FOR A SPECIFIC MACHINE)",
         "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)",
         "(VERIFY CHUCK, JAWS, TOOL HAND, T/OFFSET AND SPINDLE DIRECTION)",
+        *(
+            ["(EXTERNAL OD TAPER - DIAGONAL G01 X/Z PASSES OVER FULL CAD LENGTH)"]
+            if config.operation_mode == "turning_taper" else []
+        ),
         *(
             [
                 (
@@ -648,6 +766,13 @@ def generate_fanuc_turning_program(
                     lines.append(f"G00 X{_fmt(x_diameter(end))}")
                 if dz > 1e-6:
                     lines.append(f"G00 Z{_fmt(z_work(end))}")
+            elif config.operation_mode == "turning_taper":
+                if dz > 1e-6:
+                    lines.append(
+                        f"G01 X{_fmt(x_diameter(end))} Z{_fmt(z_work(end))} F{_fmt(move.feed_rate_mm_min)}"
+                    )
+                else:
+                    lines.append(f"G01 X{_fmt(x_diameter(end))} F{_fmt(move.feed_rate_mm_min)}")
             elif config.operation_mode == "turning_facing" or (
                 config.operation_mode == "turning_id" and dx > 1e-6
             ):

@@ -9,6 +9,7 @@ from zentrix_cam.turning_operations import (
     generate_od_roughing_preview,
     generate_id_boring_preview,
     generate_od_threading_preview,
+    generate_od_taper_preview,
 )
 
 
@@ -483,3 +484,62 @@ def test_external_metric_thread_preview_rejects_invalid_dimensions_and_feeds(fie
     options[field] = value
     with pytest.raises(ValueError, match=message):
         generate_od_threading_preview(threading_stock(), **options)
+
+
+def test_od_taper_preview_creates_ordered_diagonal_passes_over_full_cad_length():
+    stock = threading_stock()
+    result = generate_od_taper_preview(
+        stock, start_diameter_mm=22.5, end_diameter_mm=21.5,
+        radial_depth_per_pass_mm=0.5, feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0, safe_clearance_mm=1.0,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    diagonal = [move for move in cuts if abs(move.end[2] - move.start[2]) > 1e-9]
+    radial = [move for move in cuts if abs(move.end[2] - move.start[2]) <= 1e-9]
+    assert result.name.startswith("Наружное коническое точение")
+    assert result.lane_count == len(diagonal) == 3
+    assert len(cuts) == 9
+    assert len(radial) == 6
+    assert result.stepover_mm == pytest.approx(1.25 / 3)
+    assert diagonal[-1].start[0] - stock.center[0] == pytest.approx(11.25)
+    assert diagonal[-1].end[0] - stock.center[0] == pytest.approx(10.75)
+    assert all(move.start[2] == pytest.approx(0.0) for move in diagonal)
+    assert all(move.end[2] == pytest.approx(40.0) for move in diagonal)
+    assert all(move.end[2] > move.start[2] for move in diagonal)
+    assert all(move.feed_rate_mm_min == pytest.approx(180.0) for move in cuts)
+    assert result.moves[0].start[2] < stock.bounds[4]
+    assert all(
+        math.isclose(
+            (move.start[0] - stock.center[0]) - 11.25,
+            (move.end[0] - stock.center[0]) - 10.75,
+            abs_tol=1e-6,
+        )
+        for move in diagonal
+    )
+    for before, after in zip(result.moves, result.moves[1:]):
+        assert before.end == pytest.approx(after.start)
+    for move in result.moves:
+        if move.motion == "rapid":
+            assert sum(abs(move.end[i] - move.start[i]) > 1e-9 for i in range(3)) <= 1
+    assert any("по всей осевой длине" in warning for warning in result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("start_diameter", "end_diameter", "message"),
+    [
+        (20.9, 22.0, "защитный слой"),
+        (22.0, 24.0, "меньше диаметра заготовки"),
+        (22.0, 22.0, "должны отличаться"),
+        (20.0, 22.0, "защитный слой"),
+    ],
+)
+def test_od_taper_preview_rejects_protected_or_degenerate_profiles(start_diameter, end_diameter, message):
+    with pytest.raises(ValueError, match=message):
+        generate_od_taper_preview(
+            threading_stock(), start_diameter_mm=start_diameter,
+            end_diameter_mm=end_diameter, radial_depth_per_pass_mm=0.5,
+            feed_rate_mm_min=180.0, rapid_rate_mm_min=6000.0,
+            safe_clearance_mm=5.0, max_feed_mm_min=3000.0,
+            spindle_rpm=900, max_spindle_rpm=4000,
+        )

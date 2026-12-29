@@ -7,7 +7,7 @@ import pytest
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
-from zentrix_cam.turning_operations import generate_od_threading_preview
+from zentrix_cam.turning_operations import generate_od_threading_preview, generate_od_taper_preview
 
 
 def cylindrical_stock():
@@ -22,6 +22,16 @@ def threading_stock():
     model = SimpleNamespace(
         n_points=4,
         bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 20.0),
+        points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
+                (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
+    )
+    return create_stock(model, kind="cylinder", allowance=2.0)
+
+
+def taper_stock():
+    model = SimpleNamespace(
+        n_points=4,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
         points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
                 (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
     )
@@ -289,3 +299,29 @@ def test_threading_simulation_uses_root_diameter_for_the_configured_axial_band()
     assert result.removed_volume_mm3 > 0
     assert result.mesh.n_cells > 0
     assert any("винтовая поверхность" in warning for warning in result.warnings)
+
+
+def test_taper_simulation_interpolates_outer_radius_between_both_cad_faces():
+    stock = taper_stock()
+    path = generate_od_taper_preview(
+        stock, start_diameter_mm=22.5, end_diameter_mm=21.5,
+        radial_depth_per_pass_mm=0.5, feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    result = simulate_turning_stock_sequence(
+        stock,
+        [(path, "turning_taper", {
+            "taper_start_diameter_mm": 22.5,
+            "taper_end_diameter_mm": 21.5,
+        })],
+        resolution_mm=0.5,
+    )
+    start_index = int(np.argmin(np.abs(result.z_values_mm - 0.0)))
+    middle_index = int(np.argmin(np.abs(result.z_values_mm - 20.0)))
+    end_index = int(np.argmin(np.abs(result.z_values_mm - 40.0)))
+    assert result.outer_radius_mm[start_index] == pytest.approx(11.25)
+    assert result.outer_radius_mm[middle_index] == pytest.approx(11.0)
+    assert result.outer_radius_mm[end_index] == pytest.approx(10.75)
+    assert result.removed_volume_mm3 > 0
+    assert result.mesh.n_cells > 0

@@ -36,6 +36,8 @@ def make_lathe_controls():
         "turning_thread_length": 20.0,
         "turning_thread_min_depth": 0.05,
         "turning_thread_finishing_passes": 2.0,
+        "turning_taper_start_diameter": 30.0,
+        "turning_taper_end_diameter": 22.0,
         "turning_feed": 180.0,
         "turning_rpm": 900.0,
         "turning_clearance": 5.0,
@@ -51,6 +53,7 @@ def make_lathe_controls():
     strategy.addItem("Facing", "turning_facing")
     strategy.addItem("Grooving", "turning_grooving")
     strategy.addItem("Threading", "turning_threading")
+    strategy.addItem("Taper", "turning_taper")
     face = QComboBox()
     face.addItem("Front", "front")
     face.addItem("Back", "back")
@@ -1393,3 +1396,24 @@ def test_threading_operation_parameters_are_captured_and_restored(qapp):
     assert instance.turning_thread_pitch.value() == pytest.approx(1.5)
     assert instance.turning_thread_length.value() == pytest.approx(20.0)
     assert instance.turning_g76_input_increment.currentData() == pytest.approx(0.001)
+
+
+def test_taper_operation_parameters_are_captured_and_restored(qapp):
+    machine, controls = make_lathe_controls()
+    strategy = controls["turning_strategy_combo"]
+    strategy.setCurrentIndex(strategy.findData("turning_taper"))
+    instance = SimpleNamespace(machine_type=machine, **controls)
+
+    captured = MainWindow.capture_operation_parameters(instance)
+    assert captured["turning_strategy"] == "turning_taper"
+    assert captured["taper_start_diameter_mm"] == pytest.approx(30.0)
+    assert captured["taper_end_diameter_mm"] == pytest.approx(22.0)
+
+    operation = make_operation_record(
+        "turning_taper", captured, "turn_cnmg_right",
+        "Конус Ø30 → Ø22", "taper-ui-restore",
+    )
+    MainWindow.apply_operation_parameters(instance, operation)
+    assert strategy.currentData() == "turning_taper"
+    assert instance.turning_taper_start_diameter.value() == pytest.approx(30.0)
+    assert instance.turning_taper_end_diameter.value() == pytest.approx(22.0)

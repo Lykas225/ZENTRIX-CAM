@@ -16,7 +16,7 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 
 _TOL = 1e-7
-_SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"}
+_SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"}
 
 
 @dataclass(frozen=True)
@@ -169,8 +169,8 @@ def simulate_turning_stock_sequence(
             if abs(sy - center_y) > _TOL or abs(ey - center_y) > _TOL:
                 raise ValueError("Профильная симуляция поддерживает только ось вращения XZ.")
             dx, dz = ex - sx, ez - sz
-            if abs(dx) > _TOL and abs(dz) > _TOL:
-                raise ValueError("Наклонные движения резания не поддерживаются профильной симуляцией.")
+            if abs(dx) > _TOL and abs(dz) > _TOL and operation_type != "turning_taper":
+                raise ValueError("Наклонные движения резания разрешены только для операции конического точения.")
 
             if operation_type == "turning_facing":
                 if abs(dz) > _TOL or abs(dx) <= _TOL:
@@ -268,6 +268,83 @@ def simulate_turning_stock_sequence(
                     raise ValueError("Канавка пересекает защитную границу CAD-модели.")
                 outer[groove_mask] = np.minimum(outer[groove_mask], end_radius)
                 cut_count += 1
+                continue
+
+            if operation_type == "turning_taper":
+                raw_start_diameter = operation_parameters.get("taper_start_diameter_mm")
+                raw_end_diameter = operation_parameters.get("taper_end_diameter_mm")
+                if any(
+                    isinstance(v, bool) or not isinstance(v, (int, float))
+                    for v in (raw_start_diameter, raw_end_diameter)
+                ):
+                    raise ValueError(f"Операция {operation_index}: задайте начальный и конечный диаметры конуса.")
+                try:
+                    start_diameter = float(raw_start_diameter)
+                    end_diameter = float(raw_end_diameter)
+                    allowance = float(getattr(stock, "allowance", 0.0))
+                except (OverflowError, TypeError, ValueError):
+                    raise ValueError(f"Операция {operation_index}: диаметры конуса некорректны.") from None
+                if not all(math.isfinite(v) for v in (start_diameter, end_diameter, allowance)):
+                    raise ValueError(f"Операция {operation_index}: диаметры конуса должны быть конечными числами.")
+                if min(start_diameter, end_diameter) <= 0 or allowance < 0:
+                    raise ValueError(f"Операция {operation_index}: диаметры конуса должны быть положительными.")
+                target_start_radius = start_diameter / 2.0
+                target_end_radius = end_diameter / 2.0
+                protected_radius = stock_radius - allowance + 0.5
+                if (
+                    math.isclose(target_start_radius, target_end_radius, rel_tol=0.0, abs_tol=1e-6)
+                    or min(target_start_radius, target_end_radius) < protected_radius - _TOL
+                    or max(target_start_radius, target_end_radius) >= stock_radius - _TOL
+                ):
+                    raise ValueError(f"Операция {operation_index}: профиль конуса пересекает защитный слой CAD-модели или не снимает материал.")
+                start_radius = sx - center_x
+                end_radius = ex - center_x
+                if abs(dx) <= _TOL:
+                    raise ValueError(f"Операция {operation_index}, движение {move_index}: движение конуса должно изменять радиус.")
+                if abs(dz) <= _TOL:
+                    face_z = (sz + ez) / 2.0
+                    if abs(face_z - model_zmin) <= 1e-5:
+                        if start_radius <= stock_radius + _TOL or end_radius >= start_radius:
+                            raise ValueError(f"Операция {operation_index}, движение {move_index}: вход конуса на переднем торце должен быть подачей снаружи к профилю.")
+                        cut_radius = end_radius
+                    elif abs(face_z - model_zmax) <= 1e-5:
+                        if end_radius <= start_radius or end_radius <= stock_radius:
+                            raise ValueError(f"Операция {operation_index}, движение {move_index}: выход конуса на заднем торце должен идти наружу за диаметр заготовки.")
+                        cut_radius = min(start_radius, stock_radius)
+                    else:
+                        raise ValueError(f"Операция {operation_index}, движение {move_index}: радиальная подача конуса разрешена только на CAD-торцах.")
+                    nearest = int(np.argmin(np.abs(z_values - face_z)))
+                    outer[nearest] = min(outer[nearest], cut_radius)
+                    cut_count += 1
+                    continue
+                if (
+                    ez <= sz
+                    or abs(sz - model_zmin) > 1e-5
+                    or abs(ez - model_zmax) > 1e-5
+                ):
+                    raise ValueError(
+                        f"Операция {operation_index}, движение {move_index}: конус должен проходить от переднего до заднего торца CAD-модели."
+                    )
+                start_offset = start_radius - target_start_radius
+                end_offset = end_radius - target_end_radius
+                if (
+                    start_offset < -_TOL
+                    or not math.isclose(start_offset, end_offset, rel_tol=0.0, abs_tol=1e-5)
+                ):
+                    raise ValueError(
+                        f"Операция {operation_index}, движение {move_index}: смещение прохода не совпадает с прямолинейным профилем конуса."
+                    )
+                z_span = model_zmax - model_zmin
+                line_radii = start_radius + (end_radius - start_radius) * (
+                    (z_values - model_zmin) / z_span
+                )
+                mask = (
+                    (z_values >= model_zmin - _TOL)
+                    & (z_values <= model_zmax + _TOL)
+                )
+                if np.any(mask):
+                    outer[mask] = np.minimum(outer[mask], line_radii[mask])
+                    cut_count += 1
                 continue
 
             if operation_type == "turning_threading":

@@ -223,3 +223,27 @@ def test_external_thread_operation_record_is_serializable_and_duplicateable():
     assert restored["parameters"]["g76_input_increment_mm"] == pytest.approx(0.001)
     assert duplicate["id"] != restored["id"]
     assert duplicate["parameters"] == restored["parameters"]
+
+
+def test_external_taper_operation_is_persisted_and_restored():
+    from zentrix_cam.cam_operations import normalize_operation_records
+    operation = make_operation_record(
+        "turning_taper",
+        {
+            "taper_start_diameter_mm": 30.0,
+            "taper_end_diameter_mm": 22.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+            "turning_strategy": "turning_taper",
+        },
+        "turn_cnmg_right",
+        "OD taper",
+        "taper-record-1",
+    )
+    restored = normalize_operation_records([operation])[0]
+    assert restored["operation_type"] == "turning_taper"
+    assert restored["strategy"] == "od_taper"
+    assert restored["parameters"]["taper_start_diameter_mm"] == pytest.approx(30.0)
+    assert restored["parameters"]["taper_end_diameter_mm"] == pytest.approx(22.0)

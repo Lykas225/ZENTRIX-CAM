@@ -17,6 +17,7 @@ STRATEGY_IDS = {
     "turning_id": "id_boring",
     "turning_grooving": "od_grooving",
     "turning_threading": "od_threading",
+    "turning_taper": "od_taper",
     "facing": "face_raster",
     "pocket": "rectangular_pocket",
     "circular_pocket": "circular_pocket",
@@ -75,6 +76,8 @@ _TURNING_NUMERIC_PARAMETER_RANGES = {
     "groove_pitch_mm": (0.1, 100000.0),
     "g75_input_increment_mm": (0.0001, 0.01),
     "g75_return_mm": (0.001, 10.0),
+    "taper_start_diameter_mm": (0.01, 100000.0),
+    "taper_end_diameter_mm": (0.01, 100000.0),
     "thread_pitch_mm": (0.1, 100.0),
     "thread_length_mm": (0.1, 100000.0),
     "thread_min_cut_depth_mm": (0.001, 1000.0),
@@ -87,7 +90,7 @@ _TURNING_INTEGER_PARAMETER_RANGES = {
 }
 _TURNING_ENUM_PARAMETER_VALUES = {
     "turning_face": frozenset({"front", "back"}),
-    "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"}),
+    "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"}),
 }
 _MILLING_ENUM_PARAMETER_VALUES = {
     "contour_mode": frozenset({"external", "internal"}),
@@ -97,7 +100,7 @@ _MILLING_ENUM_PARAMETER_VALUES = {
     "drill_pattern_mode": frozenset({"rectangular", "circular"}),
 }
 _MILLING_BOOLEAN_PARAMETER_FIELDS = frozenset({"drill_peck_enabled"})
-TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"})
+TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"})
 
 
 def validate_operation_parameters(
@@ -159,6 +162,15 @@ def validate_operation_parameters(
         if not isinstance(value, str) or value not in allowed_values:
             raise ValueError(f"Некорректное значение параметра операции {field}: {value!r}.")
 
+    if is_turning and operation_type == "turning_taper":
+        start_diameter = parameters.get("taper_start_diameter_mm")
+        end_diameter = parameters.get("taper_end_diameter_mm")
+        if any(value is None or isinstance(value, bool) or not isinstance(value, (int, float))
+               or not math.isfinite(float(value)) or float(value) <= 0
+               for value in (start_diameter, end_diameter)):
+            raise ValueError("Для конического точения задайте положительные начальный и конечный диаметры.")
+        if math.isclose(float(start_diameter), float(end_diameter), rel_tol=0.0, abs_tol=1e-6):
+            raise ValueError("Начальный и конечный диаметры конуса должны отличаться.")
     if is_turning and operation_type == "turning_threading":
         pitch = parameters.get("thread_pitch_mm")
         length = parameters.get("thread_length_mm")

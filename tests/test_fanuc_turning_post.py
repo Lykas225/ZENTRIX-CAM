@@ -8,7 +8,7 @@ from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.turning_operations import (
     generate_od_roughing_preview, generate_facing_turning_preview,
     generate_id_boring_preview,
-    generate_od_grooving_preview, generate_od_threading_preview,
+    generate_od_grooving_preview, generate_od_threading_preview, generate_od_taper_preview,
 )
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
@@ -707,3 +707,86 @@ def test_g76_rejects_wrong_nominal_diameter_and_length():
             path, MACHINE_LIBRARY["lathe"], stock, origin,
             external_thread_config(thread_length_mm=41.0),
         )
+
+
+def sample_taper():
+    model = SimpleNamespace(
+        n_points=4,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+        points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
+                (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
+    )
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_od_taper_preview(
+        stock, start_diameter_mm=22.5, end_diameter_mm=21.5,
+        radial_depth_per_pass_mm=0.5, feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    return path, stock, get_wcs_origin(stock, mode="bottom_center")
+
+
+def test_fanuc_post_emits_diagonal_g01_xz_for_external_taper():
+    path, stock, origin = sample_taper()
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin,
+        FanucTurningPostConfig(
+            operation_mode="turning_taper", spindle_rpm=900,
+            taper_start_diameter_mm=22.5, taper_end_diameter_mm=21.5,
+        ),
+    )
+    diagonal = [line for line in program.splitlines() if line.startswith("G01 X") and " Z" in line]
+    assert len(diagonal) == 3
+    assert diagonal[-1] == "G01 X21.5 Z42 F180"
+    assert "(EXTERNAL OD TAPER - DIAGONAL G01 X/Z PASSES OVER FULL CAD LENGTH)" in program
+    assert program.endswith("M05\nM30\n%\n")
+
+
+def test_fanuc_taper_post_rejects_mismatched_profile_and_interior_rapid_moves():
+    path, stock, origin = sample_taper()
+    config = FanucTurningPostConfig(
+        operation_mode="turning_taper", spindle_rpm=900,
+        taper_start_diameter_mm=22.5, taper_end_diameter_mm=22.0,
+    )
+    with pytest.raises(ValueError, match="профилем конуса"):
+        generate_fanuc_turning_program(path, MACHINE_LIBRARY["lathe"], stock, origin, config)
+    bad_moves = list(path.moves)
+    bad_moves[0] = replace(
+        bad_moves[0],
+        end=(bad_moves[0].end[0], bad_moves[0].end[1], 5.0),
+    )
+    bad_moves[1] = replace(
+        bad_moves[1],
+        motion="rapid",
+        start=(bad_moves[1].start[0], bad_moves[1].start[1], 5.0),
+        end=(bad_moves[1].end[0], bad_moves[1].end[1], 5.0),
+    )
+    bad_path = replace(path, moves=tuple(bad_moves))
+    with pytest.raises(ValueError, match="торцах CAD-модели"):
+        generate_fanuc_turning_program(
+            bad_path, MACHINE_LIBRARY["lathe"], stock, origin,
+            FanucTurningPostConfig(
+                operation_mode="turning_taper", spindle_rpm=900,
+                taper_start_diameter_mm=22.5, taper_end_diameter_mm=21.5,
+            ),
+        )
+
+
+def test_fanuc_post_accepts_rising_external_taper_with_air_passes_at_rear_face():
+    _path, stock, origin = sample_taper()
+    path = generate_od_taper_preview(
+        stock, start_diameter_mm=21.5, end_diameter_mm=22.5,
+        radial_depth_per_pass_mm=0.5, feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin,
+        FanucTurningPostConfig(
+            operation_mode="turning_taper", spindle_rpm=900,
+            taper_start_diameter_mm=21.5, taper_end_diameter_mm=22.5,
+        ),
+    )
+    diagonal = [line for line in program.splitlines() if line.startswith("G01 X") and " Z" in line]
+    assert len(diagonal) == 3
+    assert diagonal[-1] == "G01 X22.5 Z42 F180"

@@ -658,3 +658,129 @@ def generate_od_threading_preview(
             "Это визуализация материала, а не проверка столкновений или безопасный машинный симулятор.",
         ),
     )
+
+
+def generate_od_taper_preview(
+    stock, *, start_diameter_mm: float, end_diameter_mm: float,
+    radial_depth_per_pass_mm: float, feed_rate_mm_min: float,
+    rapid_rate_mm_min: float, safe_clearance_mm: float,
+    max_feed_mm_min: float, spindle_rpm: int, max_spindle_rpm: int,
+    minimum_skin_mm: float = 0.5,
+) -> ToolpathResult:
+    """Create a multi-pass straight external taper over the full CAD axial length.
+
+    X stores radius from the spindle centreline. Each pass is a linear X/Z cut.
+    Entry and exit feeds occur only at the CAD end faces; rapid motion stays outside stock.
+    """
+    if stock is None or stock.kind != "cylinder":
+        raise ValueError("Для конического наружного точения нужна цилиндрическая заготовка.")
+    values = (
+        start_diameter_mm, end_diameter_mm, radial_depth_per_pass_mm,
+        feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm,
+        max_feed_mm_min, minimum_skin_mm,
+    )
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
+        raise ValueError("Параметры конического точения должны быть числовыми значениями.")
+    try:
+        numbers = tuple(float(v) for v in values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Параметры конического точения должны быть конечными числами.") from None
+    if not all(math.isfinite(v) for v in numbers):
+        raise ValueError("Параметры конического точения должны быть конечными числами.")
+    if min(numbers[:7]) <= 0 or minimum_skin_mm < 0:
+        raise ValueError("Диаметры, глубина, подачи и зазор должны быть положительными.")
+    if math.isclose(start_diameter_mm, end_diameter_mm, rel_tol=0.0, abs_tol=1e-6):
+        raise ValueError("Начальный и конечный диаметры должны отличаться для конического точения.")
+    if feed_rate_mm_min > max_feed_mm_min:
+        raise ValueError(f"Подача превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
+    if isinstance(spindle_rpm, bool) or not isinstance(spindle_rpm, int):
+        raise ValueError("Обороты должны быть целым числом.")
+    if isinstance(max_spindle_rpm, bool) or not isinstance(max_spindle_rpm, int):
+        raise ValueError("Предел оборотов должен быть целым числом.")
+    if not 1 <= spindle_rpm <= max_spindle_rpm:
+        raise ValueError(f"Обороты превышают ограничение станка ({max_spindle_rpm} об/мин).")
+
+    try:
+        stock_radius = float(stock.dimensions[0]) / 2.0
+        center_x, center_y = float(stock.center[0]), float(stock.center[1])
+        zmin, zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
+        allowance = float(stock.allowance)
+    except (OverflowError, TypeError, ValueError, IndexError):
+        raise ValueError("Геометрия цилиндрической заготовки повреждена.") from None
+    if not all(math.isfinite(v) for v in (stock_radius, center_x, center_y, zmin, zmax, allowance)):
+        raise ValueError("Геометрия заготовки содержит некорректные значения.")
+    if stock_radius <= 0 or zmax <= zmin or allowance < 0:
+        raise ValueError("Геометрия цилиндрической заготовки некорректна.")
+
+    protected_radius = stock_radius - allowance + minimum_skin_mm
+    start_radius = start_diameter_mm / 2.0
+    end_radius = end_diameter_mm / 2.0
+    for label, radius in (("начальный", start_radius), ("конечный", end_radius)):
+        if radius < protected_radius - 1e-9:
+            raise ValueError(
+                f"{label.capitalize()} диаметр пересекает защитный слой CAD-модели. "
+                f"Минимальный диаметр: {2.0 * protected_radius:.3f} мм."
+            )
+        if radius >= stock_radius - 1e-9:
+            raise ValueError(f"{label.capitalize()} диаметр должен быть меньше диаметра заготовки.")
+
+    maximum_radial_depth = max(stock_radius - start_radius, stock_radius - end_radius)
+    pass_count = max(1, int(math.ceil(maximum_radial_depth / radial_depth_per_pass_mm)))
+    if pass_count > 10000:
+        raise ValueError("Слишком много проходов конуса: увеличьте глубину за проход.")
+    radial_step = maximum_radial_depth / pass_count
+    offsets = tuple(maximum_radial_depth - radial_step * index for index in range(1, pass_count + 1))
+
+    z_start = zmin
+    z_end = zmax
+    try:
+        stock_zmin = float(stock.bounds[4])
+    except (OverflowError, TypeError, ValueError, IndexError):
+        raise ValueError("Передняя граница цилиндрической заготовки повреждена.") from None
+    if not math.isfinite(stock_zmin):
+        raise ValueError("Передняя граница цилиндрической заготовки должна быть конечной.")
+    safe_z = min(zmin, stock_zmin) - safe_clearance_mm
+    clearance_radius = stock_radius + safe_clearance_mm
+    current = (center_x + clearance_radius, center_y, safe_z)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(value) for value in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    for offset in offsets:
+        pass_start_radius = start_radius + offset
+        pass_end_radius = end_radius + offset
+        # Approach and retract only at CAD end faces; no rapid move crosses the part.
+        add((center_x + clearance_radius, center_y, z_start), "rapid")
+        add((center_x + pass_start_radius, center_y, z_start), "cut", feed_rate_mm_min)
+        add((center_x + pass_end_radius, center_y, z_end), "cut", feed_rate_mm_min)
+        add((center_x + clearance_radius, center_y, z_end), "cut", feed_rate_mm_min)
+        add((center_x + clearance_radius, center_y, safe_z), "rapid")
+
+    cut_time = sum(
+        math.dist(move.start, move.end) / move.feed_rate_mm_min * 60.0
+        for move in moves if move.motion == "cut"
+    )
+    rapid_length = sum(
+        math.dist(move.start, move.end) for move in moves if move.motion == "rapid"
+    )
+    estimated = cut_time + rapid_length / rapid_rate_mm_min * 60.0
+    taper_angle = math.degrees(math.atan2(start_radius - end_radius, z_end - z_start))
+    return ToolpathResult(
+        name="Наружное коническое точение — геометрический preview",
+        moves=tuple(moves),
+        pass_levels_mm=tuple(offsets),
+        lane_count=pass_count,
+        stepover_mm=radial_step,
+        estimated_time_seconds=estimated,
+        warnings=(
+            "Конус строится по всей осевой длине CAD-модели от переднего до заднего торца.",
+            f"Начальный диаметр {start_diameter_mm:.3f} мм; конечный диаметр {end_diameter_mm:.3f} мм; угол образующей относительно оси Z {taper_angle:.4f}°.",
+            "Траектория содержит прямолинейные диагональные проходы X/Z; компенсация вершины и геометрия пластины не моделируются.",
+            "Входная и выходная радиальные подачи выполняются на CAD-торцах; быстрые осевые перемещения идут вне заготовки. Патрон, кулачки, задняя бабка, державка и кинематика не моделируются.",
+            "Это геометрический preview; универсальный FANUC G01 preview не подтверждён для конкретного контроллера и станка.",
+        ),
+    )
