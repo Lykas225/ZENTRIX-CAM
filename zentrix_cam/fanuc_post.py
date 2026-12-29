@@ -91,6 +91,8 @@ def _validate_toolpath(toolpath: ToolpathResult) -> None:
             changed = [abs(end[axis] - start[axis]) > 1e-9 for axis in range(3)]
             if changed[2] and (changed[0] or changed[1]):
                 raise ValueError(f"Быстрое движение {index + 1} одновременно меняет Z и X/Y. Такое перемещение запрещено в первой версии поста.")
+            if changed[2] and end[2] < start[2] - 1e-9:
+                raise ValueError(f"Быстрое движение {index + 1} направлено вниз по Z. Такое перемещение запрещено в первой версии поста.")
         previous_end = end
 
 

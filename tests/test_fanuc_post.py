@@ -150,6 +150,27 @@ def test_fanuc_post_rejects_rapid_diagonal_with_z():
         )
 
 
+def test_fanuc_post_rejects_downward_vertical_rapid():
+    path, stock = sample_toolpath()
+    moves = list(path.moves)
+    rapid_index = next(
+        (index for index, move in enumerate(moves) if move.motion == "rapid"),
+        None,
+    )
+    assert rapid_index is not None, "Ожидалось хотя бы одно быстрое перемещение"
+    move = moves[rapid_index]
+    moves[rapid_index] = replace(
+        move,
+        end=(move.start[0], move.start[1], move.start[2] - 1.0),
+    )
+    changed = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="направлено вниз по Z"):
+        generate_fanuc_milling_program(
+            changed, TOOL_LIBRARY["em10"], MACHINE_LIBRARY["mill"],
+            get_wcs_origin(stock, "bottom_center")
+        )
+
+
 def test_fanuc_post_rejects_non_finite_coordinates():
     path, stock = sample_toolpath()
     moves = list(path.moves)
