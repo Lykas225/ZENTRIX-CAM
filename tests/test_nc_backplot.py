@@ -18,7 +18,10 @@ from zentrix_cam.nc_backplot import (
     parse_zentrix_fanuc_turning_nc,
 )
 from zentrix_cam.fanuc_turning_post import FanucTurningPostConfig, generate_fanuc_turning_program
-from zentrix_cam.turning_operations import generate_od_roughing_preview
+from zentrix_cam.turning_operations import (
+    generate_od_roughing_preview,
+    generate_od_threading_preview,
+)
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
@@ -513,11 +516,100 @@ def test_turning_backplot_parses_linear_g01_xz_taper_moves():
     assert cuts[0].end[2] == pytest.approx(stock.bounds[5] - origin[2])
 
 
-def test_turning_backplot_keeps_g76_unsupported():
-    program = make_g75_program().replace(
-        "G75 R0.5", "G76 P020060 Q50 R0", 1
+def make_g76_program(input_increment=0.001):
+    model = SimpleNamespace(
+        n_points=4,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+        points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
+                (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
     )
-    with pytest.raises(NCBackplotError, match="G71/G72/G73/G74/G76"):
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_od_threading_preview(
+        stock, major_diameter_mm=20.0, thread_pitch_mm=1.5, thread_length_mm=20.0,
+        radial_depth_per_pass_mm=0.5, thread_min_cut_depth_mm=0.05, finishing_passes=2,
+        feed_rate_mm_min=180.0, rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    origin = get_wcs_origin(stock, mode="bottom_center")
+    config = FanucTurningPostConfig(
+        operation_mode="turning_threading", spindle_rpm=900,
+        thread_major_diameter_mm=20.0, thread_pitch_mm=1.5, thread_length_mm=20.0,
+        thread_min_cut_depth_mm=0.05, g76_input_increment_mm=input_increment,
+        thread_finishing_passes=2,
+    )
+    program = generate_fanuc_turning_program(path, MACHINE_LIBRARY["lathe"], stock, origin, config)
+    return program, path, stock, origin
+
+
+def test_turning_backplot_parses_limited_g76_as_root_diameter_envelope():
+    program, *_ = make_g76_program()
+    result = parse_zentrix_fanuc_turning_nc(program)
+    cuts = [move for move in result.toolpath.moves if move.motion == "cut"]
+    root_radius = (20.0 - 1.22687 * 1.5) / 2.0
+    radial_entry = next(
+        move for move in cuts
+        if abs(move.start[0] - 10.0) < 1e-6
+        and abs(move.end[0] - root_radius) < 1e-6
+        and abs(move.end[2] - move.start[2]) < 1e-6
+    )
+    axial_root = next(
+        move for move in cuts
+        if abs(move.start[0] - root_radius) < 1e-6
+        and abs(move.end[0] - root_radius) < 1e-6
+        and move.end[2] > move.start[2]
+    )
+    assert result.dialect == "turning"
+    assert radial_entry.feed_rate_mm_min == 0.0
+    assert axial_root.start[2] == pytest.approx(radial_entry.start[2])
+    assert axial_root.end[2] > axial_root.start[2]
+    assert any("G76: 1 цикл" in warning for warning in result.toolpath.warnings)
+    assert any("винтовая линия" in warning for warning in result.toolpath.warnings)
+    assert result.toolpath.estimated_time_seconds == 0.0
+
+
+def test_g76_backplot_round_trips_fine_0001_input_increment():
+    program, *_ = make_g76_program(0.0001)
+    assert "(G76 INPUT UNIT 0.0001 MM;" in program
+    assert "G76 X18.1597 " in program
+    result = parse_zentrix_fanuc_turning_nc(program)
+    assert any("G76: 1 цикл" in warning for warning in result.toolpath.warnings)
+
+
+def test_turning_backplot_rejects_g76_without_zentrix_input_unit_marker():
+    program, *_ = make_g76_program()
+    marker = "(G76 INPUT UNIT 0.001 MM; RADIAL P/Q ASSUMPTION)\\n"
+    with pytest.raises(NCBackplotError, match="требуется комментарий ZENTRIX"):
+        parse_zentrix_fanuc_turning_nc(program.replace(marker, "", 1))
+
+
+def test_turning_backplot_rejects_incomplete_g76_pair():
+    program, *_ = make_g76_program()
+    second = next(line for line in program.splitlines() if line.startswith("G76 X"))
+    with pytest.raises(NCBackplotError, match="после первого блока G76 ожидается второй блок"):
+        parse_zentrix_fanuc_turning_nc(program.replace(second + "\\n", "", 1))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("G76 P020060 Q50 R0", "G76 P020090 Q50 R0", "резьбы 60°"),
+        ("G76 P020060 Q50 R0", "G76 P020060 Q0 R0", "минимальная глубина Q"),
+        ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X18.16 Z22 R0 P1.5 Q500 F1.5", "адрес P должен быть целым"),
+        ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X21 Z22 R0 P920 Q500 F1.5", "должен быть положительным и меньше"),
+        ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X18.16 Z-6 R0 P920 Q500 F1.5", "дальше начального Z"),
+        ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X18.16 Z22 R0 P920 Q500 F0", "шаг резьбы F"),
+        ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X18.16 Z22 R0 P1 Q500 F1.5", "P G76 не соответствует"),
+    ],
+)
+def test_turning_backplot_rejects_invalid_g76_words(old, new, message):
+    program, *_ = make_g76_program()
+    with pytest.raises(NCBackplotError, match=message):
+        parse_zentrix_fanuc_turning_nc(program.replace(old, new, 1))
+
+
+def test_turning_backplot_keeps_g71_unsupported():
+    program = make_g75_program().replace("G75 R0.5", "G71 P1 Q2", 1)
+    with pytest.raises(NCBackplotError, match="G71/G72/G73/G74"):
         parse_zentrix_fanuc_turning_nc(program)
 
 

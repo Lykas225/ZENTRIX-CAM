@@ -76,11 +76,14 @@ reader continues to inspect metadata only.
 
 ## NC backplot limitations
 
-A separate strict backplot reader accepts only the ZENTRIX metric absolute
-XYZ preview subset: G0/G1 and G81/G83 with G98. Arc moves, incremental mode,
-inch units and other canned cycles are rejected. G83 is expanded into an
-idealized sequence of feed pecks with full retracts to the R plane for visual
-inspection; controller-specific drilling-cycle behavior is not simulated.
+The strict backplot reader accepts only the ZENTRIX metric absolute preview
+subsets. Milling supports G0/G1 and G81/G83 with G98. Turning supports G00/G01,
+the generated two-block G75 grooving cycle, and the generated two-block G76
+external-thread cycle when its explicit input-unit comment is present. G75 is
+shown as one radial envelope at each programmed Z. G76 is shown as a radial
+entry and an axial envelope at the calculated root diameter; P/Q infeed passes,
+the thread helix, phase, lead-in and pull-out are not reconstructed. Arc moves,
+incremental mode, inch units and other canned cycles remain unsupported.
 G43/H tool length, kinematics, workholding and collisions are not applied.
 The displayed path must be aligned with the same G54/WCS origin used at export.
 This is not a general FANUC interpreter or a machine-specific NC simulator.

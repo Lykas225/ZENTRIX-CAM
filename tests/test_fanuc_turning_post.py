@@ -707,6 +707,16 @@ def external_thread_config(**overrides):
     return FanucTurningPostConfig(**values)
 
 
+def test_fanuc_g76_preserves_four_decimal_input_increment_comment_and_diameter():
+    path, stock, origin = sample_external_thread()
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin,
+        external_thread_config(g76_input_increment_mm=0.0001),
+    )
+    assert "(G76 INPUT UNIT 0.0001 MM;" in program
+    assert "G76 X18.1597 " in program
+
+
 def test_fanuc_post_outputs_generic_two_block_g76_for_external_iso_thread():
     path, stock, origin = sample_external_thread()
     program = generate_fanuc_turning_program(

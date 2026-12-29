@@ -91,13 +91,14 @@ The Windows executable is generated separately by the GitHub Actions workflow.
 The built-in backplot loader reads the limited ZENTRIX milling dialect (absolute
 metric G0/G1 and G81/G83 with G98) and a separate two-axis FANUC turning dialect
 (G00/G01 in G21/G18/G90/G98/G54; X is interpreted as diameter and displayed as
-one radial side X/2). It rejects arcs, incremental coordinates, inch mode,
-unknown addresses and unsupported cycles instead of guessing. Milling G83 is
-expanded into an idealized full-retract-to-R visualization. The generated
-two-block G75 variant is shown as one radial envelope at each programmed Z;
-the P peck increments and R retract movements are not reconstructed. G76 and
-other turning canned cycles remain unsupported. Tool-length H offsets,
-tool nose compensation, machine kinematics, fixtures and collisions are not
+one radial side X/2). It also reads only the generated two-block G75/G76
+variants: G75 is shown as a radial envelope at each programmed Z, while G76 is
+shown as a radial entry plus an axial envelope at the calculated thread-root
+diameter. G75 peck/retract motion and G76 thread helix, phase, infeed passes and
+pull-out are not reconstructed. The G76 input-unit comment must be present.
+It rejects arcs, incremental coordinates, inch mode, unknown addresses and
+other unsupported cycles instead of guessing. Tool-length H offsets, tool
+nose compensation, machine kinematics, fixtures and collisions are not
 modelled. For visual alignment with the CAD part, select the same WCS origin
 that was used when the NC file was exported. This is a text-path visualization,
 not a controller simulator or a safety certificate.

@@ -22,6 +22,11 @@ _TOL = 1e-8
 _MAX_PROGRAM_CHARS = 2_000_000
 _MAX_PROGRAM_LINES = 100_000
 _MAX_PECKS_PER_HOLE = 10_000
+_G76_INPUT_UNIT_RE = re.compile(
+    r"^\s*\(G76 INPUT UNIT ([0-9.]+) MM; RADIAL P/Q ASSUMPTION\)\s*$",
+    re.IGNORECASE,
+)
+_G76_ALLOWED_INPUT_UNITS = (0.0001, 0.001, 0.01)
 
 
 class NCBackplotError(ValueError):
@@ -468,7 +473,7 @@ def parse_zentrix_fanuc_nc(source: str) -> NCBackplotResult:
     )
 
 
-_TURNING_ALLOWED_G_CODES = frozenset({0, 1, 18, 21, 40, 50, 54, 75, 80, 90, 97, 98})
+_TURNING_ALLOWED_G_CODES = frozenset({0, 1, 18, 21, 40, 50, 54, 75, 76, 80, 90, 97, 98})
 _TURNING_ALLOWED_M_CODES = frozenset({0, 3, 5, 30})
 
 
@@ -478,7 +483,9 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
     X addresses are programmed in diameter mode and divided by two for radial
     display. The generated two-block G75 variant is shown as one radial
     envelope at the current Z; peck increments and R retracts are not expanded.
-    G76 and the other turning canned cycles remain unsupported.
+    The generated two-block G76 variant is shown as a radial entry and an axial
+    root-diameter envelope; the thread helix and actual cycle passes are omitted.
+    Other turning canned cycles remain unsupported.
     """
     if not isinstance(source, str):
         raise NCBackplotError("Содержимое NC-файла должно быть текстом.")
@@ -504,6 +511,9 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
     pending_g75_return: float | None = None
     pending_g75_start_x: float | None = None
     g75_cycle_count = 0
+    pending_g76: dict[str, float | int] | None = None
+    pending_g76_input_increment: float | None = None
+    g76_cycle_count = 0
     moves: list[ToolpathMove] = []
     program_number = None
     saw_program_start = False
@@ -528,6 +538,28 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
             )
 
     for line_number, raw_line in enumerate(lines, start=1):
+        g76_unit_match = _G76_INPUT_UNIT_RE.fullmatch(raw_line.strip())
+        if g76_unit_match:
+            if pending_g76 is not None or pending_g76_input_increment is not None:
+                raise NCBackplotError(
+                    f"Строка {line_number}: единица ввода G76 объявлена повторно или внутри незавершённого цикла."
+                )
+            try:
+                input_increment = float(g76_unit_match.group(1))
+            except (OverflowError, TypeError, ValueError):
+                raise NCBackplotError(
+                    f"Строка {line_number}: некорректная единица ввода G76."
+                ) from None
+            if not any(
+                math.isclose(input_increment, allowed, rel_tol=0.0, abs_tol=1e-12)
+                for allowed in _G76_ALLOWED_INPUT_UNITS
+            ):
+                raise NCBackplotError(
+                    f"Строка {line_number}: G76 поддерживает только единицы ввода 0.0001, 0.001 или 0.01 мм."
+                )
+            pending_g76_input_increment = input_increment
+            continue
+
         words = _parse_words(raw_line, line_number)
         if not words:
             continue
@@ -546,7 +578,15 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
                 f"Строка {line_number}: после G75 R ожидается второй блок G75 X/P/F; "
                 "между частями цикла не допускаются другие команды."
             )
-        unsupported_cycles = set(g_codes).intersection({71, 72, 73, 74, 76})
+        if pending_g76 is not None and 76 not in g_codes:
+            raise NCBackplotError(
+                f"Строка {line_number}: после первого блока G76 ожидается второй блок G76 X/Z/R/P/Q/F."
+            )
+        if pending_g76_input_increment is not None and 76 not in g_codes:
+            raise NCBackplotError(
+                f"Строка {line_number}: после комментария единиц ввода ожидается первый блок G76 P/Q/R."
+            )
+        unsupported_cycles = set(g_codes).intersection({71, 72, 73, 74})
         if unsupported_cycles:
             codes = ", ".join(f"G{code}" for code in sorted(unsupported_cycles))
             raise NCBackplotError(
@@ -612,6 +652,122 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
                 constant_rpm_mode = True
             elif code == 98:
                 feed_per_minute = True
+
+        if 76 in g_codes:
+            if len(g_codes) != 1 or m_codes:
+                raise NCBackplotError(
+                    f"Строка {line_number}: блок G76 должен содержать только один G76 без M-кодов."
+                )
+            require_motion_header(line_number)
+            if current_x_diameter is None or current_z is None:
+                raise NCBackplotError(
+                    f"Строка {line_number}: перед G76 задайте исходные координаты X и Z через G00."
+                )
+            if pending_g76 is None:
+                if pending_g76_input_increment is None:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: для G76 требуется комментарий ZENTRIX с единицей ввода P/Q."
+                    )
+                if set(words) - {"N", "G", "P", "Q", "R"}:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: первый блок G76 поддерживает только P/Q/R."
+                    )
+                if not all(letter in words for letter in ("P", "Q", "R")):
+                    raise NCBackplotError(
+                        f"Строка {line_number}: первый блок G76 требует целый P, целый Q и R0."
+                    )
+                p_format = _integer_word(words["P"][0], "P", line_number)
+                finishing_passes = p_format // 10000
+                included_angle = p_format % 10000
+                if not 0 <= finishing_passes <= 9 or included_angle != 60:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: первый блок G76 поддерживает формат Pnn0060 для резьбы 60°."
+                    )
+                q_min = _integer_word(words["Q"][0], "Q", line_number)
+                if not 1 <= q_min <= 999_999_999:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: минимальная глубина Q G76 должна быть целым положительным числом."
+                    )
+                if abs(words["R"][0]) > _TOL:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: в ограниченном G76 R должен быть равен нулю."
+                    )
+                pending_g76 = {
+                    "start_x": current_x_diameter,
+                    "start_z": current_z,
+                    "q_min": q_min,
+                    "input_increment": pending_g76_input_increment,
+                }
+                pending_g76_input_increment = None
+                continue
+
+            if set(words) - {"N", "G", "X", "Z", "R", "P", "Q", "F"}:
+                names = ", ".join(sorted(set(words) - {"N", "G", "X", "Z", "R", "P", "Q", "F"}))
+                raise NCBackplotError(
+                    f"Строка {line_number}: второй блок G76 поддерживает только X/Z/R/P/Q/F."
+                )
+            if not all(letter in words for letter in ("X", "Z", "R", "P", "Q", "F")):
+                raise NCBackplotError(
+                    f"Строка {line_number}: второй блок G76 требует X, Z, R, целые P/Q и F."
+                )
+            start_x = float(pending_g76["start_x"])
+            start_z = float(pending_g76["start_z"])
+            if abs(current_x_diameter - start_x) > _TOL or abs(current_z - start_z) > _TOL:
+                raise NCBackplotError(
+                    f"Строка {line_number}: координаты изменились между двумя блоками G76."
+                )
+            target_x = words["X"][0]
+            target_z = words["Z"][0]
+            if target_x <= 0.0 or target_x >= start_x - _TOL:
+                raise NCBackplotError(
+                    f"Строка {line_number}: конечный диаметр X G76 должен быть положительным и меньше исходного."
+                )
+            if target_z <= start_z + _TOL:
+                raise NCBackplotError(
+                    f"Строка {line_number}: конечный Z G76 должен быть дальше начального Z по +Z."
+                )
+            if abs(words["R"][0]) > _TOL:
+                raise NCBackplotError(
+                    f"Строка {line_number}: в ограниченном G76 R должен быть равен нулю."
+                )
+            p_total = _integer_word(words["P"][0], "P", line_number)
+            q_first = _integer_word(words["Q"][0], "Q", line_number)
+            q_min = int(pending_g76["q_min"])
+            if not 1 <= q_min <= q_first <= p_total <= 999_999_999:
+                raise NCBackplotError(
+                    f"Строка {line_number}: глубины P/Q второго блока G76 должны удовлетворять 0 < Qmin ≤ Q ≤ P."
+                )
+            if words["F"][0] <= 0.0:
+                raise NCBackplotError(
+                    f"Строка {line_number}: шаг резьбы F второго блока G76 должен быть положительным."
+                )
+            input_increment = float(pending_g76["input_increment"])
+            radial_depth = (start_x - target_x) / 2.0
+            if not math.isclose(
+                radial_depth, p_total * input_increment,
+                rel_tol=0.0, abs_tol=input_increment / 2.0 + 1e-6,
+            ):
+                raise NCBackplotError(
+                    f"Строка {line_number}: P G76 не соответствует разнице диаметров X и выбранной единице ввода."
+                )
+            if q_first * input_increment > radial_depth + input_increment / 2.0 + 1e-6:
+                raise NCBackplotError(
+                    f"Строка {line_number}: первый проход Q G76 превышает общую радиальную глубину."
+                )
+            # Deliberately show only radial entry and axial root-diameter envelope.
+            # Thread flanks, phase and actual pass sequence are not reconstructed.
+            root_radius = target_x / 2.0
+            major_radius = start_x / 2.0
+            radial_start = (major_radius, 0.0, start_z)
+            radial_end = (root_radius, 0.0, start_z)
+            axial_end = (root_radius, 0.0, target_z)
+            moves.append(ToolpathMove(radial_start, radial_end, "cut", 0.0))
+            moves.append(ToolpathMove(radial_end, axial_end, "cut", 0.0))
+            current_x_diameter = target_x
+            current_z = target_z
+            pending_g76 = None
+            g76_cycle_count += 1
+            continue
 
         if 75 in g_codes:
             if len(g_codes) != 1 or m_codes:
@@ -767,6 +923,14 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
         raise NCBackplotError(
             "Цикл G75 не завершён: после первого блока G75 R отсутствует второй блок G75 X/P/F."
         )
+    if pending_g76 is not None:
+        raise NCBackplotError(
+            "Цикл G76 не завершён: после первого блока G76 P/Q/R отсутствует второй блок G76 X/Z/R/P/Q/F."
+        )
+    if pending_g76_input_increment is not None:
+        raise NCBackplotError(
+            "Комментарий единиц ввода G76 не используется полным двухблочным циклом G76."
+        )
     if not saw_program_start or program_number is None:
         raise NCBackplotError("Не найден заголовок программы O####.")
     if not saw_program_end:
@@ -780,13 +944,20 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
         f"G75: {g75_cycle_count} цикл(а) показаны одной радиальной огибающей на фиксированном Z; "
         "P-peck и R-отвод не раскрываются и не моделируются."
         if g75_cycle_count
-        else "G75 не найден; его peck-ходы и R-отводы не моделируются. G76 и другие токарные циклы не поддерживаются."
+        else "G75 не найден; P-peck и R-отвод не моделируются."
+    )
+    g76_warning = (
+        f"G76: {g76_cycle_count} цикл(а) показаны радиальным входом и осевой огибающей по диаметру впадин; "
+        "винтовая линия, фазы, последовательность врезаний и отвод цикла не реконструируются."
+        if g76_cycle_count
+        else "G76 не найден; цикл наружной резьбы не моделируется."
     )
     warnings = (
-        "Токарный backplot читает ограниченный диалект FANUC G00/G01 и отдельный двухблочный G75 в режимах G21/G18/G90/G98/G54.",
+        "Токарный backplot читает ограниченный диалект FANUC G00/G01 и строго ограниченные двухблочные G75/G76 в режимах G21/G18/G90/G98/G54.",
         "Адрес X задан как диаметр и отображается как радиус X/2 на одной стороне оси шпинделя.",
         g75_warning,
-        "Компенсация вершины пластины, инструмент/державка, полная огибающая G75, кинематика станка и зазоры до патрона/кулачков не моделируются.",
+        g76_warning,
+        "Компенсация вершины пластины, инструмент/державка, полная огибающая G75/G76, кинематика станка и зазоры до патрона/кулачков не моделируются.",
         "Это визуализация ограниченного текстового пути, а не симулятор конкретного FANUC и не подтверждение безопасности NC.",
     )
     toolpath = ToolpathResult(
