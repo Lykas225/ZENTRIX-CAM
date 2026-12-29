@@ -3525,7 +3525,7 @@ class MainWindow(QMainWindow):
                 f"Проходы: {result.lane_count}\n"
                 + (
                     f"Конус OD (Z− → Z+): {self.turning_target_diameter.value():.3f} → {self.turning_target_diameter_rear.value():.3f} мм\n"
-                    if operation_type == "turning_od" and is_tapered_od_operation_record(record) else
+                    if operation_type == "turning_od" and is_tapered_od_operation_record({"operation_type": operation_type, "parameters": self.capture_operation_parameters()}) else
                     f"Диаметр: {self.turning_target_diameter.value():.3f} мм\n"
                     if operation_type == "turning_od" else
                     f"Диаметр отверстия: {self.turning_target_diameter.value():.3f} мм\nИсходное отверстие: {self.turning_initial_bore.value():.3f} мм\n"
