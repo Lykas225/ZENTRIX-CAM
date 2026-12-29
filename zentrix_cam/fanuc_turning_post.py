@@ -286,6 +286,12 @@ def generate_fanuc_turning_program(
         if groove_count > 1 and groove_pitch <= groove_width + 1e-6:
             raise ValueError("Межцентровый шаг G75 должен быть больше ширины канавки.")
     if config.operation_mode == "turning_taper":
+        try:
+            stock_radius = float(stock.dimensions[0]) / 2.0
+        except (OverflowError, TypeError, ValueError, IndexError):
+            raise ValueError("Не удалось определить радиус цилиндрической заготовки для конуса.") from None
+        if not math.isfinite(stock_radius) or stock_radius <= 0:
+            raise ValueError("Радиус цилиндрической заготовки для конуса должен быть положительным.")
         raw_taper = (config.taper_start_diameter_mm, config.taper_end_diameter_mm)
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in raw_taper):
             raise ValueError("Для конического точения задайте начальный и конечный диаметры.")
