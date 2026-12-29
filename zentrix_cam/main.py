@@ -3889,6 +3889,30 @@ class MainWindow(QMainWindow):
             if facing_entry_index >= 0:
                 facing_entry_mode.setCurrentIndex(facing_entry_index)
 
+    @staticmethod
+    def machine_configuration_to_project_record(
+        machine_type: str,
+        configuration: MachineConfiguration | None,
+    ) -> dict | None:
+        """Serialize machine configuration only for Mill/Turn CAM projects."""
+        if machine_type != "mill_turn" or configuration is None:
+            return None
+        if not isinstance(configuration, MachineConfiguration):
+            raise TypeError("Machine configuration must be a MachineConfiguration record.")
+        return configuration.to_record()
+
+    @staticmethod
+    def machine_configuration_from_project_data(
+        project_data: dict,
+    ) -> MachineConfiguration | None:
+        """Restore the saved Mill/Turn record without inferring missing machine data."""
+        if not isinstance(project_data, dict):
+            raise ValueError("CAM project data must be an object.")
+        record = project_data.get("machine_configuration")
+        if record is None:
+            return None
+        return MachineConfiguration.from_record(record)
+
     def create_project_snapshot(self):
         selected_post_profile = find_post_profile(
             self.post_profile_combo.currentData()
@@ -3912,13 +3936,9 @@ class MainWindow(QMainWindow):
                     else None
                 ),
             },
-            "machine_configuration": (
-                self.machine_configuration.to_record()
-                if (
-                    self.machine_type.currentData() == "mill_turn"
-                    and self.machine_configuration is not None
-                )
-                else None
+            "machine_configuration": self.machine_configuration_to_project_record(
+                self.machine_type.currentData(),
+                self.machine_configuration,
             ),
             "stock": {
                 "kind": self.stock_type.currentData(),
@@ -4080,12 +4100,7 @@ class MainWindow(QMainWindow):
             if machine_index >= 0:
                 self.machine_type.setCurrentIndex(machine_index)
             self.update_post_profiles(machine.get("post_profile_id"))
-            saved_machine_configuration = data.get("machine_configuration")
-            self.machine_configuration = (
-                MachineConfiguration.from_record(saved_machine_configuration)
-                if saved_machine_configuration is not None
-                else None
-            )
+            self.machine_configuration = self.machine_configuration_from_project_data(data)
             self.update_machine_configuration_status()
             stock_index = self.stock_type.findData(stock.get("kind", "block"))
             if stock_index >= 0:

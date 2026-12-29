@@ -35,6 +35,36 @@ engine workflow exists. It means the catalog entry itself is not a validated,
 machine-approved post. The VMC bridge is an experimental execution path and
 does not change the profile's production-readiness status.
 
+
+## Mill/Turn machine-configuration foundation
+
+ZENTRIX project files now use schema version 2. A schema-v1 project migrates
+to v2 by adding `machine_configuration: null`; no axes, spindle arrangement,
+turret layout or machine options are inferred from the catalog profile.
+
+When the user selects Mill/Turn, the application provides a dedicated
+configuration dialog for machine identity, FANUC control family/revision,
+axes, spindle(s), turret(s) and installed options. The project stores this
+record only when the selected machine mode is `mill_turn`.
+
+The UI intentionally distinguishes these states:
+
+- **Catalog Only:** only a catalog profile is selected; no machine definition
+  has been entered.
+- **Incomplete:** the record is structurally valid but required machine facts
+  or inventory confirmations are missing.
+- **Configured — Not Verified:** the entered fields pass completeness checks,
+  but no independent machine/post validation has been recorded.
+- **Verified:** not offered by this milestone. Data entry and software tests
+  cannot self-certify a machine.
+
+Mill/Turn NC remains blocked at both the Autodesk VMC bridge and generic
+FANUC export entry points, even when the configuration form is complete.
+The model's readiness assessment always returns
+`nc_export_allowed = false`. Machine-specific NC support remains out of
+scope until the exact machine/control/options, approved reference programs,
+post properties and simulation/prove-out evidence are available.
+
 ## Compatibility boundary
 
 Autodesk's VMC description includes 3/5-axis capability classes. ZENTRIX's
