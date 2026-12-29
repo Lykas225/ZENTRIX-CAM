@@ -73,14 +73,20 @@ def test_mill_turn_profiles_include_distinct_machine_families():
     } <= ids
 
 
-def test_unverified_card_metadata_is_not_guessed():
+def test_doosan_turning_links_to_verified_autodesk_card_without_guessing_version():
     profile = find_post_profile("doosan_turning")
     assert profile is not None
-    assert profile.autodesk_post_id is None
+    assert profile.machine_type == "lathe"
+    assert profile.controller == "FANUC"
+    assert profile.supported_operations == ("turning",)
+    assert profile.autodesk_post_id == "doosan_turning"
+    assert profile.source_url == "https://cam.autodesk.com/hsmposts?p=doosan_turning"
     assert profile.post_version is None
     assert profile.minimum_engine_version is None
     assert profile.output_extension is None
-    assert profile.source_url == AUTODESK_POST_REFERENCE_URL
+    assert profile.status == "metadata_only"
+    assert profile.engine_execution_supported is False
+    assert profile.production_ready is False
 
 
 def test_catalog_profiles_are_not_misrepresented_as_production_posts():

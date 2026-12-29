@@ -351,10 +351,12 @@ POST_PROCESSOR_PROFILES: tuple[PostProcessorProfile, ...] = (
         "lathe",
         "FANUC",
         "Точение",
-        "Токарная кинематика; FANUC modes A/B/C в карточке Autodesk",
+        "Токарная кинематика; FANUC modes A/B/C; позиционный револьвер, QCTP или gang tooling",
         ("turning",),
-        "Это отдельный токарный пост, не Mill/Turn. Autodesk указывает режимы FANUC A/B/C "
-        "и варианты револьверной оснастки; карточка/версия требуют проверки.",
+        "Отдельный токарный пост Autodesk: свойство type выбирает FANUC mode A/B/C; "
+        "Turret 0 — позиционный револьвер, 101/102 — QCTP X-/X+, 103/104 — gang tooling X-/X+. "
+        "Не является Mill/Turn-постом; версия, engine minimum и расширение не подтверждены.",
+        autodesk_post_id="doosan_turning",
     ),
     _profile(
         "mazak_turning",

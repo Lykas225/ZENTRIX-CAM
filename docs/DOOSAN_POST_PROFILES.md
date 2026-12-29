@@ -1,15 +1,22 @@
 # Initial Doosan post profile catalog
 
 Catalog metadata was checked against Autodesk's Post Library on 2026-12-29.
-The two Doosan entries are stored as separate profiles because they target
-different machine categories and control configurations.
+Three Doosan entries are kept separate because they target different machine
+categories and control configurations. The first two have verified Autodesk
+card metadata. The standalone turning card has a verified public card ID and
+description, but its version/engine/extension fields are not yet confirmed.
 
 | ZENTRIX profile ID | Autodesk entry | Purpose | Post version | Minimum engine |
 | --- | --- | --- | ---: | ---: |
 | `doosan_vmc_fanuc` | [DN Solutions (Doosan) 3/5-axis VMC (FANUC)](https://cam.autodesk.com/hsmposts?p=doosan_vmc_fanuc) | VMC milling, 3/5-axis class | 44242 | 45917 |
 | `doosan_mill_turn_fanuc` | [DN Solutions (Doosan) Mill/Turn with Fanuc 0i/31i](https://cam.autodesk.com/hsmposts?p=doosan_mill-turn_fanuc) | Turning and milling on Mill/Turn; listed for Lynx and Puma families | 44253 | 45909 |
+| `doosan_turning` | [DN Solutions (Doosan) Turning](https://cam.autodesk.com/hsmposts?p=doosan_turning) | Standalone FANUC turning; modes A/B/C | Unknown | Unknown |
 
-Both entries currently output the `.nc` extension in Autodesk's catalog.
+Autodesk's reference documents the standalone turning post's turret values:
+Turret 0 = positional turret; 101/102 = QCTP on X-/X+; 103/104 = gang
+tooling on X-/X+. The direct post card is linked above, but version,
+minimum engine revision and output extension are intentionally left unknown.
+
 
 ## What is currently executable
 
@@ -29,9 +36,11 @@ The catalog and the executable workflow are deliberately separate.
   lathe axes, turret selection, driven-tool orientation, spindle/subspindle
   synchronization, C/Y-axis behavior or machine kinematics. The UI therefore
   blocks this profile from the VMC execution route.
-- **Doosan Turning:** a separate generic catalog entry exists, but its
-  Autodesk post ID, revision, engine requirement and output extension are
-  unverified. It is not enabled for execution.
+- **Doosan Turning:** the separate [Autodesk card](https://cam.autodesk.com/hsmposts?p=doosan_turning)
+  is now linked by its verified public card ID. Its documented properties
+  include FANUC modes A/B/C and turret selections 0/101/102/103/104.
+  Version, minimum engine revision and output extension remain unknown, so
+  this profile remains catalog-only and is not enabled for execution.
 
 The profile catalog's `metadata_only` status does not mean that no local
 engine workflow exists. It means the catalog entry itself is not a validated,

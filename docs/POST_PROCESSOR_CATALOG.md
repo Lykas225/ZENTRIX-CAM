@@ -23,7 +23,7 @@ unknown card fields are left blank in code rather than inferred from a name.
 ## Turning
 
 - FANUC Turning
-- DN Solutions (Doosan) Turning
+- [DN Solutions (Doosan) Turning](https://cam.autodesk.com/hsmposts?p=doosan_turning) — FANUC modes A/B/C; turret variants in Autodesk reference.
 - Mazak Turning, OKUMA Turning
 - HAAS Turning, Siemens Turning, HURCO Turning, GSK 988T Turning
 
@@ -43,9 +43,11 @@ unknown card fields are left blank in code rather than inferred from a name.
 
 ## What the status means
 
-Every item is **catalog metadata only**. Some entries link to an individual
-Autodesk card; other entries link to the official reference because the exact
-card identifier and metadata have not been independently confirmed.
+Every item is **catalog metadata only**. Confirmed Doosan cards link to their
+individual Autodesk pages. The standalone Doosan Turning page ID is verified,
+but its version, minimum engine revision and output extension remain unknown.
+Other profiles may still link only to the official reference where card
+identifiers or metadata have not been independently confirmed.
 
 ZENTRIX CAM does not execute Autodesk CPS scripts, invoke the Autodesk post
 engine, or generate NC code from these entries. The profile selector prevents
