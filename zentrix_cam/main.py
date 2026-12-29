@@ -3724,11 +3724,13 @@ class MainWindow(QMainWindow):
             )
             if entry_index >= 0:
                 pocket_entry_mode.setCurrentIndex(entry_index)
-        circular_entry_index = self.circular_pocket_entry_mode.findData(
-            parameters.get("circular_pocket_entry_mode", "vertical")
-        )
-        if circular_entry_index >= 0:
-            self.circular_pocket_entry_mode.setCurrentIndex(circular_entry_index)
+        circular_pocket_entry_mode = getattr(self, "circular_pocket_entry_mode", None)
+        if circular_pocket_entry_mode is not None:
+            circular_entry_index = circular_pocket_entry_mode.findData(
+                parameters.get("circular_pocket_entry_mode", "vertical")
+            )
+            if circular_entry_index >= 0:
+                circular_pocket_entry_mode.setCurrentIndex(circular_entry_index)
 
     def create_project_snapshot(self):
         selected_post_profile = find_post_profile(
