@@ -21,7 +21,7 @@ from zentrix_cam.operations_2d import generate_circular_drilling_pattern_toolpat
 def make_stock():
     model = SimpleNamespace(
         n_points=8,
-        bounds=(-10.0, 10.0, -8.0, 8.0, 0.0, 20.0),
+        bounds=(-12.0, 12.0, -12.0, 12.0, 0.0, 20.0),
     )
     return create_stock(model, kind="block", allowance=2.0)
 
