@@ -1,9 +1,10 @@
 """Strict backplot parser for the limited NC dialect emitted by ZENTRIX CAM.
 
 This is a visualization aid, not a general FANUC interpreter or machine simulator.
-Only absolute metric XYZ G0/G1 and G81/G83 drilling cycles with G98 are accepted.
-G1 may linearly interpolate X/Y/Z for ramp or helical feed moves. G0 cannot
-change XY and Z in the same block or move downward in Z.
+The milling parser accepts absolute metric XYZ G0/G1 and G81/G83 with G98.
+The separate turning parser accepts a restricted G00/G01, G75 and generated
+two-block G76 subset. G1 may linearly interpolate X/Y/Z for milling ramps.
+G0 cannot change XY and Z in the same block or move downward in Z.
 """
 from __future__ import annotations
 
@@ -590,7 +591,7 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
         if unsupported_cycles:
             codes = ", ".join(f"G{code}" for code in sorted(unsupported_cycles))
             raise NCBackplotError(
-                f"Строка {line_number}: циклы G71/G72/G73/G74/G76 ({codes}) пока не поддерживаются "
+                f"Строка {line_number}: циклы G71/G72/G73/G74 ({codes}) пока не поддерживаются "
                 "токарным backplot-парсером; загрузите программу без этих циклов или "
                 "используйте отдельную проверку цикла на целевом ЧПУ."
             )

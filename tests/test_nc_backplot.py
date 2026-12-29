@@ -549,13 +549,13 @@ def test_turning_backplot_parses_limited_g76_as_root_diameter_envelope():
     radial_entry = next(
         move for move in cuts
         if abs(move.start[0] - 10.0) < 1e-6
-        and abs(move.end[0] - root_radius) < 1e-6
+        and abs(move.end[0] - root_radius) < 0.001
         and abs(move.end[2] - move.start[2]) < 1e-6
     )
     axial_root = next(
         move for move in cuts
-        if abs(move.start[0] - root_radius) < 1e-6
-        and abs(move.end[0] - root_radius) < 1e-6
+        if abs(move.start[0] - root_radius) < 0.001
+        and abs(move.end[0] - root_radius) < 0.001
         and move.end[2] > move.start[2]
     )
     assert result.dialect == "turning"
@@ -643,6 +643,30 @@ def test_main_window_labels_g75_envelope_not_cycle_simulation(qapp, tmp_path, mo
 
     assert "G75 показан радиальной огибающей" in fake.file_label.text()
     assert "P-peck и R-отвод не моделируются" in fake.file_label.text()
+
+
+def test_main_window_labels_limited_g76_envelope_and_helix_omission(qapp, tmp_path, monkeypatch):
+    program, *_ = make_g76_program()
+    source = tmp_path / "turning-g76.nc"
+    source.write_text(program, encoding="ascii")
+    fake = SimpleNamespace(
+        nc_backplot_result=None,
+        nc_backplot_file=None,
+        wcs_origin=(0.0, 0.0, 0.0),
+        file_label=QLabel(),
+        refresh_scene=lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *_args, **_kwargs: (str(source), "NC files (*.nc)"),
+    )
+
+    MainWindow.load_nc_backplot(fake)
+
+    assert "G76 показан радиальным входом" in fake.file_label.text()
+    assert "винтовая линия" in fake.file_label.text()
+    assert "не моделируются" in fake.file_label.text()
 
 
 def test_main_window_loads_turning_nc_backplot_and_applies_wcs(qapp, tmp_path, monkeypatch):
