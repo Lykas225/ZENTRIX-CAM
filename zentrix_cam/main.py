@@ -3822,13 +3822,22 @@ class MainWindow(QMainWindow):
             and len({item.get("tool_id") for item in self.operation_records}) == 1
         )
         sequence_records = self.operation_records if all_same_tool else [record]
-        if any(is_tapered_od_operation_record(item) for item in sequence_records):
-            QMessageBox.warning(
+        has_tapered_od = any(is_tapered_od_operation_record(item) for item in sequence_records)
+        if has_tapered_od:
+            confirmation = QMessageBox.question(
                 self,
-                "Коническое точение — NC недоступен",
-                "Траектория содержит диагональные XZ-проходы. Текущий общий FANUC turning post поддерживает только отдельные осевые перемещения X или Z; экспорт конуса заблокирован до появления и независимой проверки отдельного постпроцессора.",
+                "Подтвердить предварительный NC для конуса",
+                "Траектория содержит линейные диагональные XZ-проходы. ZENTRIX сформирует "
+                "каждый такой рез одним блоком G01 X... Z... F... в плоскости G18. "
+                "Это общий предварительный FANUC-диалект: он не проверен для конкретной "
+                "стойки, модели станка, инструмента, корректора, патрона или кулачков. "
+                "Сохраняйте файл только для независимой проверки в симуляторе конкретного ЧПУ. "
+                "Продолжить?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
             )
-            return
+            if confirmation != QMessageBox.StandardButton.Yes:
+                return
 
         try:
             available_tools = self.available_turning_tools()
@@ -3999,6 +4008,11 @@ class MainWindow(QMainWindow):
                         "проекта не включены. Общая последовательность пока допускает "
                         "только один физический токарный инструмент и общий корректор. "
                     )
+            if has_tapered_od:
+                sequence_notice += (
+                    "Конические проходы выведены совместной линейной интерполяцией G01 X/Z "
+                    "после отдельного подтверждения. Этот диалект не проверен на конкретном ЧПУ. "
+                )
             QMessageBox.warning(
                 self,
                 "Токарный NC — только предварительный просмотр",

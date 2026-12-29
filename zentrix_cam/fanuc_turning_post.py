@@ -1,4 +1,4 @@
-"""Restricted FANUC 2-axis turning NC preview for OD, facing, ID, G75 and generic G76 threading."""
+"""Restricted generic FANUC 2-axis turning NC preview, including linear OD taper interpolation."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -349,6 +349,16 @@ def generate_fanuc_turning_program(
 
     moves = list(toolpath.moves)
     points = []
+    od_cut_profiles: list[tuple[float, float] | None] = []
+    od_protected_radius = None
+    if config.operation_mode == "turning_od":
+        try:
+            stock_allowance = float(stock.allowance)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError("Припуск цилиндрической заготовки для OD должен быть конечным числом.") from None
+        if not math.isfinite(stock_allowance) or stock_allowance < 0:
+            raise ValueError("Припуск цилиндрической заготовки для OD должен быть конечным неотрицательным числом.")
+        od_protected_radius = stock_radius - stock_allowance + 0.5
     for index, move in enumerate(moves, start=1):
         start = _finite_point(move.start, f"Движение {index}, начало")
         end = _finite_point(move.end, f"Движение {index}, конец")
@@ -362,8 +372,13 @@ def generate_fanuc_turning_program(
         dx = abs(end[0] - start[0])
         dy = abs(end[1] - start[1])
         dz = abs(end[2] - start[2])
-        if dy > 1e-6 or (dx > 1e-6 and dz > 1e-6):
-            raise ValueError("Разрешены только отдельные осевые перемещения X или Z.")
+        if dy > 1e-6 or (
+            dx > 1e-6 and dz > 1e-6
+            and not (config.operation_mode == "turning_od" and move.motion == "cut")
+        ):
+            raise ValueError(
+                "Одновременная интерполяция X/Z разрешена только для линейного OD-прохода G01."
+            )
         if move.motion == "rapid":
             if dx <= 1e-6 and dz <= 1e-6:
                 raise ValueError(f"Движение {index}: пустой быстрый ход.")
@@ -419,10 +434,27 @@ def generate_fanuc_turning_program(
                         raise ValueError("ID-быстрый радиальный отвод разрешён только после осевого резания и внутрь отверстия.")
         elif move.motion == "cut":
             if config.operation_mode == "turning_od":
-                if dx > 1e-6 or dz <= 1e-6 or end[2] <= start[2]:
-                    raise ValueError("OD-резание должно идти только вдоль +Z при постоянном X.")
-                if start[2] > zmin + 1e-6 or end[2] < zmax - 1e-6:
-                    raise ValueError("Каждый OD-проход должен полностью пересекать осевую длину заготовки.")
+                if dx > 1e-6:
+                    if dz <= 1e-6 or end[2] <= start[2]:
+                        raise ValueError("Конический OD-проход должен идти одновременно по X и +Z.")
+                    if abs(start[2] - zmin) > 1e-6 or abs(end[2] - zmax) > 1e-6:
+                        raise ValueError("Каждый конический OD-проход должен соединять оба открытых торца заготовки.")
+                    if any(
+                        radius < od_protected_radius - 1e-6
+                        or radius >= stock_radius - 1e-6
+                        for radius in (start_radius, end_radius)
+                    ):
+                        raise ValueError(
+                            "Конический OD-проход пересекает защитную границу CAD-модели "
+                            "или не снимает материал с заготовки."
+                        )
+                    od_cut_profiles.append((start_radius, end_radius))
+                else:
+                    if dz <= 1e-6 or end[2] <= start[2]:
+                        raise ValueError("Прямой OD-проход должен идти вдоль +Z при постоянном X.")
+                    if start[2] > zmin + 1e-6 or end[2] < zmax - 1e-6:
+                        raise ValueError("Каждый OD-проход должен полностью пересекать осевую длину заготовки.")
+                    od_cut_profiles.append(None)
             elif config.operation_mode == "turning_facing":
                 if dz > 1e-6 or dx <= 1e-6 or end[0] >= start[0]:
                     raise ValueError("Торцевание должно идти радиально к оси при постоянном Z.")
@@ -474,6 +506,33 @@ def generate_fanuc_turning_program(
         else:
             raise ValueError(f"Движение {index}: неизвестный тип {move.motion!r}.")
         points.append(end)
+
+    is_tapered_od = False
+    if config.operation_mode == "turning_od" and od_cut_profiles:
+        tapered_profiles = [profile for profile in od_cut_profiles if profile is not None]
+        if tapered_profiles:
+            if len(tapered_profiles) != len(od_cut_profiles):
+                raise ValueError("Нельзя смешивать прямые и конические OD-проходы в одной траектории.")
+            is_tapered_od = True
+            taper_delta = tapered_profiles[0][1] - tapered_profiles[0][0]
+            previous_front = previous_rear = None
+            for pass_index, (front_radius, rear_radius) in enumerate(tapered_profiles, start=1):
+                if not math.isclose(
+                    rear_radius - front_radius, taper_delta,
+                    rel_tol=0.0, abs_tol=1e-6,
+                ):
+                    raise ValueError(
+                        f"Конический OD-проход {pass_index}: все черновые и чистовые проходы "
+                        "должны быть параллельными."
+                    )
+                if previous_front is not None and (
+                    front_radius >= previous_front - 1e-6
+                    or rear_radius >= previous_rear - 1e-6
+                ):
+                    raise ValueError(
+                        "Радиальные уровни конических OD-проходов должны последовательно уменьшаться."
+                    )
+                previous_front, previous_rear = front_radius, rear_radius
 
     if config.operation_mode == "turning_grooving":
         cut_moves = [move for move in moves if move.motion == "cut"]
@@ -601,6 +660,7 @@ def generate_fanuc_turning_program(
         "(GENERIC DIALECT - NOT VERIFIED FOR A SPECIFIC MACHINE)",
         "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)",
         "(VERIFY CHUCK, JAWS, TOOL HAND, T/OFFSET AND SPINDLE DIRECTION)",
+        *([ "(LINEAR OD TAPER USES SIMULTANEOUS G01 X/Z - VERIFY TARGET CONTROL)" ] if is_tapered_od else []),
         *(
             [
                 (
@@ -648,6 +708,11 @@ def generate_fanuc_turning_program(
                     lines.append(f"G00 X{_fmt(x_diameter(end))}")
                 if dz > 1e-6:
                     lines.append(f"G00 Z{_fmt(z_work(end))}")
+            elif config.operation_mode == "turning_od" and dx > 1e-6 and dz > 1e-6:
+                lines.append(
+                    f"G01 X{_fmt(x_diameter(end))} Z{_fmt(z_work(end))} "
+                    f"F{_fmt(move.feed_rate_mm_min)}"
+                )
             elif config.operation_mode == "turning_facing" or (
                 config.operation_mode == "turning_id" and dx > 1e-6
             ):

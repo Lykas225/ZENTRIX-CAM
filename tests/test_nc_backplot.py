@@ -480,6 +480,39 @@ def test_turning_backplot_rejects_invalid_g75_parameters(old, new, message):
         parse_zentrix_fanuc_turning_nc(program)
 
 
+def test_turning_backplot_parses_linear_g01_xz_taper_moves():
+    model = SimpleNamespace(
+        n_points=8,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+    )
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_od_roughing_preview(
+        stock,
+        target_diameter_mm=30.0,
+        target_diameter_rear_mm=31.0,
+        radial_depth_per_pass_mm=0.4,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    origin = get_wcs_origin(stock, mode="bottom_center")
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin, FanucTurningPostConfig(),
+    )
+
+    result = parse_zentrix_fanuc_turning_nc(program)
+    cuts = [move for move in result.toolpath.moves if move.motion == "cut"]
+    assert result.dialect == "turning"
+    assert len(cuts) == path.lane_count
+    assert all(abs(move.end[0] - move.start[0]) > 1e-6 for move in cuts)
+    assert all(abs(move.end[2] - move.start[2]) > 1e-6 for move in cuts)
+    assert cuts[0].start[2] == pytest.approx(0.0)
+    assert cuts[0].end[2] == pytest.approx(stock.bounds[5] - origin[2])
+
+
 def test_turning_backplot_keeps_g76_unsupported():
     program = make_g75_program().replace(
         "G75 R0.5", "G76 P020060 Q50 R0", 1

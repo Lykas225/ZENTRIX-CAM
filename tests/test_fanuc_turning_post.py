@@ -13,6 +13,7 @@ from zentrix_cam.turning_operations import (
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
     generate_fanuc_turning_program,
+    generate_fanuc_turning_sequence_program,
 )
 
 
@@ -714,10 +715,10 @@ def test_turning_post_rejects_preview_only_parting_operation():
         make_program(FanucTurningPostConfig(operation_mode="turning_parting"))
 
 
-def test_generic_fanuc_turning_post_rejects_tapered_od_diagonal_cut():
+def sample_tapered_od():
     stock = sample_turning()[1]
     origin = get_wcs_origin(stock, mode="bottom_center")
-    taper = generate_od_roughing_preview(
+    path = generate_od_roughing_preview(
         stock,
         target_diameter_mm=30.0,
         target_diameter_rear_mm=31.0,
@@ -729,8 +730,66 @@ def test_generic_fanuc_turning_post_rejects_tapered_od_diagonal_cut():
         spindle_rpm=900,
         max_spindle_rpm=4000,
     )
-    with pytest.raises(ValueError, match="отдельные осевые"):
+    return path, stock, origin
+
+
+def test_fanuc_turning_post_outputs_taper_as_simultaneous_g01_xz_diameter_moves():
+    path, stock, origin = sample_tapered_od()
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin, FanucTurningPostConfig(),
+    )
+    cutting_blocks = [
+        line for line in program.splitlines()
+        if line.startswith("G01 ")
+    ]
+    assert len(cutting_blocks) == path.lane_count
+    assert all(line.startswith("G01 X") and " Z" in line and " F" in line
+               for line in cutting_blocks)
+    assert "(LINEAR OD TAPER USES SIMULTANEOUS G01 X/Z" in program
+    assert "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)" in program
+    assert "G54" in program and "M00" in program
+    assert any("X30" in line for line in cutting_blocks)
+    assert any("X31" in line for line in cutting_blocks)
+    assert program.splitlines()[-3:] == ["M05", "M30", "%"]
+
+
+def test_fanuc_turning_post_accepts_taper_in_same_tool_ordered_sequence():
+    straight, stock, origin = sample_turning()
+    tapered, _stock, _origin = sample_tapered_od()
+    config = FanucTurningPostConfig()
+    program = generate_fanuc_turning_sequence_program(
+        [(straight, config), (tapered, config)],
+        MACHINE_LIBRARY["lathe"], stock, origin,
+    )
+    assert "(ORDERED TURNING PREVIEWS" in program
+    assert "G01 Z" in program
+    assert any(
+        line.startswith("G01 X") and " Z" in line
+        for line in program.splitlines()
+    )
+    assert program.splitlines()[-3:] == ["M05", "M30", "%"]
+
+
+def test_fanuc_turning_post_rejects_non_parallel_taper_passes():
+    path, stock, origin = sample_tapered_od()
+    moves = list(path.moves)
+    cut_index = next(i for i, move in enumerate(moves) if move.motion == "cut")
+    cut = moves[cut_index]
+    changed_end = (cut.end[0] + 0.1, cut.end[1], cut.end[2])
+    moves[cut_index] = replace(cut, end=changed_end)
+    following = moves[cut_index + 1]
+    moves[cut_index + 1] = replace(following, start=changed_end)
+    malformed = replace(path, moves=tuple(moves))
+    with pytest.raises(ValueError, match="параллельными"):
         generate_fanuc_turning_program(
-            taper, MACHINE_LIBRARY["lathe"], stock, origin,
-            FanucTurningPostConfig(),
+            malformed, MACHINE_LIBRARY["lathe"], stock, origin, FanucTurningPostConfig(),
+        )
+
+
+def test_fanuc_turning_post_keeps_diagonal_cut_blocked_for_non_od_modes():
+    path, stock, origin = sample_tapered_od()
+    with pytest.raises(ValueError, match="только для линейного OD-прохода"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            FanucTurningPostConfig(operation_mode="turning_facing"),
         )

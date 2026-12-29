@@ -26,7 +26,7 @@ Autodesk CPS files and is not a port of an Autodesk post.
 
 - Only the fanuc_milling profile is accepted for NC export.
 - The low-level single-operation writer emits linear 2.5D milling moves. The ordered sequence writer also supports validated rectangular drilling patterns and emits G81/G83 cycles for them.
-- A separate restricted turning writer accepts one OD longitudinal turning, one end-facing or one ID boring operation. It can also combine an ordered set of these operations when all use the same physical turning tool and shared T/geometry offset. The sequence inserts an M05 stop, retracts axially beyond the front CAD face, moves radially outside the stock envelope, then approaches the next operation. ID boring requires a manually specified existing bore diameter; grooving, parting and threading remain unsupported.
+- A separate restricted turning writer accepts OD longitudinal turning, linear tapered OD passes, end-facing, limited ID boring, G75 grooving and the separately exported generic G76 thread preview. A tapered OD pass is emitted as one simultaneous linear G01 X/Z block in G18, with X in diameter mode and Z relative to G54. The desktop app asks for explicit confirmation before writing a taper-containing NC file. It can combine an ordered set of supported non-thread operations when all use the same physical turning tool and shared T/geometry offset. The sequence inserts an M05 stop, retracts axially beyond the front CAD face, moves radially outside the stock envelope, then approaches the next operation. ID boring requires a manually specified existing bore diameter; parting remains unsupported.
 - Mill-turn remains blocked.
 - G54 is the only supported work offset.
 - Rapid moves that combine Z with X/Y are rejected.
@@ -59,8 +59,11 @@ procedures before any physical run. A successful software build does not
 validate machine compatibility.
 
 A separate generic two-axis FANUC turning preview writer is available for OD
-roughing, end-facing and limited ID boring. It can combine multiple ordered
-operations only when they share one physical tool and one T/geometry offset.
+roughing, linear tapered OD interpolation, end-facing, limited ID boring and
+the documented restricted G75/G76 previews. Taper cuts use simultaneous G01
+X/Z interpolation in G18 after explicit desktop confirmation. The writer can
+combine multiple ordered operations only when they share one physical tool and
+one T/geometry offset.
 Inter-operation transitions retract beyond the stock envelope, but do not
 model the chuck, jaws, turret or machine travel. It emits diameter X and
 G54-relative Z, configurable tool/geometry offset numbers and mandatory
