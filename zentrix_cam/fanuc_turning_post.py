@@ -377,7 +377,7 @@ def generate_fanuc_turning_program(
             and not (config.operation_mode == "turning_od" and move.motion == "cut")
         ):
             raise ValueError(
-                "Одновременная интерполяция X/Z разрешена только для линейного OD-прохода G01."
+                "Разрешены только отдельные осевые перемещения X или Z; одновременная интерполяция X/Z допускается только для линейного OD-прохода G01."
             )
         if move.motion == "rapid":
             if dx <= 1e-6 and dz <= 1e-6:
@@ -436,7 +436,7 @@ def generate_fanuc_turning_program(
             if config.operation_mode == "turning_od":
                 if dx > 1e-6:
                     if dz <= 1e-6 or end[2] <= start[2]:
-                        raise ValueError("Конический OD-проход должен идти одновременно по X и +Z.")
+                        raise ValueError("OD-резание должно быть прямым вдоль +Z при постоянном X либо коническим одновременно по X и +Z.")
                     if abs(start[2] - zmin) > 1e-6 or abs(end[2] - zmax) > 1e-6:
                         raise ValueError("Каждый конический OD-проход должен соединять оба открытых торца заготовки.")
                     if any(
