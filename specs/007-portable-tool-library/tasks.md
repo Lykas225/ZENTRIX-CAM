@@ -7,5 +7,6 @@
 - [x] T005 Add atomic file writing, file-size cap and total tool-count cap.
 - [x] T006 Add File-menu export/import actions and all-or-nothing UI integration.
 - [x] T007 Add round-trip, malformed-input, conflict, atomicity and UI integration tests.
+- [x] T010 Verify both custom tool families and their operation references survive .zcam save/open.
 - [x] T008 Update README and CAM architecture documentation.
-- [x] T009 Run Linux tests, CodeQL, Windows GUI startup probes, Portable ZIP verification and EXE smoke-test on final main commit. Linux run 52490043432: 779 passed; CodeQL run 52490043485: success; Windows Portable run 52490043430: success on 03cc17b.
+- [ ] T011 Rerun Linux tests, CodeQL, Windows GUI startup probes, Portable ZIP verification and EXE smoke-test after the .zcam persistence regression test.

@@ -17,6 +17,7 @@
 | Atomic export | Temp file + `os.replace` | Passed; atomic replacement test in run 52490043432. |
 | File-menu integration | Export and import actions | Passed; UI integration tests in run 52490043432. |
 | Existing operations preserved | Import does not edit operation records or tool IDs | Preserved by implementation scope and full regression suite. |
+| Imported tools persist in .zcam | Save/open regression test covers milling and turning custom tools plus operation references in mill/lathe histories | Pending final CI rerun |
 
 ## Known limitations
 
@@ -31,4 +32,4 @@ The library format is versioned UTF-8 JSON with a 5 MB file-size limit and a 500
 - **Windows Portable:** run [52490043430](https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52490043430) passed CAM core tests, Qt/VTK startup checks, PyInstaller, portable ZIP verification and packaged EXE smoke-test.
 - **Artifact:** `ZENTRIX_CAM_Windows11_Portable`, ID `18132385905`, 195,552,963 bytes; retained until 2027-01-28.
 
-**Convergence:** All software acceptance checks passed on commit `03cc17b`. This feature only imports/exports tool definitions; it does not enable NC output or certify any toolpath for production machining.
+**Convergence:** The initial import/export implementation passed all software gates on commit `03cc17b`. A follow-up .zcam save/open regression test is now included; its final CI rerun is pending. This feature only imports/exports tool definitions; it does not enable NC output or certify any toolpath for production machining.

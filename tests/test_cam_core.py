@@ -1008,3 +1008,80 @@ def test_cam_project_does_not_copy_partial_assets_when_later_dependency_fails(tm
     assert not destination.exists()
     assets_dir = project_dir / "project_assets"
     assert not assets_dir.exists() or not list(assets_dir.iterdir())
+
+
+
+def test_cam_project_round_trips_imported_milling_and_turning_tool_libraries(tmp_path):
+    from dataclasses import replace
+    from zentrix_cam.cam_library import ToolDefinition, tool_to_record
+    from zentrix_cam.cam_operations import make_operation_record
+    from zentrix_cam.turning_tools import (
+        TURNING_TOOL_LIBRARY,
+        turning_tool_to_record,
+    )
+
+    milling = ToolDefinition(
+        "custom_project_mill",
+        "Project custom end mill",
+        "end_mill",
+        8.0,
+        4,
+        12000,
+        2400.0,
+        30.0,
+        "BT40 ER25",
+        "Portable library persistence test",
+        True,
+    )
+    turning = replace(
+        TURNING_TOOL_LIBRARY["turn_parting_2mm"],
+        tool_id="turn_custom_project_parting",
+        name="Project custom PARTING",
+    )
+    milling_operation = make_operation_record(
+        "facing",
+        {"total_depth_mm": 1.0, "feed_rate_mm_min": 400.0},
+        milling.tool_id,
+        "Custom milling operation",
+        "custom-milling-history",
+    )
+    turning_operation = make_operation_record(
+        "turning_parting",
+        {
+            "parting_start_from_front_mm": 4.0,
+            "parting_width_mm": 2.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+            "turning_strategy": "turning_parting",
+            "turning_tool_id": turning.tool_id,
+        },
+        turning.tool_id,
+        "Custom parting operation",
+        "custom-turning-history",
+    )
+    destination = tmp_path / "custom-tools.zcam"
+    save_cam_project(destination, {
+        "part": {"path": "", "source_units": "mm"},
+        "machine": {"type": "mill", "controller": "FANUC"},
+        "stock": {"kind": "block", "allowance_mm": 2.0},
+        "tool": {"tool_id": milling.tool_id},
+        "custom_tools": [tool_to_record(milling)],
+        "turning_tools": [turning_tool_to_record(turning)],
+        "turning_tool_id": turning.tool_id,
+        "operations": [milling_operation],
+        "operation_histories": {
+            "mill": [milling_operation],
+            "lathe": [turning_operation],
+        },
+    })
+
+    loaded = load_cam_project(destination)
+
+    assert loaded["tool"]["tool_id"] == milling.tool_id
+    assert loaded["turning_tool_id"] == turning.tool_id
+    assert loaded["custom_tools"][0]["tool_id"] == milling.tool_id
+    assert loaded["turning_tools"][0]["tool_id"] == turning.tool_id
+    assert loaded["operations"][0]["tool_id"] == milling.tool_id
+    assert loaded["operation_histories"]["lathe"][0]["tool_id"] == turning.tool_id
