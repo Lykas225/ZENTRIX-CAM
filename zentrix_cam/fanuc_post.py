@@ -11,7 +11,7 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 SUPPORTED_PROFILE_IDS = frozenset({"fanuc_milling"})
 SUPPORTED_MILLING_OPERATION_TYPES = frozenset({
-    "facing", "pocket", "circular_pocket", "contour", "slot", "drilling",
+    "facing", "pocket", "circular_pocket", "circular_contour", "contour", "slot", "drilling",
 })
 
 
