@@ -1,7 +1,7 @@
 # Feature Specification: Global 3-Axis Ramp-Angle Guard
 
 **Feature ID:** 011  
-**Status:** Implemented; automated verification pending  
+**Status:** Implemented and CI-verified on 2026-12-29 (Linux run #77, CodeQL #254, Windows Portable #446)  
 **Created:** 2026-12-29
 
 ## Problem
