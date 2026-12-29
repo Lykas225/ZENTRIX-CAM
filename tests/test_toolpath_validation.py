@@ -86,7 +86,7 @@ def test_validator_accepts_downward_linear_xyz_ramp_cut_move():
     top = stock.bounds[5]
     path = ToolpathResult(
         name="linear-ramp",
-        moves=(ToolpathMove((0, 0, top + 5), (1, 0, top - 0.5), "cut", 100),),
+        moves=(ToolpathMove((0, 0, top), (12, 0, top - 0.5), "cut", 100),),
         pass_levels_mm=(top - 0.5,),
         lane_count=1,
         stepover_mm=0,
@@ -94,6 +94,23 @@ def test_validator_accepts_downward_linear_xyz_ramp_cut_move():
         warnings=(),
     )
     validate(path, stock, tool)
+
+
+def test_validator_rejects_linear_xyz_ramp_over_three_degrees():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    top = stock.bounds[5]
+    path = ToolpathResult(
+        name="steep-ramp",
+        moves=(ToolpathMove((0, 0, top), (5, 0, top - 0.5), "cut", 100),),
+        pass_levels_mm=(top - 0.5,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="превышает лимит 3"):
+        validate(path, stock, tool)
 
 
 def test_validator_rejects_upward_linear_xyz_cut_move():
@@ -133,7 +150,7 @@ def test_validator_accepts_circular_helical_entry():
     tool = TOOL_LIBRARY["em6"]
     path = generate_circular_pocket_toolpath(
         stock, tool, diameter_mm=20,
-        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        total_depth_mm=0.5, depth_per_pass_mm=0.25,
         entry_mode="helix", chord_tolerance_mm=0.05,
     )
     validate(path, stock, tool)

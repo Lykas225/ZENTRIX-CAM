@@ -15,6 +15,7 @@ from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 _MAX_TOOLPATH_MOVES = 200_000
 _MAX_DEPTH_PASSES = 10_000
 _MAX_CURVE_SEGMENTS = 10_000
+_MAX_RAMP_ANGLE_DEG = 3.0
 
 
 def _bounded_ceil_ratio(numerator: float, denominator: float, label: str) -> int:
@@ -365,7 +366,34 @@ def generate_circular_pocket_toolpath(
         raise ValueError("Радиальный шаг обработки слишком мал для расчёта.")
     ring_count = _bounded_ceil_ratio(centerline_radius, radial_step, "концентрических колец")
     levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
-    _check_move_budget(len(levels) * (3 + ring_count * (segment_count + 1) + (segment_count if entry_mode == "helix" else 0)))
+    helix_radius = min(
+        centerline_radius,
+        max(tool.diameter_mm * 0.25, radial_step * 0.5),
+    )
+    if entry_mode == "helix":
+        # Measure the actual polygonal path used by the helical G1 moves.
+        ramp_length_mm = (
+            segment_count * 2.0 * helix_radius * math.sin(math.pi / segment_count)
+        )
+        previous_z = stock_top
+        for z_level in levels:
+            ramp_drop_mm = previous_z - z_level
+            ramp_angle_deg = math.degrees(
+                math.atan2(ramp_drop_mm, ramp_length_mm)
+            )
+            if ramp_angle_deg > _MAX_RAMP_ANGLE_DEG + 1e-9:
+                raise ValueError(
+                    f"Угол спирального захода составляет {ramp_angle_deg:.3f}° "
+                    f"и превышает лимит {_MAX_RAMP_ANGLE_DEG:.1f}°. "
+                    "Уменьшите глубину за проход или измените геометрию кармана."
+                )
+            previous_z = z_level
+    helix_move_overhead = segment_count + 1 if entry_mode == "helix" else 0
+    _check_move_budget(
+        len(levels) * (
+            3 + ring_count * (segment_count + 1) + helix_move_overhead
+        )
+    )
     ring_radii = tuple(
         centerline_radius * index / ring_count
         for index in range(1, ring_count + 1)
@@ -381,7 +409,6 @@ def generate_circular_pocket_toolpath(
         current = target
 
     previous_z = stock_top
-    helix_radius = min(centerline_radius, max(tool.diameter_mm * 0.25, radial_step * 0.5))
     for z_level in levels:
         add((center_x_mm, center_y_mm, safe_z), "rapid")
         if entry_mode == "helix":
@@ -421,7 +448,7 @@ def generate_circular_pocket_toolpath(
         warnings=(
             "Диаметр и центр круглого кармана заданы вручную; распознавание CAD-геометрии не выполняется.",
             "Окружности аппроксимированы линейными сегментами с заданным допуском хорды.",
-            ("Спиральный заход: один винтовой оборот на каждый проход по глубине; радиус ограничен рабочей областью кармана. Требуется независимая проверка инструмента и станка." if entry_mode == "helix" else "Заход выполняется вертикальным врезанием; спиральный заход можно выбрать отдельно."),
+            (f"Спиральный заход: один винтовой оборот на каждый проход; расчётный угол линейных сегментов ограничен {_MAX_RAMP_ANGLE_DEG:.1f}°. Возможность рамповой обработки должна быть подтверждена по данным конкретной фрезы." if entry_mode == "helix" else "Заход выполняется вертикальным врезанием; спиральный заход можно выбрать отдельно."),
             "Не проверяются пересечения с деталью, зажимами, державкой и кинематикой станка.",
             "Траектория является предварительным preview и не допущена к производственному использованию.",
         ),

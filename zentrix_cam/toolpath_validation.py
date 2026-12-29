@@ -13,6 +13,7 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 
 _TOL = 1e-7
+_MAX_RAMP_ANGLE_DEG = 3.0
 
 
 def _finite_number(value, label: str) -> float:
@@ -173,6 +174,17 @@ def validate_toolpath_result(
                     raise ValueError(f"Врезание в движении {index} должно идти вниз по Z.")
                 if not zmin - _TOL <= end[2] <= zmax + _TOL:
                     raise ValueError(f"Глубина резания в движении {index} выходит за границы заготовки.")
+                if changed_xy:
+                    horizontal_length = math.hypot(dx, dy)
+                    ramp_angle_deg = math.degrees(
+                        math.atan2(-dz, horizontal_length)
+                    )
+                    if ramp_angle_deg > _MAX_RAMP_ANGLE_DEG + 1e-9:
+                        raise ValueError(
+                            f"Угол рампового движения {index} составляет "
+                            f"{ramp_angle_deg:.3f}° и превышает лимит "
+                            f"{_MAX_RAMP_ANGLE_DEG:.1f}°."
+                        )
             elif not zmin - _TOL <= start[2] <= zmax + _TOL:
                 raise ValueError(f"Плоскость резания в движении {index} находится вне заготовки.")
         else:

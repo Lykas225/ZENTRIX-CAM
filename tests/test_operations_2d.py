@@ -253,7 +253,7 @@ def test_circular_pocket_generates_connected_concentric_rings():
 def test_circular_pocket_helical_entry_is_continuous_and_descends_over_one_turn():
     result = generate_circular_pocket_toolpath(
         stock(), TOOL_LIBRARY["em6"], diameter_mm=20,
-        total_depth_mm=1.0, depth_per_pass_mm=0.5,
+        total_depth_mm=1.0, depth_per_pass_mm=0.25,
         entry_mode="helix",
     )
     helical = [
@@ -276,6 +276,15 @@ def test_circular_pocket_helical_entry_is_continuous_and_descends_over_one_turn(
         move.motion == "rapid" and move.end[2] < move.start[2] - 1e-9
         for move in result.moves
     )
+
+
+def test_circular_pocket_helical_entry_rejects_slope_over_three_degrees():
+    with pytest.raises(ValueError, match="превышает лимит 3"):
+        generate_circular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], diameter_mm=20,
+            total_depth_mm=0.5, depth_per_pass_mm=0.5,
+            entry_mode="helix",
+        )
 
 
 def test_circular_pocket_rejects_unknown_entry_mode():
