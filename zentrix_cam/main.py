@@ -1954,6 +1954,10 @@ class MainWindow(QMainWindow):
                     clearance_mm=self.collision_clearance.value(),
                 )
             self.collision_report = report
+            visible_warnings = (
+                "\n\nОГРАНИЧЕНИЯ УПРОЩЁННОЙ ПРОВЕРКИ:\n"
+                + "\n".join(f"— {warning}" for warning in report.warnings)
+            )
             if report.issues:
                 issue_lines = [
                     f"Движение {issue.move_index}: {issue.component} — {issue.fixture_name}"
@@ -1964,16 +1968,18 @@ class MainWindow(QMainWindow):
                     if len(report.issues) > 8 else ""
                 )
                 self.collision_summary.setText(
-                    f"НАЙДЕНО ВОЗМОЖНЫХ СТОЛКНОВЕНИЙ: {len(report.issues)}\n"
+                    f"3D-ПРОВЕРКА: ВОЗМОЖНЫЕ СТОЛКНОВЕНИЯ — {len(report.issues)}\n"
                     + "\n".join(issue_lines) + extra
+                    + visible_warnings
                 )
                 self.collision_summary.setStyleSheet("color: #ff8c78; font-weight: 700;")
             else:
                 self.collision_summary.setText(
-                    f"В заданной упрощённой модели столкновений не найдено. "
+                    f"На проверенных положениях пересечений не найдено. "
                     f"Проверено движений: {report.checked_moves}."
+                    + visible_warnings
                 )
-                self.collision_summary.setStyleSheet("color: #72d6a0; font-weight: 700;")
+                self.collision_summary.setStyleSheet("")
             self.collision_summary.setToolTip("\n".join(report.warnings))
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка проверки столкновений", str(exc))
