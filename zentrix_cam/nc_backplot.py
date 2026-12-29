@@ -2,6 +2,8 @@
 
 This is a visualization aid, not a general FANUC interpreter or machine simulator.
 Only absolute metric XYZ G0/G1 and G81/G83 drilling cycles with G98 are accepted.
+G1 may linearly interpolate X/Y/Z for ramp or helical feed moves. G0 cannot
+change XY and Z in the same block or move downward in Z.
 """
 from __future__ import annotations
 
@@ -415,9 +417,13 @@ def parse_zentrix_fanuc_nc(source: str) -> NCBackplotResult:
             end = tuple(float(value) for value in candidate)
             xy_changed = abs(end[0] - start[0]) > _TOL or abs(end[1] - start[1]) > _TOL
             z_changed = abs(end[2] - start[2]) > _TOL
-            if xy_changed and z_changed:
+            if motion == "rapid" and xy_changed and z_changed:
                 raise NCBackplotError(
-                    f"Строка {line_number}: одновременное изменение XY и Z не поддерживается."
+                    f"Строка {line_number}: быстрое движение G0 не может одновременно менять XY и Z."
+                )
+            if motion == "rapid" and z_changed and end[2] < start[2] - _TOL:
+                raise NCBackplotError(
+                    f"Строка {line_number}: быстрое движение G0 направлено вниз по Z и запрещено."
                 )
             if math.dist(start, end) > _TOL:
                 moves.append(ToolpathMove(start, end, motion, feed))

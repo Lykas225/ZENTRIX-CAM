@@ -231,7 +231,9 @@ def test_face_path_ramp_entry_is_continuous_and_supports_non_center_cutting_tool
     )
     ramp_moves = [
         move for move in result.moves
-        if move.motion == "cut" and abs(move.start[2] - move.end[2]) > 1e-9
+        if move.motion == "cut"
+        and abs(move.start[2] - move.end[2]) > 1e-9
+        and math.hypot(move.end[0] - move.start[0], move.end[1] - move.start[1]) > 1e-9
     ]
     assert len(ramp_moves) == result.lane_count * len(result.pass_levels_mm)
     assert all(

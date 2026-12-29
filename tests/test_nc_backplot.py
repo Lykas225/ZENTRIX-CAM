@@ -6,10 +6,17 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QLabel
 from zentrix_cam.cam_library import MACHINE_LIBRARY, TOOL_LIBRARY
 from zentrix_cam.cam_operations import make_operation_record
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
-from zentrix_cam.fanuc_post import generate_fanuc_sequence_program
+from zentrix_cam.fanuc_post import (
+    generate_fanuc_milling_program,
+    generate_fanuc_sequence_program,
+)
 from zentrix_cam.main import MainWindow
 from zentrix_cam.nc_backplot import NCBackplotError, parse_zentrix_fanuc_nc
-from zentrix_cam.operations_2d import generate_drilling_pattern_toolpath
+from zentrix_cam.operations_2d import (
+    generate_circular_pocket_toolpath,
+    generate_drilling_pattern_toolpath,
+)
+from zentrix_cam.toolpath_engine import generate_facing_toolpath
 
 
 HEADER = """%
@@ -95,6 +102,79 @@ M30
     assert cuts[0].start == pytest.approx((-5.0, 0.0, 25.0))
     assert cuts[0].end == pytest.approx((-5.0, 0.0, 19.0))
     assert result.toolpath.moves[-1].motion == "rapid"
+
+
+def test_backplot_round_trips_facing_ramp_xyz_g1_moves():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em10"]
+    path = generate_facing_toolpath(
+        stock, tool, total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        feed_rate_mm_min=400, safe_clearance_mm=5, entry_mode="ramp",
+    )
+    program = generate_fanuc_milling_program(
+        path, tool, MACHINE_LIBRARY["mill"],
+        get_wcs_origin(stock, "bottom_center"),
+    )
+
+    result = parse_zentrix_fanuc_nc(program)
+    ramp_moves = [
+        move for move in result.toolpath.moves
+        if move.motion == "cut"
+        and abs(move.end[0] - move.start[0]) > 1e-9
+        and abs(move.end[2] - move.start[2]) > 1e-9
+    ]
+    assert result.program_number == 1000
+    assert ramp_moves
+    assert all(move.end[2] < move.start[2] for move in ramp_moves)
+
+
+def test_backplot_round_trips_circular_helix_xyz_g1_moves():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_circular_pocket_toolpath(
+        stock, tool, diameter_mm=20,
+        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        feed_rate_mm_min=400, safe_clearance_mm=5,
+        entry_mode="helix", chord_tolerance_mm=0.05,
+    )
+    program = generate_fanuc_milling_program(
+        path, tool, MACHINE_LIBRARY["mill"],
+        get_wcs_origin(stock, "bottom_center"),
+    )
+
+    result = parse_zentrix_fanuc_nc(program)
+    helical_moves = [
+        move for move in result.toolpath.moves
+        if move.motion == "cut"
+        and abs(move.end[0] - move.start[0]) > 1e-9
+        and abs(move.end[2] - move.start[2]) > 1e-9
+    ]
+    assert helical_moves
+    assert all(move.end[2] < move.start[2] for move in helical_moves)
+
+
+def test_backplot_rejects_diagonal_g0_with_z():
+    program = HEADER + """\\
+G0 G43 H1 Z25
+G0 X0 Y0
+G0 X1 Z24
+M30
+%
+"""
+    with pytest.raises(NCBackplotError, match="быстрое движение G0"):
+        parse_zentrix_fanuc_nc(program)
+
+
+def test_backplot_rejects_downward_vertical_g0():
+    program = HEADER + """\\
+G0 G43 H1 Z25
+G0 X0 Y0
+G0 Z24
+M30
+%
+"""
+    with pytest.raises(NCBackplotError, match="направлено вниз"):
+        parse_zentrix_fanuc_nc(program)
 
 
 def test_backplot_expands_g81_for_each_modal_hole():
