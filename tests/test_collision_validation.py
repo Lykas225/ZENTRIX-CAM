@@ -5,8 +5,10 @@ import pytest
 from zentrix_cam.cam_library import TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.collision_validation import (
-    FixtureBox, MeshObstacle, check_fixture_collisions, check_mesh_collisions,
+    FixtureBox, MeshObstacle, check_fixture_collisions,
+    check_mesh_collisions, check_turning_fixture_collisions,
 )
+from zentrix_cam.turning_tools import TURNING_TOOL_LIBRARY
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 
 
@@ -133,6 +135,31 @@ def test_detects_holder_clearance_violation_against_imported_part_bounds():
         holder_diameter_mm=30, holder_length_mm=40,
     )
     assert any(issue.component == "part-clearance" for issue in report.issues)
+
+
+def test_milling_fixture_check_warns_when_no_fixture_boxes_are_configured():
+    report = check_fixture_collisions(
+        make_path(),
+        TOOL_LIBRARY["em6"],
+        make_stock(),
+        [],
+        holder_diameter_mm=20,
+        holder_length_mm=30,
+    )
+    assert report.is_clear
+    assert any("Прямоугольные зажимы не заданы" in warning for warning in report.warnings)
+    assert any("только проверка державки" in warning for warning in report.warnings)
+
+
+def test_turning_fixture_check_warns_when_no_fixture_boxes_are_configured():
+    report = check_turning_fixture_collisions(
+        make_path(),
+        TURNING_TOOL_LIBRARY["turn_cnmg_right"],
+        [],
+    )
+    assert report.is_clear
+    assert any("Прямоугольные зажимы не заданы" in warning for warning in report.warnings)
+    assert any("не проверялись" in warning for warning in report.warnings)
 
 
 def test_mesh_collision_detects_cutter_against_closed_triangle_mesh():

@@ -17,6 +17,7 @@ As a CAM programmer, I want the collision-check result to show both detected pot
 - **FR-005:** Keep the existing tooltip containing the complete warnings.
 - **FR-006:** Keep the collision calculations, fixture definitions, tool-envelope geometry and NC gating unchanged.
 - **FR-007:** Cover both clear and collision-found UI results with automated Qt tests.
+- **FR-008:** When no fixture boxes are configured, explicitly warn that fixture collision checks were not performed; for milling, distinguish the remaining holder-versus-CAD-AABB check from a fixture check.
 
 ## Safety and fidelity limits
 
@@ -31,4 +32,4 @@ Imported 3D mesh checks remain sampled along moves. They are not a continuous sw
 3. Clear results no longer use green success styling that could imply machine safety approval.
 4. Existing collision tooltips remain available.
 5. Tests verify both clear and collision-found presentation.
-6. No collision-check algorithm, postprocessor behavior, or NC export permission changes.
+6. No collision-check algorithm, postprocessor behavior, or NC export permission changes.\n7. Empty milling and turning fixture lists produce visible warnings that fixture collisions were not checked.
