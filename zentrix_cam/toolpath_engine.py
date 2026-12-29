@@ -50,7 +50,7 @@ def generate_facing_toolpath(
     entry_mode: str = "vertical",
 ) -> ToolpathResult:
     """
-    Generate a 3-axis face-raster preview over a rectangular stock top.
+    Generate a 3-axis face-raster preview with vertical or shallow-ramp entry.
 
     The final Z remains above the part's highest bounding-box point by
     minimum_skin_mm. This is a geometry preview, not production NC code.
@@ -129,13 +129,13 @@ def generate_facing_toolpath(
             f"Требуется {pass_count} проходов по глубине; лимит составляет {_MAX_DEPTH_PASSES}."
         )
     actual_stepover = y_span / lane_intervals
-    lane_positions = tuple(y0 + actual_stepover * index for index in range(lane_intervals + 1))
     estimated_moves = (lane_intervals + 1) * pass_count * (5 if entry_mode == "ramp" else 4) + 1
     if estimated_moves > _MAX_TOOLPATH_MOVES:
         raise ValueError(
             f"Расчёт требует около {estimated_moves} перемещений; лимит составляет "
             f"{_MAX_TOOLPATH_MOVES}. Увеличьте шаг или уменьшите глубину обработки."
         )
+    lane_positions = tuple(y0 + actual_stepover * index for index in range(lane_intervals + 1))
     if entry_mode == "ramp":
         maximum_pass_drop = total_depth_mm / pass_count
         required_ramp_length = maximum_pass_drop / math.tan(math.radians(_MAX_RAMP_ANGLE_DEG))
