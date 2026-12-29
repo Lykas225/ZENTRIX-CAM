@@ -6,7 +6,6 @@ _STEP_TRANSLATOR_ID = "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
 _FILE_BROWSE_IO = 13059
 
 
-
 def _normalized_document_path(path: str | Path) -> str:
     return os.path.normcase(os.path.abspath(os.fspath(path)))
 
@@ -25,8 +24,10 @@ def _find_open_document(documents, source_path: str | Path):
         try:
             candidate = documents.Item(index)
             candidate_path = str(candidate.FullFileName or "")
-        except Exception:
-            continue
+        except Exception as exc:
+            raise RuntimeError(
+                "Не удалось безопасно определить путь открытого документа Inventor."
+            ) from exc
         if candidate_path and _normalized_document_path(candidate_path) == source_key:
             return candidate
     return None
@@ -42,6 +43,17 @@ def _open_or_reuse_document(documents, source_path: str | Path):
     if document is None:
         raise RuntimeError("Autodesk Inventor не вернул открытый IPT-документ.")
     return document, True
+
+
+def _close_import_document_if_owned(document, opened_by_bridge: bool) -> None:
+    """Close only the document this import operation opened itself."""
+    if document is None or not opened_by_bridge:
+        return
+    try:
+        # SkipSave=True closes silently without saving; never use it on a user-owned document.
+        document.Close(True)
+    except Exception:
+        pass
 
 
 def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Path:
@@ -125,12 +137,7 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
             f"Проверьте файл и наличие всех связанных компонентов. Подробности: {exc}"
         ) from exc
     finally:
-        if document is not None and opened_by_bridge:
-            try:
-                # SkipSave=True is safe only for the temporary document opened here.
-                document.Close(True)
-            except Exception:
-                pass
+        _close_import_document_if_owned(document, opened_by_bridge)
         if com_initialized:
             try:
                 pythoncom.CoUninitialize()

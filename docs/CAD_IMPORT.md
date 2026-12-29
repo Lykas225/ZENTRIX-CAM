@@ -15,7 +15,7 @@ Native Inventor IAM assembly import and drawing formats are not implemented.
 
 1. ZENTRIX checks that the selected IPT path exists and that the application is running on Windows.
 2. It initializes COM and attaches to an existing Inventor session, or starts Inventor if none is running.
-3. It searches the Inventor document collection for the selected part. If the part is already open, ZENTRIX reuses that in-memory document and leaves its lifecycle to the user.
+3. It searches the Inventor document collection for the selected part. If the part is already open, ZENTRIX reuses that in-memory document and leaves its lifecycle to the user. If it cannot safely inspect the collection or an item's path, the import aborts rather than guessing that the part is closed.
 4. Otherwise, ZENTRIX opens the selected part invisibly and records that this importer owns the opened document.
 5. The Inventor STEP translator writes a temporary STEP copy. ZENTRIX reads it with Open CASCADE and creates a validated triangular surface mesh.
 6. The temporary STEP directory is deleted. Only a document opened by this import operation is closed; an already-open user document is never closed by the importer.
@@ -24,7 +24,7 @@ The IPT file is not saved or modified by this import operation. The temporary ST
 
 ## Error behavior and limitations
 
-- If Inventor, COM automation, or the Inventor STEP translator is unavailable, IPT import fails with an explicit error. No claim is made that the portable ZENTRIX package contains Autodesk Inventor.
+- If Inventor, COM automation, the open-document collection, or the Inventor STEP translator is unavailable, IPT import fails with an explicit error. No claim is made that the portable ZENTRIX package contains Autodesk Inventor.
 - If the selected IPT is already open, its current in-memory document state is exported. Save the part in Inventor first when the on-disk version must be imported.
 - Linked references and assembly-level context are not resolved as an IAM assembly. Native IAM support requires a separate assembly import design.
 - The imported geometry is currently triangulated for display and preview CAM. A faceted mesh is not a full B-rep feature/face model and does not enable automatic CAD feature recognition.
@@ -33,4 +33,4 @@ The IPT file is not saved or modified by this import operation. The temporary ST
 ## Automated checks
 
 - tests/test_cad_import.py verifies surface validation and the temporary STEP import lifecycle using a mocked Inventor export.
-- tests/test_inventor_bridge.py verifies reuse of an already-open document, opening a missing document invisibly, and fail-closed behavior when the open-document collection cannot be inspected.
+- tests/test_inventor_bridge.py verifies reuse of an already-open document, opening a missing document invisibly, ownership-only cleanup, and fail-closed behavior when the open-document collection or an item cannot be inspected.
