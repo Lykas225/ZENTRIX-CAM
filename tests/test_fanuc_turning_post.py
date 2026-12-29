@@ -874,12 +874,12 @@ def test_g76_rejects_float_identifiers_even_when_integral_or_near_integral(field
         )
 
 
-@pytest.mark.parametrize("field", ["program_number", "tool_number", "geometry_offset_number"])
+@pytest.mark.parametrize("field", ["program_number", "tool_number", "geometry_offset_number", "spindle_rpm"])
 @pytest.mark.parametrize("value", [12.0, 12.5])
-def test_g76_rejects_float_identifiers(field, value):
-    path, stock, origin = sample_external_thread()
-    config = replace(external_thread_config(), **{field: value})
-    with pytest.raises(ValueError, match="целым числом"):
+def test_standard_turning_post_rejects_float_identifiers(field, value):
+    path, stock, origin = sample_turning()
+    config = replace(FanucTurningPostConfig(), **{field: value})
+    with pytest.raises(ValueError, match="требуется целое число"):
         generate_fanuc_turning_program(
             path, MACHINE_LIBRARY["lathe"], stock, origin, config,
         )
