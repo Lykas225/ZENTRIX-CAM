@@ -392,23 +392,6 @@ def check_mesh_collisions(
     # never silently reduce collision coverage below this conservative cap.
     requested_sample_step = sample_step
     sample_step = min(sample_step, 0.25, cutter_radius / 2.0, holder_radius / 2.0)
-    cutter_unit = pv.Cylinder(
-        center=(0.0, 0.0, stickout / 2.0),
-        direction=(0.0, 0.0, 1.0),
-        radius=cutter_radius,
-        height=max(stickout, 1e-4),
-        resolution=32,
-        capping=True,
-    ).triangulate()
-    holder_unit = pv.Cylinder(
-        center=(0.0, 0.0, holder_length / 2.0),
-        direction=(0.0, 0.0, 1.0),
-        radius=holder_radius,
-        height=holder_length,
-        resolution=32,
-        capping=True,
-    ).triangulate()
-
     # Validate the complete path and estimate the worst-case VTK workload before
     # constructing translated meshes. Never reduce the sample density to fit a
     # budget: an over-budget check must fail visibly rather than report a false clear.
