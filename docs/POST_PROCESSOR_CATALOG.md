@@ -41,6 +41,33 @@ unknown card fields are left blank in code rather than inferred from a name.
 - Takisawa TS-4000YS with FANUC
 - Samsung Mill/Turn with FANUC
 
+## Verified Doosan card metadata snapshot — 2026-12-29
+
+The following values were read from the linked Autodesk cards on this date:
+
+| Autodesk post ID | Purpose | Post version | Minimum engine | Extension |
+|---|---|---:|---:|---|
+| doosan_vmc_fanuc | FANUC VMC, 3/5-axis class | 44242 | 45917 | .nc |
+| doosan_mill-turn_fanuc | FANUC 0i/31i Mill/Turn | 44253 | 45909 | .nc |
+| doosan_turning | FANUC turning | not confirmed | not confirmed | not confirmed |
+
+The VMC card describes a DN Solutions (Doosan) 3/5-axis VMC post. ZENTRIX's
+experimental adapter remains restricted to connected 3-axis XYZ linear paths;
+the card's 3/5-axis description does not enable simultaneous 5-axis output.
+
+The Mill/Turn card describes a DN Solutions (Doosan) lathe post with Mill/Turn
+support for Lynx and Puma families. Autodesk's support article also explains
+that some generic posts expose a gotSecondarySpindle property: when enabled,
+the post activates primary/secondary spindle logic, and the secondary spindle
+must be selected in a separate CAM setup. This is a post property, not evidence
+that a particular Doosan has the option installed or that its spindle transfer
+and synchronization are correct. ZENTRIX keeps the Mill/Turn route catalog-only.
+
+The standalone Doosan Turning card ID is verified, but a current version,
+minimum engine revision and output extension could not be independently
+confirmed from the available card metadata. Those fields remain unknown in the
+profile and must not be inferred from the VMC or Mill/Turn entries.
+
 ## What the status means
 
 Every item is **catalog metadata only**. Confirmed Doosan cards link to their
