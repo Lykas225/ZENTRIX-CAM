@@ -34,8 +34,10 @@ def _fmt(value: float) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-def _fmt_g76_precision(value: float) -> str:
-    """Preserve the four decimal places allowed by the finest G76 input unit."""
+def _fmt_g76_precision(value: float, input_increment: float) -> str:
+    """Use four decimal places only when the G76 input increment requires them."""
+    if not math.isclose(float(input_increment), 0.0001, rel_tol=0.0, abs_tol=1e-12):
+        return _fmt(value)
     text = f"{float(value):.4f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
 
@@ -179,9 +181,9 @@ def _generate_fanuc_threading_preview(toolpath, machine, stock, wcs_origin, conf
         f"G01 Z{_fmt(end_z)} F{_fmt(float(cut_moves[0].feed_rate_mm_min))}",
         f"G00 X{_fmt(clearance_diameter)}", f"G00 Z{_fmt(entry_z)}",
         f"G00 X{_fmt(major)}",
-        f"(G76 INPUT UNIT {_fmt_g76_precision(increment)} MM; RADIAL P/Q ASSUMPTION)",
+        f"(G76 INPUT UNIT {_fmt_g76_precision(increment, increment)} MM; RADIAL P/Q ASSUMPTION)",
         f"G76 P{config.thread_finishing_passes:02d}0060 Q{q_min} R0",
-        f"G76 X{_fmt_g76_precision(root_diameter)} Z{_fmt(end_z)} R0 P{p_value} Q{q_first} F{_fmt(pitch)}",
+        f"G76 X{_fmt_g76_precision(root_diameter, increment)} Z{_fmt(end_z)} R0 P{p_value} Q{q_first} F{_fmt(pitch)}",
         f"G00 X{_fmt(clearance_diameter)}", "M05", "M30", "%",
     ]
     return "\n".join(lines) + "\n"
