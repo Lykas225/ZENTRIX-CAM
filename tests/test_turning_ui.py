@@ -1464,3 +1464,75 @@ def test_calculate_turning_parting_preview_shows_mesh_component_count(qapp):
     assert "2 отдельных связных оболочек mesh" in summary.text()
     assert "не B-rep сборка" in summary.text()
     assert "NC-код не сформирован" in status.text()
+
+
+def _run_turning_fixture_check(qapp, fixture):
+    from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
+
+    machine, controls = make_lathe_controls()
+    toolpath = ToolpathResult(
+        name="turning-collision-ui",
+        moves=(
+            ToolpathMove((10.0, 0.0, 10.0), (20.0, 0.0, 10.0), "rapid", 0.0),
+        ),
+        pass_levels_mm=(),
+        lane_count=1,
+        stepover_mm=0.0,
+        estimated_time_seconds=1.0,
+        warnings=(),
+    )
+    clearance = QDoubleSpinBox()
+    clearance.setRange(0.0, 100.0)
+    clearance.setValue(0.0)
+    summary = QLabel()
+    instance = SimpleNamespace(
+        stock_result=object(),
+        toolpath_result=toolpath,
+        operation_records=[{
+            "id": "turning-collision",
+            "operation_type": "turning_parting",
+            "tool_id": "turn_parting_2mm",
+        }],
+        selected_operation_id="turning-collision",
+        available_turning_tools=lambda: TURNING_TOOL_LIBRARY,
+        fixture_boxes=[fixture],
+        collision_clearance=clearance,
+        collision_report=None,
+        collision_summary=summary,
+        file_label=QLabel(),
+    )
+    MainWindow.run_collision_check(instance)
+    return instance
+
+
+def test_turning_collision_result_shows_limits_when_no_fixture_intersection_is_found(qapp):
+    from zentrix_cam.collision_validation import FixtureBox
+
+    instance = _run_turning_fixture_check(
+        qapp,
+        FixtureBox("far-fixture", "Удалённый зажим", (1000, 1010, 1000, 1010, 1000, 1010)),
+    )
+
+    assert instance.collision_report is not None
+    assert instance.collision_report.is_clear
+    assert "На проверенных положениях пересечений не найдено" in instance.collision_summary.text()
+    assert "ОГРАНИЧЕНИЯ УПРОЩЁННОЙ ПРОВЕРКИ" in instance.collision_summary.text()
+    assert "Ориентация резца" in instance.collision_summary.text()
+    assert "патрон, кулачки" in instance.collision_summary.text()
+    assert instance.collision_summary.styleSheet() == ""
+    assert "Ориентация резца" in instance.collision_summary.toolTip()
+
+
+def test_turning_collision_result_shows_limits_when_possible_collision_is_found(qapp):
+    from zentrix_cam.collision_validation import FixtureBox
+
+    instance = _run_turning_fixture_check(
+        qapp,
+        FixtureBox("near-fixture", "Зажим рядом с траекторией", (0, 1, -1, 1, 9, 11)),
+    )
+
+    assert instance.collision_report is not None
+    assert not instance.collision_report.is_clear
+    assert "3D-ПРОВЕРКА: ВОЗМОЖНЫЕ СТОЛКНОВЕНИЯ" in instance.collision_summary.text()
+    assert "ОГРАНИЧЕНИЯ УПРОЩЁННОЙ ПРОВЕРКИ" in instance.collision_summary.text()
+    assert "не моделируются" in instance.collision_summary.text()

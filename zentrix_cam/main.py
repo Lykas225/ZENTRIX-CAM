@@ -1836,6 +1836,10 @@ class MainWindow(QMainWindow):
                 clearance_mm=self.collision_clearance.value(),
             )
             self.collision_report = report
+            visible_warnings = (
+                "\n\nОГРАНИЧЕНИЯ УПРОЩЁННОЙ ПРОВЕРКИ:\n"
+                + "\n".join(f"— {warning}" for warning in report.warnings)
+            )
             if report.issues:
                 lines = [
                     f"Движение {issue.move_index}: {issue.component} — {issue.fixture_name}"
@@ -1845,13 +1849,17 @@ class MainWindow(QMainWindow):
                 self.collision_summary.setText(
                     f"3D-ПРОВЕРКА: ВОЗМОЖНЫЕ СТОЛКНОВЕНИЯ — {len(report.issues)}\n"
                     + "\n".join(lines) + extra
+                    + visible_warnings
                 )
                 self.collision_summary.setStyleSheet("color: #ff8c78; font-weight: 700;")
             else:
                 self.collision_summary.setText(
                     f"На проверенных положениях пересечений не найдено. Проверено движений: {report.checked_moves}."
+                    + visible_warnings
                 )
-                self.collision_summary.setStyleSheet("color: #72d6a0; font-weight: 700;")
+                # A clear simplified check is not machine-safety approval.
+                # Keep the status neutral rather than showing an unconditional green success state.
+                self.collision_summary.setStyleSheet("")
             self.collision_summary.setToolTip("\n".join(report.warnings))
             self.file_label.setText("3D-проверка завершена. Изучите предупреждения и ограничения.")
         except Exception as exc:
