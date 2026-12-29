@@ -101,6 +101,7 @@ _TURNING_ENUM_PARAMETER_VALUES = {
 _MILLING_ENUM_PARAMETER_VALUES = {
     "contour_mode": frozenset({"external", "internal"}),
     "circular_contour_mode": frozenset({"external", "internal"}),
+    "circular_contour_entry_mode": frozenset({"vertical", "helix"}),
     "pocket_entry_mode": frozenset({"vertical", "ramp"}),
     "circular_pocket_entry_mode": frozenset({"vertical", "helix"}),
     "facing_entry_mode": frozenset({"vertical", "ramp"}),

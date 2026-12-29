@@ -541,3 +541,57 @@ def test_circular_contour_rejects_tool_without_confirmed_axial_cutting():
     tool = replace(TOOL_LIBRARY["em6"], center_cutting=False)
     with pytest.raises(ValueError, match="осевой режущей способностью"):
         generate_circular_contour_toolpath(stock(), tool)
+
+
+def test_circular_contour_helical_entry_uses_one_turn_and_allows_non_center_cutting_tool():
+    tool = replace(TOOL_LIBRARY["em6"], center_cutting=False)
+    result = generate_circular_contour_toolpath(
+        stock(), tool, center_x_mm=0.0, center_y_mm=0.0,
+        diameter_mm=10.0, contour_mode="external",
+        total_depth_mm=1.0, depth_per_pass_mm=0.5,
+        chord_tolerance_mm=0.05, entry_mode="helix",
+    )
+    cut_moves = [move for move in result.moves if move.motion == "cut"]
+    ramp_moves = [
+        move for move in cut_moves
+        if abs(move.end[2] - move.start[2]) > 1e-9
+        and math.dist(move.start[:2], move.end[:2]) > 1e-9
+    ]
+    full_depth_moves = [
+        move for move in cut_moves
+        if abs(move.end[2] - move.start[2]) <= 1e-9
+        and math.dist(move.start[:2], move.end[:2]) > 1e-9
+    ]
+    assert len(result.pass_levels_mm) == 2
+    assert len(ramp_moves) == len(full_depth_moves)
+    assert len(ramp_moves) >= 48
+    assert max(
+        math.degrees(math.atan2(
+            abs(move.end[2] - move.start[2]),
+            math.dist(move.start[:2], move.end[:2]),
+        ))
+        for move in ramp_moves
+    ) <= 3.0 + 1e-8
+    assert not any(
+        math.dist(move.start[:2], move.end[:2]) <= 1e-9
+        and move.end[2] < stock().bounds[5] - 1e-9
+        for move in cut_moves
+    )
+    assert any("Спиральный заход" in warning for warning in result.warnings)
+
+
+def test_circular_contour_helical_entry_rejects_stepdown_over_three_degrees():
+    with pytest.raises(ValueError, match="углом до 3"):
+        generate_circular_contour_toolpath(
+            stock(), TOOL_LIBRARY["em6"], center_x_mm=0.0, center_y_mm=0.0,
+            diameter_mm=8.0, contour_mode="internal",
+            total_depth_mm=1.0, depth_per_pass_mm=1.0,
+            entry_mode="helix",
+        )
+
+
+def test_circular_contour_rejects_unknown_entry_mode():
+    with pytest.raises(ValueError, match="vertical или helix"):
+        generate_circular_contour_toolpath(
+            stock(), TOOL_LIBRARY["em6"], entry_mode="ramp",
+        )

@@ -274,6 +274,7 @@ def test_circular_contour_operation_record_round_trips_and_validates_mode():
             "center_y_mm": 5.0,
             "circular_contour_diameter_mm": 18.0,
             "circular_contour_mode": "internal",
+            "circular_contour_entry_mode": "helix",
             "circular_contour_chord_tolerance_mm": 0.05,
         },
         "em6",
@@ -285,6 +286,7 @@ def test_circular_contour_operation_record_round_trips_and_validates_mode():
     duplicate = duplicate_operation_record(restored)
     assert restored["operation_type"] == "circular_contour"
     assert restored["parameters"]["circular_contour_mode"] == "internal"
+    assert restored["parameters"]["circular_contour_entry_mode"] == "helix"
     assert duplicate["parameters"] == restored["parameters"]
     assert duplicate["id"] != restored["id"]
 
@@ -292,6 +294,12 @@ def test_circular_contour_operation_record_round_trips_and_validates_mode():
         make_operation_record(
             "circular_contour",
             {"circular_contour_mode": "helix"},
+            "em6",
+        )
+    with pytest.raises(ValueError, match="circular_contour_entry_mode"):
+        make_operation_record(
+            "circular_contour",
+            {"circular_contour_entry_mode": "ramp"},
             "em6",
         )
     with pytest.raises(ValueError, match="circular_contour_chord_tolerance_mm"):

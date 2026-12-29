@@ -58,13 +58,14 @@ def _validate_common(
     rapid_rate_mm_min: float,
     safe_clearance_mm: float,
     minimum_skin_mm: float,
+    require_center_cutting: bool = True,
 ) -> tuple[float, ...]:
     tool.validate()
     if stock.kind != "block":
         raise ValueError("Операции 2.5D первой версии поддерживают прямоугольную заготовку.")
     if tool.kind != "end_mill":
         raise ValueError("Для кармана и паза первой версии требуется концевая фреза.")
-    if not tool.center_cutting:
+    if require_center_cutting and not tool.center_cutting:
         raise ValueError("Для вертикального врезания требуется фреза с подтверждённой осевой режущей способностью.")
     values = (total_depth_mm, depth_per_pass_mm, feed_rate_mm_min,
               rapid_rate_mm_min, safe_clearance_mm, minimum_skin_mm)
@@ -587,13 +588,17 @@ def generate_circular_contour_toolpath(
     minimum_skin_mm: float = 0.5,
     chord_tolerance_mm: float = 0.05,
     max_segments_per_circle: int = 720,
+    entry_mode: str = "vertical",
 ) -> ToolpathResult:
-    """Generate an external or internal circular profile with software tool offset."""
+    """Generate an external or internal circular profile with vertical or helical entry."""
+    if not isinstance(entry_mode, str) or entry_mode not in {"vertical", "helix"}:
+        raise ValueError("Режим захода кругового контура должен быть vertical или helix.")
     bounds = _validate_common(
         stock, tool, total_depth_mm=total_depth_mm,
         depth_per_pass_mm=depth_per_pass_mm, feed_rate_mm_min=feed_rate_mm_min,
         rapid_rate_mm_min=rapid_rate_mm_min, safe_clearance_mm=safe_clearance_mm,
         minimum_skin_mm=minimum_skin_mm,
+        require_center_cutting=(entry_mode == "vertical"),
     )
     values = (center_x_mm, center_y_mm, diameter_mm, chord_tolerance_mm)
     _validate_numeric_values(
@@ -659,7 +664,26 @@ def generate_circular_contour_toolpath(
         )
 
     levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
-    _check_move_budget(len(levels) * (segment_count + 3))
+    if entry_mode == "helix":
+        # Use the actual linearized circumference, not the ideal arc length,
+        # so the ramp-angle check is conservative for the generated G1 path.
+        ramp_length_mm = (
+            segment_count * 2.0 * path_radius * math.sin(math.pi / segment_count)
+        )
+        previous_z = stock_top
+        for target_z in levels:
+            ramp_drop_mm = previous_z - target_z
+            ramp_angle_deg = math.degrees(math.atan2(ramp_drop_mm, ramp_length_mm))
+            if ramp_angle_deg > 3.0 + 1e-9:
+                raise ValueError(
+                    "Глубина за проход слишком велика для спирального захода с углом до 3°. "
+                    "Уменьшите глубину за проход или используйте вертикальный заход."
+                )
+            previous_z = target_z
+    moves_per_level = (
+        2 * segment_count + 3 if entry_mode == "helix" else segment_count + 3
+    )
+    _check_move_budget(len(levels) * moves_per_level)
     safe_z = stock_top + safe_clearance_mm
     start_xy = (center_x_mm + path_radius, center_y_mm)
     current = (start_xy[0], start_xy[1], safe_z)
@@ -671,9 +695,25 @@ def generate_circular_contour_toolpath(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
 
+    previous_z = stock_top
     for z_level in levels:
         add((start_xy[0], start_xy[1], safe_z), "rapid")
-        add((start_xy[0], start_xy[1], z_level), "cut", feed_rate_mm_min * 0.25)
+        if entry_mode == "helix":
+            # Reach the top surface at the compensated contour start point,
+            # then descend over one complete revolution without a fixed-XY plunge.
+            add((start_xy[0], start_xy[1], previous_z), "cut", feed_rate_mm_min * 0.25)
+            for segment in range(1, segment_count + 1):
+                angle = 2.0 * math.pi * segment / segment_count
+                fraction = segment / segment_count
+                helix_z = previous_z + (z_level - previous_z) * fraction
+                add((
+                    center_x_mm + path_radius * math.cos(angle),
+                    center_y_mm + path_radius * math.sin(angle),
+                    helix_z,
+                ), "cut", feed_rate_mm_min * 0.25)
+        else:
+            add((start_xy[0], start_xy[1], z_level), "cut", feed_rate_mm_min * 0.25)
+        # A separate full-depth lap follows the ramp on every depth level.
         for segment in range(1, segment_count + 1):
             angle = 2.0 * math.pi * segment / segment_count
             add((
@@ -682,6 +722,7 @@ def generate_circular_contour_toolpath(
                 z_level,
             ), "cut", feed_rate_mm_min)
         add((current[0], current[1], safe_z), "rapid")
+        previous_z = z_level
 
     return _finish(
         "Внешний круговой контур" if contour_mode == "external"
@@ -697,9 +738,13 @@ def generate_circular_contour_toolpath(
             "Радиус фрезы компенсирован программным смещением центра инструмента; G41/G42 не используются.",
             f"Окружность аппроксимирована {segment_count} линейными сегментами с допуском хорды {chord_tolerance_mm:.3f} мм.",
             (
-                "Внутренний профиль предполагает заранее созданную полость/отверстие для безопасного входа; автоматический заходной карман не строится."
-                if contour_mode == "internal"
-                else "Внешний профиль начинается вертикальным врезанием в материал; требуется подтверждённая осевая режущая способность фрезы."
+                "Спиральный заход: один оборот по компенсированной окружности на каждый проход, затем отдельный полный контур на глубине; расчётный угол спуска ограничен 3°. Возможность рамповой обработки должна быть подтверждена по данным конкретной фрезы."
+                if entry_mode == "helix"
+                else (
+                    "Внутренний профиль предполагает заранее созданную полость/отверстие для безопасного входа; автоматический заходной карман не строится."
+                    if contour_mode == "internal"
+                    else "Внешний профиль начинается вертикальным врезанием в материал; требуется подтверждённая осевая режущая способность фрезы."
+                )
             ),
             "Не проверяются столкновения с зажимами, державкой, шпинделем и кинематикой станка.",
             "Это предварительный 2.5D preview; линейный FANUC NC preview не является машинно-верифицированной программой.",
