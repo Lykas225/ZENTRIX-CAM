@@ -264,6 +264,12 @@ def test_circular_pocket_helical_entry_is_continuous_and_descends_over_one_turn(
     assert all(move.end[2] < move.start[2] for move in helical)
     assert all(previous.end == pytest.approx(current.start)
                for previous, current in zip(result.moves, result.moves[1:]))
+    assert all(
+        move.start[0] == pytest.approx(move.end[0])
+        and move.start[1] == pytest.approx(move.end[1])
+        for move in result.moves
+        if move.motion == "rapid" and abs(move.start[2] - move.end[2]) > 1e-9
+    )
     assert any("Спиральный заход" in warning for warning in result.warnings)
 
 
