@@ -32,6 +32,10 @@ def make_lathe_controls():
         "turning_groove_width": 3.0,
         "turning_groove_count": 1.0,
         "turning_groove_pitch": 8.0,
+        "turning_thread_pitch": 1.5,
+        "turning_thread_length": 20.0,
+        "turning_thread_min_depth": 0.05,
+        "turning_thread_finishing_passes": 2.0,
         "turning_feed": 180.0,
         "turning_rpm": 900.0,
         "turning_clearance": 5.0,
@@ -46,9 +50,16 @@ def make_lathe_controls():
     strategy.addItem("OD", "turning_od")
     strategy.addItem("Facing", "turning_facing")
     strategy.addItem("Grooving", "turning_grooving")
+    strategy.addItem("Threading", "turning_threading")
     face = QComboBox()
     face.addItem("Front", "front")
     face.addItem("Back", "back")
+    g76_increment = QComboBox()
+    g76_increment.addItem("Unset", None)
+    g76_increment.addItem("0.001", 0.001)
+    g76_increment.addItem("0.0001", 0.0001)
+    g76_increment.setCurrentIndex(1)
+    controls["turning_g76_input_increment"] = g76_increment
     controls["turning_strategy_combo"] = strategy
     controls["turning_face_combo"] = face
     return machine, controls
@@ -1343,3 +1354,28 @@ def test_apply_turning_grooving_parameters_restores_strategy_and_axial_band(qapp
     assert instance.turning_groove_pitch.value() == pytest.approx(9.0)
     assert instance.turning_g75_input_increment.currentData() == pytest.approx(0.0001)
     assert instance.turning_g75_return.value() == pytest.approx(0.75)
+
+
+def test_threading_operation_parameters_are_captured_and_restored(qapp):
+    machine, controls = make_lathe_controls()
+    strategy = controls["turning_strategy_combo"]
+    strategy.setCurrentIndex(strategy.findData("turning_threading"))
+    instance = SimpleNamespace(machine_type=machine, **controls)
+
+    captured = MainWindow.capture_operation_parameters(instance)
+    assert captured["turning_strategy"] == "turning_threading"
+    assert captured["thread_pitch_mm"] == pytest.approx(1.5)
+    assert captured["thread_length_mm"] == pytest.approx(20.0)
+    assert captured["thread_min_cut_depth_mm"] == pytest.approx(0.05)
+    assert captured["thread_finishing_passes"] == 2
+    assert captured["g76_input_increment_mm"] == pytest.approx(0.001)
+
+    operation = make_operation_record(
+        "turning_threading", captured, "custom_metric_thread",
+        "ISO M20x1.5", "thread-ui-restore",
+    )
+    MainWindow.apply_operation_parameters(instance, operation)
+    assert strategy.currentData() == "turning_threading"
+    assert instance.turning_thread_pitch.value() == pytest.approx(1.5)
+    assert instance.turning_thread_length.value() == pytest.approx(20.0)
+    assert instance.turning_g76_input_increment.currentData() == pytest.approx(0.001)

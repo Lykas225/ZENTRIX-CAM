@@ -191,3 +191,35 @@ def test_facing_entry_mode_round_trips_and_rejects_unknown_value():
     with pytest.raises(ValueError, match="facing_entry_mode"):
         make_operation_record("facing", {"facing_entry_mode": "helix"}, "em10")
 
+
+
+def test_external_thread_operation_record_is_serializable_and_duplicateable():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    original = make_operation_record(
+        "turning_threading",
+        {
+            "target_diameter_mm": 20.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "thread_pitch_mm": 1.5,
+            "thread_length_mm": 20.0,
+            "thread_min_cut_depth_mm": 0.05,
+            "thread_finishing_passes": 2,
+            "g76_input_increment_mm": 0.001,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+            "turning_strategy": "turning_threading",
+        },
+        "custom_metric_thread",
+        "ISO M20x1.5",
+        "thread-record-1",
+    )
+    restored = normalize_operation_records([original])[0]
+    duplicate = duplicate_operation_record(restored)
+    assert restored["operation_type"] == "turning_threading"
+    assert restored["strategy"] == "od_threading"
+    assert restored["parameters"]["thread_pitch_mm"] == pytest.approx(1.5)
+    assert restored["parameters"]["g76_input_increment_mm"] == pytest.approx(0.001)
+    assert duplicate["id"] != restored["id"]
+    assert duplicate["parameters"] == restored["parameters"]

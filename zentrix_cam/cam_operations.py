@@ -16,6 +16,7 @@ STRATEGY_IDS = {
     "turning_facing": "turning_facing",
     "turning_id": "id_boring",
     "turning_grooving": "od_grooving",
+    "turning_threading": "od_threading",
     "facing": "face_raster",
     "pocket": "rectangular_pocket",
     "circular_pocket": "circular_pocket",
@@ -74,14 +75,19 @@ _TURNING_NUMERIC_PARAMETER_RANGES = {
     "groove_pitch_mm": (0.1, 100000.0),
     "g75_input_increment_mm": (0.0001, 0.01),
     "g75_return_mm": (0.001, 10.0),
+    "thread_pitch_mm": (0.1, 100.0),
+    "thread_length_mm": (0.1, 100000.0),
+    "thread_min_cut_depth_mm": (0.001, 1000.0),
+    "g76_input_increment_mm": (0.0001, 0.01),
 }
 _TURNING_INTEGER_PARAMETER_RANGES = {
     "spindle_rpm": (1, 100000),
     "groove_count": (1, 50),
+    "thread_finishing_passes": (0, 9),
 }
 _TURNING_ENUM_PARAMETER_VALUES = {
     "turning_face": frozenset({"front", "back"}),
-    "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving"}),
+    "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"}),
 }
 _MILLING_ENUM_PARAMETER_VALUES = {
     "contour_mode": frozenset({"external", "internal"}),
@@ -91,7 +97,7 @@ _MILLING_ENUM_PARAMETER_VALUES = {
     "drill_pattern_mode": frozenset({"rectangular", "circular"}),
 }
 _MILLING_BOOLEAN_PARAMETER_FIELDS = frozenset({"drill_peck_enabled"})
-TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving"})
+TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"})
 
 
 def validate_operation_parameters(
@@ -153,6 +159,27 @@ def validate_operation_parameters(
         if not isinstance(value, str) or value not in allowed_values:
             raise ValueError(f"Некорректное значение параметра операции {field}: {value!r}.")
 
+    if is_turning and operation_type == "turning_threading":
+        pitch = parameters.get("thread_pitch_mm")
+        length = parameters.get("thread_length_mm")
+        minimum = parameters.get("thread_min_cut_depth_mm", 0.05)
+        first = parameters.get("radial_depth_per_pass_mm")
+        for field, value in (("thread_pitch_mm", pitch), ("thread_length_mm", length),
+                             ("thread_min_cut_depth_mm", minimum),
+                             ("radial_depth_per_pass_mm", first)):
+            if value is None or isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or float(value) <= 0:
+                raise ValueError(f"Для наружной резьбы задайте положительный параметр {field}.")
+        total_depth = 0.613435 * float(pitch)
+        if float(minimum) > min(float(first), total_depth) + 1e-9:
+            raise ValueError("Минимальная глубина резания резьбы не может превышать первый проход.")
+        input_increment = parameters.get("g76_input_increment_mm")
+        if input_increment is not None and input_increment not in (0.001, 0.0001, 0.01):
+            raise ValueError("Для G76 выберите шаг ввода CNC 0.001, 0.0001 или 0.01 мм.")
+        major = parameters.get("target_diameter_mm")
+        if major is None or isinstance(major, bool) or not isinstance(major, (int, float)):
+            raise ValueError("Для наружной резьбы задайте номинальный диаметр.")
+        if float(major) - 1.22687 * float(pitch) <= 0:
+            raise ValueError("Шаг резьбы слишком велик для заданного номинального диаметра.")
     if is_turning and operation_type == "turning_grooving":
         groove_count = parameters.get("groove_count", 1)
         if groove_count > 1:

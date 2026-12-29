@@ -8,7 +8,7 @@ from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.turning_operations import (
     generate_od_roughing_preview, generate_facing_turning_preview,
     generate_id_boring_preview,
-    generate_od_grooving_preview,
+    generate_od_grooving_preview, generate_od_threading_preview,
 )
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
@@ -637,4 +637,68 @@ def test_g75_rejects_toolpath_missing_one_configured_groove_position():
         generate_fanuc_turning_program(
             path, MACHINE_LIBRARY["lathe"], stock, origin,
             grooving_config(groove_count=2, groove_pitch_mm=8.0),
+        )
+
+
+def sample_external_thread():
+    model = SimpleNamespace(n_points=8, bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0))
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_od_threading_preview(
+        stock, major_diameter_mm=20.0, thread_pitch_mm=1.5, thread_length_mm=20.0,
+        radial_depth_per_pass_mm=0.5, thread_min_cut_depth_mm=0.05, finishing_passes=2,
+        feed_rate_mm_min=180.0, rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    return path, stock, get_wcs_origin(stock, mode="bottom_center")
+
+
+def external_thread_config(**overrides):
+    values = dict(
+        operation_mode="turning_threading", spindle_rpm=900,
+        thread_major_diameter_mm=20.0, thread_pitch_mm=1.5,
+        thread_length_mm=20.0, thread_min_cut_depth_mm=0.05,
+        g76_input_increment_mm=0.001, thread_finishing_passes=2,
+    )
+    values.update(overrides)
+    return FanucTurningPostConfig(**values)
+
+
+def test_fanuc_post_outputs_generic_two_block_g76_for_external_iso_thread():
+    path, stock, origin = sample_external_thread()
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin, external_thread_config(),
+    )
+    assert "GENERIC FANUC TWO-BLOCK G76 THREADING PREVIEW" in program
+    assert "(ISO METRIC EXTERNAL THREAD 60 DEG - NOT MACHINE VERIFIED)" in program
+    assert "G76 P020060 Q50 R0" in program
+    assert "G76 X18.16 Z22 R0 P920 Q500 F1.5" in program
+    assert "G01 Z22 F180" in program
+    assert program.endswith("M05\nM30\n%\n")
+
+
+def test_g76_requires_explicit_input_increment_and_representable_cut_depth():
+    path, stock, origin = sample_external_thread()
+    with pytest.raises(ValueError, match="шаг ввода CNC"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            external_thread_config(g76_input_increment_mm=None),
+        )
+    with pytest.raises(ValueError, match="не представимы"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            external_thread_config(thread_min_cut_depth_mm=0.0001, g76_input_increment_mm=0.001),
+        )
+
+
+def test_g76_rejects_wrong_nominal_diameter_and_length():
+    path, stock, origin = sample_external_thread()
+    with pytest.raises(ValueError, match="диаметр резьбы"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            external_thread_config(thread_major_diameter_mm=21.0),
+        )
+    with pytest.raises(ValueError, match="Длина G76"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            external_thread_config(thread_length_mm=41.0),
         )

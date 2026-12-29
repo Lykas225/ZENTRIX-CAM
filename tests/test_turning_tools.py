@@ -8,6 +8,7 @@ from zentrix_cam.turning_tools import (
     turning_tool_to_record,
     validate_turning_tool_limits,
     validate_grooving_tool,
+    validate_threading_tool,
 )
 
 
@@ -165,3 +166,13 @@ def test_turning_tool_record_rejects_coerced_numeric_values(field, value):
     record[field] = value
     with pytest.raises(ValueError):
         turning_tool_from_record(record)
+
+
+def test_builtin_external_threading_insert_is_available_and_type_checked():
+    tool = TURNING_TOOL_LIBRARY["turn_thread_16er_1p5"]
+    tool.validate()
+    validate_threading_tool(tool)
+    assert tool.insert_shape == "THREADING"
+    assert INSERT_SHAPES["THREADING"]
+    with pytest.raises(ValueError, match="THREADING"):
+        validate_threading_tool(TURNING_TOOL_LIBRARY["turn_cnmg_right"])

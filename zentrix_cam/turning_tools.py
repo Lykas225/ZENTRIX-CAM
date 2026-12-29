@@ -20,6 +20,7 @@ INSERT_SHAPES = {
     "DCMT": "Ромб 55° позитивная",
     "VCMT": "Ромб 35° позитивная",
     "GROOVING": "Канавочная пластина",
+    "THREADING": "Резьбовая пластина 60° (ISO metric)",
 }
 TOOL_HANDS = {"right", "left", "neutral"}
 
@@ -239,6 +240,24 @@ TURNING_TOOL_LIBRARY = {
         max_feed_mm_min=1200.0,
         holder_model="SCLCR 1212 · generic",
     ),
+    "turn_thread_16er_1p5": TurningToolDefinition(
+        tool_id="turn_thread_16er_1p5",
+        name="Наружная резьбовая пластина 16ER 1.5 ISO",
+        insert_code="16ER 1.5 ISO",
+        insert_shape="THREADING",
+        hand="right",
+        nose_radius_mm=0.1,
+        inscribed_circle_mm=9.525,
+        insert_thickness_mm=3.18,
+        clearance_angle_deg=0.0,
+        holder_width_mm=16.0,
+        holder_height_mm=16.0,
+        holder_length_mm=100.0,
+        orientation_code=3,
+        max_rpm=3000,
+        max_feed_mm_min=2500.0,
+        holder_model="SER 1616H16 · generic",
+    ),
 }
 
 
@@ -306,6 +325,13 @@ def validate_grooving_tool(
             f"Ширина канавки ({requested_width:.3f} мм) не совпадает с режущей шириной "
             f"инструмента ({tool.cutting_width_mm:.3f} мм)."
         )
+
+
+def validate_threading_tool(tool: TurningToolDefinition) -> None:
+    """Require a dedicated 60-degree metric threading insert."""
+    tool.validate()
+    if tool.insert_shape != "THREADING":
+        raise ValueError("Для наружной резьбы выберите отдельную резьбовую пластину THREADING.")
 
 
 def validate_turning_tool_limits(

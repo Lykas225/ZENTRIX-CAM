@@ -16,7 +16,7 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 
 _TOL = 1e-7
-_SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving"}
+_SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"}
 
 
 @dataclass(frozen=True)
@@ -270,6 +270,35 @@ def simulate_turning_stock_sequence(
                 cut_count += 1
                 continue
 
+            if operation_type == "turning_threading":
+                raw_major = operation_parameters.get("target_diameter_mm")
+                raw_pitch = operation_parameters.get("thread_pitch_mm")
+                raw_length = operation_parameters.get("thread_length_mm")
+                if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (raw_major, raw_pitch, raw_length)):
+                    raise ValueError(f"Операция {operation_index}: для резьбы задайте диаметр, шаг и длину.")
+                try:
+                    major, pitch, length = float(raw_major), float(raw_pitch), float(raw_length)
+                except (OverflowError, TypeError, ValueError):
+                    raise ValueError(f"Операция {operation_index}: параметры резьбы некорректны.") from None
+                if not all(math.isfinite(v) for v in (major, pitch, length)) or min(major, pitch, length) <= 0 or length > model_zmax - model_zmin + _TOL:
+                    raise ValueError(f"Операция {operation_index}: параметры резьбы выходят за CAD-границы.")
+                major_radius = major / 2.0
+                expected_major = stock_radius - float(getattr(stock, "allowance", 0.0))
+                root_radius = major_radius - 0.613435 * pitch
+                if abs(major_radius - expected_major) > 0.001 or root_radius <= 0:
+                    raise ValueError(f"Операция {operation_index}: номинальный диаметр или корень резьбы некорректны.")
+                expected_end = model_zmin + length
+                if abs(dx) > _TOL or abs(dz) <= _TOL or abs(sz - (model_zmin - float(operation_parameters.get("safe_clearance_mm", 5.0)))) > 1e-5 or abs(ez - expected_end) > 1e-5 or ez <= sz:
+                    raise ValueError(f"Операция {operation_index}, движение {move_index}: осевой проход резьбы не совпадает с заданной длиной.")
+                radius = (sx + ex) / 2.0 - center_x
+                if radius < root_radius - 0.001 or radius > major_radius + 0.001:
+                    raise ValueError(f"Операция {operation_index}: радиус прохода выходит за профиль резьбы.")
+                mask = (z_values >= model_zmin - _TOL) & (z_values <= expected_end + _TOL)
+                if np.any(mask):
+                    outer[mask] = np.minimum(outer[mask], root_radius)
+                    cut_count += 1
+                continue
+
             if operation_type == "turning_od":
                 if abs(dx) > _TOL or abs(dz) <= _TOL:
                     continue
@@ -354,6 +383,7 @@ def simulate_turning_stock_sequence(
             "Исходное отверстие для ID-расточки берётся из введённых пользователем параметров; CAD-отверстия автоматически не распознаются.",
             "Не моделируются радиус вершины пластины, державка, револьвер, патрон, кулачки, задняя бабка и кинематика станка.",
             "Ширина наружной канавки берётся из ручного параметра; режущая кромка не моделируется.",
+            "Резьба показывается осесимметрично по диаметру впадин; винтовая поверхность и шаг витка геометрически не моделируются.",
             "Это визуализация снятия материала, а не непрерывная проверка столкновений или безопасный машинный симулятор.",
         ),
     )
