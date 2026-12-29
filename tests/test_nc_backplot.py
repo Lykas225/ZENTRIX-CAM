@@ -708,3 +708,18 @@ def test_main_window_loads_turning_nc_backplot_and_applies_wcs(qapp, tmp_path, m
     assert cut.end == pytest.approx(tuple(
         raw_cut.end[axis] + offset[axis] for axis in range(3)
     ))
+
+
+def test_main_window_nc_backplot_note_describes_limited_g75_g76_support(qapp):
+    window = MainWindow()
+    try:
+        note = window.nc_backplot_note.text()
+        assert "двухблочные G75/G76" in note
+        assert "радиальной огибающей" in note
+        assert "диаметра впадин" in note
+        assert "винтовая линия" in note
+        assert "G71–G74" in note
+        assert "не моделируются" in note
+    finally:
+        window.close()
+        qapp.processEvents()
