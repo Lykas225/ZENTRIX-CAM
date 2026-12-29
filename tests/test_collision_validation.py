@@ -175,6 +175,35 @@ def test_mesh_collision_ignores_distant_closed_mesh():
     assert report.is_clear
 
 
+def test_mesh_collision_rejects_excessive_sample_budget_without_coarsening_density():
+    from dataclasses import replace
+    import pyvista as pv
+
+    tiny_tool = replace(TOOL_LIBRARY["em6"], diameter_mm=1e-8)
+    obstacle = MeshObstacle("small", "Препятствие", pv.Cube())
+    with pytest.raises(ValueError, match="слишком объёмная"):
+        check_mesh_collisions(
+            make_path(start=(-5, 0, 0), end=(5, 0, 0)),
+            tiny_tool,
+            [obstacle],
+            holder_diameter_mm=20,
+            holder_length_mm=30,
+        )
+
+
+def test_mesh_collision_with_no_obstacles_reports_that_no_geometry_was_checked():
+    report = check_mesh_collisions(
+        make_path(),
+        TOOL_LIBRARY["em6"],
+        [],
+        holder_diameter_mm=20,
+        holder_length_mm=30,
+    )
+    assert report.is_clear
+    assert report.checked_moves == 1
+    assert any("не выполнялась" in warning for warning in report.warnings)
+
+
 def test_mesh_collision_rejects_open_surface():
     import pyvista as pv
 

@@ -17,6 +17,10 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 _TOL = 1e-7
 
+# Bound discrete 3D collision work so malformed/small tools cannot freeze the UI.
+_MAX_MESH_COLLISION_POSES = 100_000
+_MAX_MESH_INTERSECTION_TESTS = 200_000
+
 
 def _finite_number(value, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -405,8 +409,11 @@ def check_mesh_collisions(
         capping=True,
     ).triangulate()
 
-    issues = []
-    checked_poses = 0
+    # Validate the complete path and estimate the worst-case VTK workload before
+    # constructing translated meshes. Never reduce the sample density to fit a
+    # budget: an over-budget check must fail visibly rather than report a false clear.
+    planned_moves = []
+    total_poses = 0
     for move_index, move in enumerate(toolpath.moves, start=1):
         try:
             start = tuple(_finite_number(v, "Координата движения") for v in move.start)
@@ -421,7 +428,63 @@ def check_mesh_collisions(
         distance = math.dist(start, end)
         if not math.isfinite(distance):
             raise ValueError(f"Движение {move_index}: длина перемещения выходит за числовой диапазон.")
-        sample_count = max(1, int(math.ceil(distance / sample_step)))
+        if prepared:
+            raw_sample_count = distance / sample_step
+            if not math.isfinite(raw_sample_count):
+                raise ValueError(
+                    "Проверка 3D-столкновений слишком объёмная: шаг дискретизации "
+                    "слишком мал для этой траектории."
+                )
+            sample_count = max(1, int(math.ceil(raw_sample_count)))
+            total_poses += sample_count + 1
+            estimated_tests = total_poses * len(prepared) * 2
+            if (
+                total_poses > _MAX_MESH_COLLISION_POSES
+                or estimated_tests > _MAX_MESH_INTERSECTION_TESTS
+            ):
+                raise ValueError(
+                    "Проверка 3D-столкновений слишком объёмная: требуется до "
+                    f"{total_poses} дискретных положений и {estimated_tests} "
+                    "проверок пересечения; пределы — "
+                    f"{_MAX_MESH_COLLISION_POSES} положений и "
+                    f"{_MAX_MESH_INTERSECTION_TESTS} проверок. "
+                    "Шаг дискретизации не увеличивался автоматически. "
+                    "Разделите траекторию на части или упростите модель проверки."
+                )
+        else:
+            sample_count = 0
+        planned_moves.append((move_index, start, end, sample_count))
+
+    if not prepared:
+        return CollisionReport(
+            checked_moves=len(toolpath.moves),
+            issues=(),
+            warnings=(
+                "3D-препятствия не заданы: геометрическая проверка пересечений не выполнялась; "
+                "результат не подтверждает отсутствие столкновений.",
+            ),
+        )
+
+    cutter_unit = pv.Cylinder(
+        center=(0.0, 0.0, stickout / 2.0),
+        direction=(0.0, 0.0, 1.0),
+        radius=cutter_radius,
+        height=max(stickout, 1e-4),
+        resolution=32,
+        capping=True,
+    ).triangulate()
+    holder_unit = pv.Cylinder(
+        center=(0.0, 0.0, holder_length / 2.0),
+        direction=(0.0, 0.0, 1.0),
+        radius=holder_radius,
+        height=holder_length,
+        resolution=32,
+        capping=True,
+    ).triangulate()
+
+    issues = []
+    checked_poses = 0
+    for move_index, start, end, sample_count in planned_moves:
         move_reported = set()
         for sample_index in range(sample_count + 1):
             t = sample_index / sample_count
