@@ -249,6 +249,31 @@ def test_circular_pocket_generates_connected_concentric_rings():
             assert math.hypot(move.end[0], move.end[1]) <= 7.0 + 1e-8
 
 
+def test_circular_pocket_helical_entry_is_continuous_and_descends_over_one_turn():
+    result = generate_circular_pocket_toolpath(
+        stock(), TOOL_LIBRARY["em6"], diameter_mm=20,
+        total_depth_mm=1.0, depth_per_pass_mm=0.5,
+        entry_mode="helix",
+    )
+    helical = [
+        move for move in result.moves
+        if move.motion == "cut" and abs(move.start[2] - move.end[2]) > 1e-9
+        and math.hypot(move.end[0] - move.start[0], move.end[1] - move.start[1]) > 1e-9
+    ]
+    assert len(helical) > 24
+    assert all(move.end[2] < move.start[2] for move in helical)
+    assert all(previous.end == pytest.approx(current.start)
+               for previous, current in zip(result.moves, result.moves[1:]))
+    assert any("Спиральный заход" in warning for warning in result.warnings)
+
+
+def test_circular_pocket_rejects_unknown_entry_mode():
+    with pytest.raises(ValueError, match="vertical или helix"):
+        generate_circular_pocket_toolpath(
+            stock(), TOOL_LIBRARY["em6"], entry_mode="ramp",
+        )
+
+
 def test_circular_pocket_checks_full_envelope_inside_stock():
     with pytest.raises(ValueError, match="полного радиуса"):
         generate_circular_pocket_toolpath(
