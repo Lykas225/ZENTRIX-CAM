@@ -79,12 +79,12 @@ def test_validator_rejects_xy_rapid_below_safe_clearance():
         validate(path, stock, tool)
 
 
-def test_validator_rejects_diagonal_cut_move():
+def test_validator_accepts_downward_linear_xyz_ramp_cut_move():
     stock = make_stock()
     tool = TOOL_LIBRARY["em6"]
     top = stock.bounds[5]
     path = ToolpathResult(
-        name="synthetic",
+        name="linear-ramp",
         moves=(ToolpathMove((0, 0, top + 5), (1, 0, top - 0.5), "cut", 100),),
         pass_levels_mm=(top - 0.5,),
         lane_count=1,
@@ -92,8 +92,40 @@ def test_validator_rejects_diagonal_cut_move():
         estimated_time_seconds=1,
         warnings=(),
     )
-    with pytest.raises(ValueError, match="одновременно меняет Z и X/Y"):
+    validate(path, stock, tool)
+
+
+def test_validator_rejects_upward_linear_xyz_cut_move():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    top = stock.bounds[5]
+    path = ToolpathResult(
+        name="rising-ramp",
+        moves=(ToolpathMove((0, 0, top - 0.5), (1, 0, top), "cut", 100),),
+        pass_levels_mm=(top,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="идти вниз по Z"):
         validate(path, stock, tool)
+
+
+def test_validator_accepts_generated_facing_ramp_path():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em10"]
+    path = generate_facing_toolpath(
+        stock, tool, total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        feed_rate_mm_min=500, safe_clearance_mm=5, entry_mode="ramp",
+    )
+    validate(path, stock, tool)
+    assert any(
+        move.motion == "cut"
+        and abs(move.end[0] - move.start[0]) > 1e-9
+        and abs(move.end[2] - move.start[2]) > 1e-9
+        for move in path.moves
+    )
 
 
 def test_validator_rejects_downward_rapid_move():

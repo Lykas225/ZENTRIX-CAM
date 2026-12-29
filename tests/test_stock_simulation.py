@@ -125,19 +125,68 @@ def test_simulation_rejects_cylindrical_stock():
         simulate_2p5d_stock_removal(stock, TOOL_LIBRARY["em6"], path)
 
 
-def test_simulation_rejects_unsupported_diagonal_cut():
+def test_simulation_interpolates_ramp_height_along_xy_segment():
     stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    top = stock.bounds[5]
     path = ToolpathResult(
-        name="diagonal",
-        moves=(ToolpathMove((0, 0, 22), (1, 0, 21), "cut", 100),),
-        pass_levels_mm=(21,),
+        name="linear-ramp",
+        moves=(ToolpathMove((-5, 0, top), (5, 0, top - 1.0), "cut", 100),),
+        pass_levels_mm=(top - 1.0,),
         lane_count=1,
         stepover_mm=0,
         estimated_time_seconds=1,
         warnings=(),
     )
-    with pytest.raises(ValueError, match="наклонная"):
-        simulate_2p5d_stock_removal(stock, TOOL_LIBRARY["em6"], path)
+
+    result = simulate_2p5d_stock_removal(
+        stock, tool, path, resolution_mm=0.5,
+    )
+    row = int(np.argmin(np.abs(result.y_values_mm)))
+    start_x = int(np.argmin(np.abs(result.x_values_mm - (-5.0))))
+    middle_x = int(np.argmin(np.abs(result.x_values_mm)))
+    end_x = int(np.argmin(np.abs(result.x_values_mm - 5.0)))
+
+    assert result.height_map_mm[row, start_x] == pytest.approx(top)
+    assert result.height_map_mm[row, middle_x] == pytest.approx(top - 0.5)
+    assert result.height_map_mm[row, end_x] == pytest.approx(top - 1.0)
+    assert result.removed_volume_mm3 > 0
+    assert any("Наклонных линейных проходов обработано: 1" in warning
+               for warning in result.warnings)
+
+
+def test_generated_facing_ramp_path_runs_through_heightfield_simulation():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em10"]
+    top = stock.bounds[5]
+    path = generate_facing_toolpath(
+        stock, tool, total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        feed_rate_mm_min=500, safe_clearance_mm=5, entry_mode="ramp",
+    )
+    result = simulate_2p5d_stock_removal(
+        stock, tool, path, resolution_mm=0.5,
+    )
+
+    assert result.removed_volume_mm3 > 0
+    assert float(result.height_map_mm.min()) == pytest.approx(top - 0.5)
+    assert any("Наклонных линейных проходов обработано:" in warning
+               for warning in result.warnings)
+
+
+def test_drilling_simulation_rejects_xy_ramp_move():
+    stock = make_stock()
+    top = stock.bounds[5]
+    path = ToolpathResult(
+        name="invalid-diagonal-drill",
+        moves=(ToolpathMove((-5, 0, top), (5, 0, top - 1.0), "cut", 100),),
+        pass_levels_mm=(top - 1.0,),
+        lane_count=1,
+        stepover_mm=0,
+        estimated_time_seconds=1,
+        warnings=(),
+    )
+    with pytest.raises(ValueError, match="строго по Z"):
+        simulate_2p5d_stock_removal(stock, TOOL_LIBRARY["drill8"], path)
 
 
 def test_simulation_caps_grid_size_and_rejects_invalid_resolution():

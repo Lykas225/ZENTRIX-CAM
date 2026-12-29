@@ -164,11 +164,8 @@ def validate_toolpath_result(
                 raise ValueError(
                     f"Подача в движении {index} превышает предел инструмента или станка ({feed_limit:.1f} мм/мин)."
                 )
-            if changed_xy and changed_z:
-                raise ValueError(
-                    f"Движение резания {index} одновременно меняет Z и X/Y; "
-                    "наклонный заход в этой версии не поддерживается."
-                )
+            # Linear feed interpolation in X/Y/Z is supported for shallow ramp entry.
+            # Upward Z cutting remains prohibited by the check below.
             if not changed_xy and not changed_z:
                 raise ValueError(f"Движение резания {index} имеет нулевую длину.")
             if changed_z:

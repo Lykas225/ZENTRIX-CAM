@@ -1,9 +1,10 @@
 """Height-field preview of material remaining in rectangular 2.5D stock.
 
 This is a discretized visualization of a flat-end mill's swept footprint.
-It is not a boundary-representation stock model, collision check, or machine
-simulation. Grid cells are only lowered when their full half-diagonal fits
-inside the cutter radius, so the preview intentionally leaves a conservative
+Linear XYZ feed moves are represented by interpolating the cutter-bottom height
+along their XY segment. It is not a boundary-representation stock model,
+collision check, or machine simulation. Grid cells are only lowered when their
+full half-diagonal fits inside the cutter radius, leaving a conservative
 residual fringe near the edge of the swept footprint.
 """
 from __future__ import annotations
@@ -46,7 +47,7 @@ def simulate_2p5d_stock_removal(
     initial_height_map: np.ndarray | None = None,
     drill_point_angle_deg: float = 118.0,
 ) -> StockSimulationResult:
-    """Approximate remaining stock from flat-end-mill paths or drilled holes."""
+    """Approximate remaining stock from flat-end-mill paths, ramps, or drilled holes."""
     tool.validate()
     if stock.kind != "block":
         raise ValueError("Высотная визуализация первой версии поддерживает только прямоугольную заготовку.")
@@ -129,6 +130,7 @@ def simulate_2p5d_stock_removal(
     x_tol = max(dx, 1.0) * 1e-6
     y_tol = max(dy, 1.0) * 1e-6
     cut_segments = 0
+    ramp_segment_count = 0
     removed_nodes = 0
 
     for index, move in enumerate(toolpath.moves, start=1):
@@ -154,9 +156,7 @@ def simulate_2p5d_stock_removal(
             if not z_changed or ez >= sz - _TOL:
                 raise ValueError(f"Движение {index}: ход сверления должен быть вертикальным и направленным вниз.")
         elif xy_changed and z_changed:
-            raise ValueError(
-                f"Движение {index}: наклонная 3D-резка не поддерживается высотной моделью."
-            )
+            ramp_segment_count += 1
         if min(sz, ez) < zmin - _TOL:
             raise ValueError(f"Движение {index}: резание уходит ниже нижней границы заготовки.")
         # Vertical approach moves are tagged as cut by the path generators, but
@@ -189,6 +189,7 @@ def simulate_2p5d_stock_removal(
         vx, vy = ex - sx, ey - sy
         length_squared = vx * vx + vy * vy
         if length_squared <= _TOL * _TOL:
+            projection = np.zeros_like(local_x)
             closest_x = np.full_like(local_x, sx)
             closest_y = np.full_like(local_y, sy)
         else:
@@ -212,7 +213,14 @@ def simulate_2p5d_stock_removal(
             )
             np.minimum(local_heights, drill_floor, out=local_heights, where=mask)
         else:
-            np.minimum(local_heights, min(clipped_sz, clipped_ez), out=local_heights, where=mask)
+            if xy_changed:
+                # A ramp lowers the tool bottom linearly along the XY segment.
+                # Use the original Z endpoints and clip only against stock top,
+                # so any part of the move above the stock removes no material.
+                cut_floor = np.minimum(sz + projection * (ez - sz), zmax)
+            else:
+                cut_floor = min(clipped_sz, clipped_ez)
+            np.minimum(local_heights, cut_floor, out=local_heights, where=mask)
         removed_nodes += int(np.count_nonzero(local_heights < before - _TOL))
         cut_segments += 1
 
@@ -252,6 +260,11 @@ def simulate_2p5d_stock_removal(
                 if tool.kind == "drill"
                 else "Моделируется только плоская концевая фреза; державка, тиски и столкновения не моделируются."
             ),
+        ) + (
+            (
+                f"Наклонных линейных проходов обработано: {ramp_segment_count}. Высота резания интерполируется вдоль XY-отрезка; это упрощённая 2.5D-аппроксимация."
+            ,) if ramp_segment_count else ()
+        ) + (
             "CAD-геометрия не вычитается из этой сетки. Это не симуляция полного объёма материала и не проверка безопасности станка.",
         ),
     )
