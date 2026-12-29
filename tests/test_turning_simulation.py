@@ -7,7 +7,10 @@ import pytest
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
-from zentrix_cam.turning_operations import generate_od_threading_preview, generate_od_parting_preview
+from zentrix_cam.turning_operations import (
+    generate_od_threading_preview, generate_od_parting_preview,
+    generate_od_roughing_preview,
+)
 
 
 def cylindrical_stock():
@@ -447,3 +450,30 @@ def test_parting_preview_preserves_exact_gap_boundaries_within_sample_budget():
             resolution_mm=0.25,
             max_z_samples=5,
         )
+
+
+def test_tapered_od_simulation_matches_both_stock_face_diameters():
+    stock = cylindrical_stock()
+    path = generate_od_roughing_preview(
+        stock,
+        target_diameter_mm=30.0,
+        target_diameter_rear_mm=31.0,
+        radial_depth_per_pass_mm=0.4,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    result = simulate_turning_stock_sequence(
+        stock, [(path, "turning_od", {})], resolution_mm=0.25,
+    )
+    front = int(np.argmin(np.abs(result.z_values_mm - stock.bounds[4])))
+    middle = int(np.argmin(np.abs(result.z_values_mm - (stock.bounds[4] + stock.bounds[5]) / 2.0)))
+    rear = int(np.argmin(np.abs(result.z_values_mm - stock.bounds[5])))
+    assert result.outer_radius_mm[front] == pytest.approx(15.0)
+    assert result.outer_radius_mm[middle] == pytest.approx(15.25)
+    assert result.outer_radius_mm[rear] == pytest.approx(15.5)
+    assert result.removed_volume_mm3 > 0
+    assert result.mesh.n_cells > 0

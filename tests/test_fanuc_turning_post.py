@@ -712,3 +712,25 @@ def test_g76_rejects_wrong_nominal_diameter_and_length():
 def test_turning_post_rejects_preview_only_parting_operation():
     with pytest.raises(ValueError, match="поддерживает OD"):
         make_program(FanucTurningPostConfig(operation_mode="turning_parting"))
+
+
+def test_generic_fanuc_turning_post_rejects_tapered_od_diagonal_cut():
+    stock = sample_turning()[1]
+    origin = get_wcs_origin(stock, mode="bottom_center")
+    taper = generate_od_roughing_preview(
+        stock,
+        target_diameter_mm=30.0,
+        target_diameter_rear_mm=31.0,
+        radial_depth_per_pass_mm=0.4,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    with pytest.raises(ValueError, match="отдельные осевые"):
+        generate_fanuc_turning_program(
+            taper, MACHINE_LIBRARY["lathe"], stock, origin,
+            FanucTurningPostConfig(),
+        )

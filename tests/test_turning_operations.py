@@ -539,3 +539,96 @@ def test_od_parting_preview_generates_radial_passes_to_centreline():
 def test_od_parting_preview_rejects_invalid_axial_and_cutting_parameters(field, value, message):
     with pytest.raises(ValueError, match=message):
         make_od_parting(**{field: value})
+
+
+def test_od_taper_preview_generates_parallel_connected_multi_pass_profiles():
+    stock = cylindrical_stock()
+    result = generate_od_roughing_preview(
+        stock,
+        target_diameter_mm=30.0,
+        target_diameter_rear_mm=31.0,
+        radial_depth_per_pass_mm=0.4,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    stock_radius = stock.dimensions[0] / 2.0
+    assert result.name.startswith("Наружное коническое точение OD")
+    assert result.lane_count == len(cuts) >= 2
+    assert result.pass_levels_mm[-1] == pytest.approx(15.25)
+    assert all(move.end[0] > move.start[0] for move in cuts)
+    assert all(move.end[2] > move.start[2] for move in cuts)
+    assert all(move.start[2] == pytest.approx(stock.bounds[4]) for move in cuts)
+    assert all(move.end[2] == pytest.approx(stock.bounds[5]) for move in cuts)
+    front_depths = [stock_radius - (move.start[0] - stock.center[0]) for move in cuts]
+    rear_depths = [stock_radius - (move.end[0] - stock.center[0]) for move in cuts]
+    assert all(0 < depth <= 0.4 + 1e-9 for depth in front_depths)
+    assert all(0 < depth <= 0.4 + 1e-9 for depth in rear_depths)
+    assert any("диагональные XZ" in warning and "NC-экспорт" in warning for warning in result.warnings)
+    assert all(a.end == pytest.approx(b.start) for a, b in zip(result.moves, result.moves[1:]))
+
+
+def test_od_taper_preview_finishing_pass_uses_both_endpoint_diameters_and_finish_feed():
+    stock = cylindrical_stock()
+    result = generate_od_roughing_preview(
+        stock,
+        target_diameter_mm=30.0,
+        target_diameter_rear_mm=31.0,
+        radial_depth_per_pass_mm=0.4,
+        finish_allowance_mm=0.2,
+        finish_feed_rate_mm_min=90.0,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    finish = cuts[-1]
+    assert finish.start[0] - stock.center[0] == pytest.approx(15.0)
+    assert finish.end[0] - stock.center[0] == pytest.approx(15.5)
+    assert finish.feed_rate_mm_min == pytest.approx(90.0)
+    assert all(move.feed_rate_mm_min == pytest.approx(180.0) for move in cuts[:-1])
+    assert result.pass_levels_mm[-1] == pytest.approx(15.25)
+    assert "чистовым проходом" in result.name
+
+
+def test_od_preview_equal_endpoint_diameters_matches_legacy_straight_geometry():
+    stock = cylindrical_stock()
+    options = dict(
+        target_diameter_mm=30.0,
+        radial_depth_per_pass_mm=0.4,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    legacy = generate_od_roughing_preview(stock, **options)
+    explicit_straight = generate_od_roughing_preview(
+        stock, target_diameter_rear_mm=30.0, **options,
+    )
+    assert explicit_straight.moves == legacy.moves
+    assert explicit_straight.pass_levels_mm == legacy.pass_levels_mm
+    assert explicit_straight.estimated_time_seconds == pytest.approx(legacy.estimated_time_seconds)
+    assert explicit_straight.lane_count == legacy.lane_count
+
+
+@pytest.mark.parametrize(
+    ("rear_diameter", "message"),
+    [
+        (True, "числовыми значениями"),
+        (float("nan"), "конечными числами"),
+        (20.0, "защитной границы"),
+        (40.0, "Чистовые диаметры"),
+    ],
+)
+def test_od_taper_preview_rejects_invalid_rear_diameter(rear_diameter, message):
+    with pytest.raises(ValueError, match=message):
+        make_preview(target_diameter_rear_mm=rear_diameter)

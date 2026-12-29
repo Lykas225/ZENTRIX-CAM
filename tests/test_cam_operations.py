@@ -51,6 +51,7 @@ def test_turning_od_operation_record_is_serializable_and_duplicateable():
         "turning_od",
         {
             "target_diameter_mm": 24.5,
+            "target_diameter_rear_mm": 26.0,
             "radial_depth_per_pass_mm": 0.4,
             "feed_rate_mm_min": 180.0,
             "spindle_rpm": 900,
@@ -69,6 +70,7 @@ def test_turning_od_operation_record_is_serializable_and_duplicateable():
     assert duplicate["operation_type"] == "turning_od"
     assert duplicate["tool_id"] == "turn_cnmg_right"
     assert duplicate["parameters"] == restored[0]["parameters"]
+    assert restored[0]["parameters"]["target_diameter_rear_mm"] == pytest.approx(26.0)
 
 
 def test_turning_od_finish_parameters_round_trip_with_operation_snapshot():
@@ -308,3 +310,24 @@ def test_circular_contour_operation_record_round_trips_and_validates_mode():
             {"circular_contour_chord_tolerance_mm": 0.0001},
             "em6",
         )
+
+
+def test_rear_diameter_parameter_is_restricted_to_turning_od():
+    with pytest.raises(ValueError, match="только для наружного точения OD"):
+        make_operation_record(
+            "turning_id",
+            {"target_diameter_rear_mm": 18.0},
+            "turn_ccmt_boring_right",
+        )
+
+
+def test_turning_od_rear_diameter_is_optional_for_legacy_records():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    legacy = make_operation_record(
+        "turning_od",
+        {"target_diameter_mm": 28.0},
+        "turn_cnmg_right",
+    )
+    restored = normalize_operation_records([legacy])[0]
+    assert "target_diameter_rear_mm" not in restored["parameters"]

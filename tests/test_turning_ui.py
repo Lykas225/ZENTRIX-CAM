@@ -23,6 +23,7 @@ def make_lathe_controls():
     machine.addItem("Токарный", "lathe")
     values = {
         "turning_target_diameter": 30.0,
+        "turning_target_diameter_rear": 30.0,
         "turning_radial_step": 0.5,
         "turning_finish_allowance": 0.0,
         "turning_finish_feed": 120.0,
@@ -83,6 +84,7 @@ def test_capture_turning_operation_parameters(qapp):
 
     assert result == {
         "target_diameter_mm": 30.0,
+        "target_diameter_rear_mm": 30.0,
         "radial_depth_per_pass_mm": 0.5,
         "initial_bore_diameter_mm": 8.0,
         "finish_allowance_mm": 0.0,
@@ -161,6 +163,7 @@ def test_apply_turning_operation_parameters(qapp):
     MainWindow.apply_operation_parameters(instance, operation)
 
     assert instance.turning_target_diameter.value() == pytest.approx(32.25)
+    assert instance.turning_target_diameter_rear.value() == pytest.approx(32.25)
     assert instance.turning_radial_step.value() == pytest.approx(0.35)
     assert instance.turning_finish_allowance.value() == pytest.approx(0.0)
     assert instance.turning_finish_feed.value() == pytest.approx(120.0)
@@ -1716,3 +1719,59 @@ def test_main_window_rejects_mixed_library_without_partial_import(qapp, tmp_path
     assert instance.custom_turning_tools == {}
     assert warnings
     assert "уже используется" in str(warnings[0][0][-1]).lower()
+
+
+def test_tapered_od_preview_persists_rear_diameter_and_builds_axisymmetric_profile(qapp):
+    machine, controls = make_lathe_controls()
+    controls["turning_target_diameter"].setValue(30.0)
+    controls["turning_target_diameter_rear"].setValue(31.0)
+    summary, status = QLabel(), QLabel()
+    stock = cylindrical_stock()
+    instance = SimpleNamespace(
+        stock_result=stock,
+        current_machine=lambda: MACHINE_LIBRARY["lathe"],
+        stock_simulation_result=None,
+        turning_simulation_result=None,
+        turning_simulation_error=None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=summary,
+        file_label=status,
+        refresh_project_tree=lambda: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        operation_records=[],
+        operation_count=0,
+        operation_toolpaths={},
+        selected_operation_id=None,
+        machine_type=machine,
+        **controls,
+    )
+    instance.capture_operation_parameters = lambda: MainWindow.capture_operation_parameters(instance)
+    MainWindow.calculate_turning_preview(instance)
+    record = instance.operation_records[0]
+    cuts = [move for move in instance.toolpath_result.moves if move.motion == "cut"]
+    assert record["operation_type"] == "turning_od"
+    assert record["parameters"]["target_diameter_rear_mm"] == pytest.approx(31.0)
+    assert all(move.end[0] > move.start[0] for move in cuts)
+    assert instance.turning_simulation_result is not None
+    sim = instance.turning_simulation_result
+    front = int(abs(sim.z_values_mm - stock.bounds[4]).argmin())
+    rear = int(abs(sim.z_values_mm - stock.bounds[5]).argmin())
+    assert sim.outer_radius_mm[front] == pytest.approx(15.0)
+    assert sim.outer_radius_mm[rear] == pytest.approx(15.5)
+    assert "NC-код не сформирован" in status.text()
+
+
+def test_taper_rear_diameter_is_visible_only_for_od_strategy(qapp):
+    window = MainWindow()
+    try:
+        assert window.turning_operation_group.layout().isRowVisible(window.turning_target_diameter_rear)
+        index = window.turning_strategy_combo.findData("turning_id")
+        assert index >= 0
+        window.turning_strategy_combo.setCurrentIndex(index)
+        assert not window.turning_operation_group.layout().isRowVisible(window.turning_target_diameter_rear)
+        index = window.turning_strategy_combo.findData("turning_od")
+        window.turning_strategy_combo.setCurrentIndex(index)
+        assert window.turning_operation_group.layout().isRowVisible(window.turning_target_diameter_rear)
+    finally:
+        window.close()
+        qapp.processEvents()
