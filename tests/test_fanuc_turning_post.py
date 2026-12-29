@@ -730,6 +730,26 @@ def test_fanuc_post_outputs_generic_two_block_g76_for_external_iso_thread():
     assert program.endswith("M05\nM30\n%\n")
 
 
+@pytest.mark.parametrize("field", ["program_number", "tool_number", "geometry_offset_number"])
+def test_g76_rejects_boolean_program_tool_and_offset_numbers(field):
+    path, stock, origin = sample_external_thread()
+    config = replace(external_thread_config(), **{field: True})
+    with pytest.raises(ValueError, match="целым числом"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin, config,
+        )
+
+
+@pytest.mark.parametrize("field", ["program_number", "tool_number", "geometry_offset_number"])
+def test_g76_rejects_non_integer_program_tool_and_offset_numbers(field):
+    path, stock, origin = sample_external_thread()
+    config = replace(external_thread_config(), **{field: "12"})
+    with pytest.raises(ValueError, match="целым числом"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin, config,
+        )
+
+
 def test_g76_requires_explicit_input_increment_and_representable_cut_depth():
     path, stock, origin = sample_external_thread()
     with pytest.raises(ValueError, match="шаг ввода CNC"):
