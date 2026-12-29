@@ -18,10 +18,10 @@
 
 | Criterion | Status | Evidence |
 |---|---|---|
-| AC-001 oversized cutter rejected before filter function | Test added | `test_3d_roughing_rejects_oversized_cutter_before_filter_allocation`; CI pending. |
-| AC-002 fitting 18 mm cutter generates a path | Test added | `test_3d_roughing_accepts_large_cutter_that_fits_stock_envelope`; CI pending. |
-| AC-003 existing 3D and toolpath tests pass | Passed | Linux full pytest suite 52481883710 succeeded on feadd6c. |
-| AC-004 full Windows portable workflow passes | Passed | Windows workflow 52481883621 passed CAM tests, four startup probes, PyInstaller, archive verification and packaged EXE smoke test. |
+| AC-001 oversized cutter rejected before filter function | Passed | `test_3d_roughing_rejects_oversized_cutter_before_filter_allocation`; full Linux run 52490043432 passed. |
+| AC-002 fitting 18 mm cutter generates a path | Passed | `test_3d_roughing_accepts_large_cutter_that_fits_stock_envelope`; full Linux run 52490043432 passed. |
+| AC-003 existing 3D and toolpath tests pass | Passed | Linux full pytest suite 52490043432: 779 tests passed on 03cc17b. |
+| AC-004 full Windows portable workflow passes | Passed | Windows workflow 52490043430 passed CAM tests, Qt/VTK startup checks, PyInstaller, archive verification and packaged EXE smoke-test on 03cc17b. |
 | AC-005 NC export remains blocked | Preserved by scope | No NC/export code is modified; existing regression suite must pass. |
 
 ## Root cause and residual limits
@@ -30,4 +30,4 @@ The filter padding radius was derived from any positive finite tool diameter. No
 
 This fix bounds the footprint relative to the stock before allocation. It does not improve the sampled height-field approximation, create a swept-volume simulation, or make the preview suitable for NC export. Physical machine prove-out remains outside the scope of this feature.
 
-**Convergence:** Software convergence complete. Linux full pytest 52481883710, CodeQL 52481883632, and Windows portable workflow 52481883621 succeeded on feadd6c. Artifact 18127343574 (ZENTRIX_CAM_Windows11_Portable, 195,532,855 bytes) uploaded successfully. Physical machine prove-out remains outside this feature.
+**Convergence:** Software convergence complete on commit 03cc17b. Linux full pytest 52490043432 (779 passed), CodeQL 52490043485, and Windows portable workflow 52490043430 succeeded. Artifact 18132385905 (ZENTRIX_CAM_Windows11_Portable, 195,552,963 bytes) uploaded successfully. Physical machine prove-out remains outside this feature.
