@@ -21,6 +21,7 @@ STRATEGY_IDS = {
     "facing": "face_raster",
     "pocket": "rectangular_pocket",
     "circular_pocket": "circular_pocket",
+    "circular_contour": "circular_contour",
     "contour": "rectangular_contour",
     "slot": "linear_slot",
     "drilling": "drilling_pattern",
@@ -41,6 +42,8 @@ _MILLING_NUMERIC_PARAMETER_RANGES = {
     "width_mm": (0.1, 100000.0),
     "height_mm": (0.1, 100000.0),
     "circular_pocket_diameter_mm": (0.1, 100000.0),
+    "circular_contour_diameter_mm": (0.1, 100000.0),
+    "circular_contour_chord_tolerance_mm": (0.001, 10.0),
     "contour_corner_radius_mm": (0.0, 100000.0),
     "slot_start_x_mm": (-100000.0, 100000.0),
     "slot_start_y_mm": (-100000.0, 100000.0),
@@ -97,6 +100,7 @@ _TURNING_ENUM_PARAMETER_VALUES = {
 }
 _MILLING_ENUM_PARAMETER_VALUES = {
     "contour_mode": frozenset({"external", "internal"}),
+    "circular_contour_mode": frozenset({"external", "internal"}),
     "pocket_entry_mode": frozenset({"vertical", "ramp"}),
     "circular_pocket_entry_mode": frozenset({"vertical", "helix"}),
     "facing_entry_mode": frozenset({"vertical", "ramp"}),

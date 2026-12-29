@@ -103,6 +103,7 @@ from zentrix_cam.fanuc_turning_post import (
 from zentrix_cam.nc_backplot import parse_zentrix_fanuc_nc
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
+    generate_circular_contour_toolpath,
     generate_circular_drilling_pattern_toolpath,
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
@@ -687,7 +688,7 @@ class MainWindow(QMainWindow):
         nc_form.addRow(self.export_nc_button)
         nc_note = QLabel(
             "Предварительный 3-осевой FANUC экспорт линейных движений G0/G1 для "
-            "торцевания, прямоугольного и круглого кармана, паза и простого массива отверстий. "
+            "торцевания, прямоугольного и круглого кармана, прямоугольного и кругового контуров, паза и массива отверстий. "
             "Без G81, компенсации радиуса и проверки конкретного станка; "
             "это не программа, разрешённая к запуску."
         )
@@ -725,6 +726,7 @@ class MainWindow(QMainWindow):
         self.operation_strategy.addItem("Торцевание", "facing")
         self.operation_strategy.addItem("Прямоугольный карман", "pocket")
         self.operation_strategy.addItem("Круговой карман", "circular_pocket")
+        self.operation_strategy.addItem("Круговой контур", "circular_contour")
         self.operation_strategy.addItem("Контур прямоугольника", "contour")
         self.operation_strategy.addItem("Прямолинейный паз", "slot")
         self.operation_strategy.addItem("Сверление: прямоугольный массив", "drilling")
@@ -759,6 +761,11 @@ class MainWindow(QMainWindow):
         self.pocket_width = self.make_spin(0.1, 100000, 30, 1, 3, " мм")
         self.pocket_height = self.make_spin(0.1, 100000, 20, 1, 3, " мм")
         self.circular_pocket_diameter = self.make_spin(0.1, 100000, 20, 1, 3, " мм")
+        self.circular_contour_diameter = self.make_spin(0.1, 100000, 30, 1, 3, " мм")
+        self.circular_contour_chord_tolerance = self.make_spin(0.001, 10, 0.05, 0.01, 3, " мм")
+        self.circular_contour_mode = QComboBox()
+        self.circular_contour_mode.addItem("Внешний круговой профиль", "external")
+        self.circular_contour_mode.addItem("Внутренний круговой профиль", "internal")
         self.contour_corner_radius = self.make_spin(0, 100000, 3, 0.5, 3, " мм")
         self.contour_mode = QComboBox()
         self.contour_mode.addItem("Внешний контур", "external")
@@ -801,6 +808,9 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Ширина кармана:", self.pocket_width)
         operation_form.addRow("Высота кармана:", self.pocket_height)
         operation_form.addRow("Диаметр круглого кармана:", self.circular_pocket_diameter)
+        operation_form.addRow("Диаметр кругового контура:", self.circular_contour_diameter)
+        operation_form.addRow("Режим кругового контура:", self.circular_contour_mode)
+        operation_form.addRow("Допуск хорды окружности:", self.circular_contour_chord_tolerance)
         operation_form.addRow("Заход при торцевании:", self.facing_entry_mode)
         operation_form.addRow("Тип контура:", self.contour_mode)
         operation_form.addRow("Радиус углов контура:", self.contour_corner_radius)
@@ -835,7 +845,9 @@ class MainWindow(QMainWindow):
             self.depth_per_pass, self.safe_clearance, self.spindle_rpm,
             self.feed_rate, self.feature_center_x, self.feature_center_y,
             self.pocket_width, self.pocket_height,
-            self.circular_pocket_diameter, self.contour_corner_radius,
+            self.circular_pocket_diameter, self.circular_contour_diameter,
+            self.circular_contour_mode, self.circular_contour_chord_tolerance,
+            self.contour_corner_radius,
             self.contour_mode, self.facing_entry_mode, self.pocket_entry_mode, self.circular_pocket_entry_mode, self.slot_start_x, self.slot_start_y,
             self.slot_end_x, self.slot_end_y, self.drill_columns,
             self.drill_rows, self.drill_spacing_x, self.drill_spacing_y,
@@ -2661,11 +2673,14 @@ class MainWindow(QMainWindow):
             self.stepover: strategy in {"facing", "pocket", "circular_pocket", "roughing_3d"},
             self.facing_entry_mode: strategy == "facing",
             self.depth_per_pass: strategy != "drilling",
-            self.feature_center_x: strategy in {"pocket", "circular_pocket", "contour"},
-            self.feature_center_y: strategy in {"pocket", "circular_pocket", "contour"},
+            self.feature_center_x: strategy in {"pocket", "circular_pocket", "contour", "circular_contour"},
+            self.feature_center_y: strategy in {"pocket", "circular_pocket", "contour", "circular_contour"},
             self.pocket_width: strategy in {"pocket", "contour"},
             self.pocket_height: strategy in {"pocket", "contour"},
             self.circular_pocket_diameter: strategy == "circular_pocket",
+            self.circular_contour_diameter: strategy == "circular_contour",
+            self.circular_contour_mode: strategy == "circular_contour",
+            self.circular_contour_chord_tolerance: strategy == "circular_contour",
             self.contour_mode: strategy == "contour",
             self.contour_corner_radius: strategy == "contour",
             self.slot_start_x: strategy == "slot",
@@ -3400,6 +3415,16 @@ class MainWindow(QMainWindow):
                     diameter_mm=self.circular_pocket_diameter.value(),
                     stepover_percent=self.stepover.value(),
                     entry_mode=self.circular_pocket_entry_mode.currentData(), **common,
+                )
+            elif strategy == "circular_contour":
+                self.toolpath_result = generate_circular_contour_toolpath(
+                    self.stock_result, self.current_tool(),
+                    center_x_mm=self.feature_center_x.value(),
+                    center_y_mm=self.feature_center_y.value(),
+                    diameter_mm=self.circular_contour_diameter.value(),
+                    contour_mode=self.circular_contour_mode.currentData(),
+                    chord_tolerance_mm=self.circular_contour_chord_tolerance.value(),
+                    **common,
                 )
             elif strategy == "slot":
                 self.toolpath_result = generate_linear_slot_toolpath(
@@ -4143,6 +4168,9 @@ class MainWindow(QMainWindow):
             "width_mm": self.pocket_width.value(),
             "height_mm": self.pocket_height.value(),
             "circular_pocket_diameter_mm": self.circular_pocket_diameter.value(),
+            "circular_contour_diameter_mm": self.circular_contour_diameter.value(),
+            "circular_contour_mode": self.circular_contour_mode.currentData(),
+            "circular_contour_chord_tolerance_mm": self.circular_contour_chord_tolerance.value(),
             "contour_mode": self.contour_mode.currentData(),
             "pocket_entry_mode": self.pocket_entry_mode.currentData(),
             "circular_pocket_entry_mode": self.circular_pocket_entry_mode.currentData(),
@@ -4280,6 +4308,8 @@ class MainWindow(QMainWindow):
             "width_mm": self.pocket_width,
             "height_mm": self.pocket_height,
             "circular_pocket_diameter_mm": self.circular_pocket_diameter,
+            "circular_contour_diameter_mm": self.circular_contour_diameter,
+            "circular_contour_chord_tolerance_mm": self.circular_contour_chord_tolerance,
             "contour_corner_radius_mm": self.contour_corner_radius,
             "slot_start_x_mm": self.slot_start_x,
             "slot_start_y_mm": self.slot_start_y,
@@ -4313,6 +4343,8 @@ class MainWindow(QMainWindow):
             "width_mm": 30.0,
             "height_mm": 20.0,
             "circular_pocket_diameter_mm": 20.0,
+            "circular_contour_diameter_mm": 30.0,
+            "circular_contour_chord_tolerance_mm": 0.05,
             "contour_corner_radius_mm": 3.0,
             "slot_start_x_mm": -5.0,
             "slot_start_y_mm": 0.0,
@@ -4353,6 +4385,13 @@ class MainWindow(QMainWindow):
         )
         if contour_index >= 0:
             self.contour_mode.setCurrentIndex(contour_index)
+        circular_contour_mode = getattr(self, "circular_contour_mode", None)
+        if circular_contour_mode is not None:
+            circular_contour_index = circular_contour_mode.findData(
+                parameters.get("circular_contour_mode", "external")
+            )
+            if circular_contour_index >= 0:
+                circular_contour_mode.setCurrentIndex(circular_contour_index)
         pocket_entry_mode = getattr(self, "pocket_entry_mode", None)
         if pocket_entry_mode is not None:
             entry_index = pocket_entry_mode.findData(

@@ -9,6 +9,7 @@ from zentrix_cam.cam_library import TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.operations_2d import (
     generate_circular_pocket_toolpath,
+    generate_circular_contour_toolpath,
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
     generate_rectangular_contour_toolpath,
@@ -465,3 +466,78 @@ def test_rectangular_pocket_rejects_unknown_entry_mode():
         generate_rectangular_pocket_toolpath(
             stock(), TOOL_LIBRARY["em6"], entry_mode="helix",
         )
+
+
+def test_external_circular_contour_offsets_cutter_outward_and_closes():
+    result = generate_circular_contour_toolpath(
+        stock(), TOOL_LIBRARY["em6"], center_x_mm=0, center_y_mm=0,
+        diameter_mm=10.0, contour_mode="external",
+        total_depth_mm=1.0, depth_per_pass_mm=0.5,
+        chord_tolerance_mm=0.05,
+    )
+    cut_moves = [move for move in result.moves if move.motion == "cut"]
+    xy_moves = [move for move in cut_moves if math.dist(move.start[:2], move.end[:2]) > 1e-9]
+    assert result.name.startswith("Внешний круговой контур")
+    assert len(result.pass_levels_mm) == 2
+    assert len(xy_moves) >= 48
+    assert xy_moves[0].start[0] == pytest.approx(8.0)
+    assert xy_moves[-1].end[:2] == pytest.approx((8.0, 0.0))
+    assert all(
+        math.hypot(move.end[0], move.end[1]) == pytest.approx(8.0, abs=1e-6)
+        for move in xy_moves
+    )
+    assert all(a.end == pytest.approx(b.start) for a, b in zip(result.moves, result.moves[1:]))
+    assert any("линейными сегментами" in warning for warning in result.warnings)
+
+
+def test_internal_circular_contour_offsets_cutter_inward():
+    result = generate_circular_contour_toolpath(
+        stock(), TOOL_LIBRARY["em6"], center_x_mm=0, center_y_mm=0,
+        diameter_mm=16.0, contour_mode="internal",
+        total_depth_mm=0.5,
+    )
+    xy_moves = [
+        move for move in result.moves
+        if move.motion == "cut" and math.dist(move.start[:2], move.end[:2]) > 1e-9
+    ]
+    assert result.name.startswith("Внутренний круговой контур")
+    assert xy_moves
+    assert all(
+        math.hypot(move.end[0], move.end[1]) == pytest.approx(5.0, abs=1e-6)
+        for move in xy_moves
+    )
+    assert any("заранее созданную полость" in warning for warning in result.warnings)
+
+
+def test_circular_contour_rejects_profile_outside_stock_and_internal_profile_smaller_than_tool():
+    with pytest.raises(ValueError, match="полным радиусом фрезы"):
+        generate_circular_contour_toolpath(
+            stock(), TOOL_LIBRARY["em6"], center_x_mm=12.0,
+            diameter_mm=10.0, contour_mode="external",
+        )
+    with pytest.raises(ValueError, match="больше диаметра фрезы"):
+        generate_circular_contour_toolpath(
+            stock(), TOOL_LIBRARY["em6"], diameter_mm=6.0,
+            contour_mode="internal",
+        )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"contour_mode": "sideways"}, "external или internal"),
+        ({"diameter_mm": True}, "конечными числами"),
+        ({"chord_tolerance_mm": 0.0}, "Допуск"),
+        ({"max_segments_per_circle": True}, "целым числом"),
+        ({"chord_tolerance_mm": 0.001, "max_segments_per_circle": 24, "diameter_mm": 30.0}, "требуется"),
+    ],
+)
+def test_circular_contour_rejects_invalid_parameters_and_excessive_linearization(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        generate_circular_contour_toolpath(stock(), TOOL_LIBRARY["em6"], **kwargs)
+
+
+def test_circular_contour_rejects_tool_without_confirmed_axial_cutting():
+    tool = replace(TOOL_LIBRARY["em6"], center_cutting=False)
+    with pytest.raises(ValueError, match="осевым врезанием"):
+        generate_circular_contour_toolpath(stock(), tool)

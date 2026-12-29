@@ -570,6 +570,143 @@ def generate_rectangular_contour_toolpath(
     )
 
 
+
+def generate_circular_contour_toolpath(
+    stock: StockResult,
+    tool: ToolDefinition,
+    *,
+    center_x_mm: float = 0.0,
+    center_y_mm: float = 0.0,
+    diameter_mm: float = 30.0,
+    contour_mode: str = "external",
+    total_depth_mm: float = 1.0,
+    depth_per_pass_mm: float = 0.5,
+    feed_rate_mm_min: float = 400.0,
+    rapid_rate_mm_min: float = 6000.0,
+    safe_clearance_mm: float = 5.0,
+    minimum_skin_mm: float = 0.5,
+    chord_tolerance_mm: float = 0.05,
+    max_segments_per_circle: int = 720,
+) -> ToolpathResult:
+    """Generate an external or internal circular profile with software tool offset."""
+    bounds = _validate_common(
+        stock, tool, total_depth_mm=total_depth_mm,
+        depth_per_pass_mm=depth_per_pass_mm, feed_rate_mm_min=feed_rate_mm_min,
+        rapid_rate_mm_min=rapid_rate_mm_min, safe_clearance_mm=safe_clearance_mm,
+        minimum_skin_mm=minimum_skin_mm,
+    )
+    values = (center_x_mm, center_y_mm, diameter_mm, chord_tolerance_mm)
+    _validate_numeric_values(
+        values,
+        "Размеры и координаты кругового контура должны быть конечными числами.",
+    )
+    if not isinstance(contour_mode, str) or contour_mode not in {"external", "internal"}:
+        raise ValueError("Режим кругового контура должен быть external или internal.")
+    if diameter_mm <= 0:
+        raise ValueError("Диаметр кругового контура должен быть больше нуля.")
+    if chord_tolerance_mm <= 0:
+        raise ValueError("Допуск линеаризации окружности должен быть больше нуля.")
+    if (
+        isinstance(max_segments_per_circle, bool)
+        or not isinstance(max_segments_per_circle, int)
+        or not 24 <= max_segments_per_circle <= _MAX_CURVE_SEGMENTS
+    ):
+        raise ValueError(
+            f"Лимит сегментов окружности должен быть целым числом от 24 до {_MAX_CURVE_SEGMENTS}."
+        )
+
+    xmin, xmax, ymin, ymax, _zmin, stock_top = bounds
+    part_radius = diameter_mm / 2.0
+    tool_radius = tool.diameter_mm / 2.0
+    if contour_mode == "external":
+        path_radius = part_radius + tool_radius
+        full_tool_envelope = path_radius + tool_radius
+        if (
+            center_x_mm - full_tool_envelope < xmin - 1e-9
+            or center_x_mm + full_tool_envelope > xmax + 1e-9
+            or center_y_mm - full_tool_envelope < ymin - 1e-9
+            or center_y_mm + full_tool_envelope > ymax + 1e-9
+        ):
+            raise ValueError(
+                "Внешний круговой контур с полным радиусом фрезы выходит за границы заготовки."
+            )
+    else:
+        if part_radius <= tool_radius + 1e-9:
+            raise ValueError(
+                "Диаметр внутреннего кругового контура должен быть больше диаметра фрезы."
+            )
+        path_radius = part_radius - tool_radius
+        if (
+            center_x_mm - part_radius < xmin - 1e-9
+            or center_x_mm + part_radius > xmax + 1e-9
+            or center_y_mm - part_radius < ymin - 1e-9
+            or center_y_mm + part_radius > ymax + 1e-9
+        ):
+            raise ValueError(
+                "Внутренний круговой контур выходит за заданные границы заготовки."
+            )
+
+    max_angle = 2.0 * math.acos(
+        max(-1.0, min(1.0, 1.0 - chord_tolerance_mm / path_radius))
+    )
+    if max_angle <= 0:
+        raise ValueError("Не удалось рассчитать шаг линеаризации окружности.")
+    segment_count = max(24, int(math.ceil(2.0 * math.pi / max_angle)))
+    if segment_count > max_segments_per_circle:
+        raise ValueError(
+            f"Для заданного диаметра и допуска требуется {segment_count} сегментов окружности; "
+            f"лимит составляет {max_segments_per_circle}. Увеличьте допуск или лимит."
+        )
+
+    levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
+    _check_move_budget(len(levels) * (segment_count + 3))
+    safe_z = stock_top + safe_clearance_mm
+    start_xy = (center_x_mm + path_radius, center_y_mm)
+    current = (start_xy[0], start_xy[1], safe_z)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(value) for value in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    for z_level in levels:
+        add((start_xy[0], start_xy[1], safe_z), "rapid")
+        add((start_xy[0], start_xy[1], z_level), "cut", feed_rate_mm_min * 0.25)
+        for segment in range(1, segment_count + 1):
+            angle = 2.0 * math.pi * segment / segment_count
+            add((
+                center_x_mm + path_radius * math.cos(angle),
+                center_y_mm + path_radius * math.sin(angle),
+                z_level,
+            ), "cut", feed_rate_mm_min)
+        add((current[0], current[1], safe_z), "rapid")
+
+    return _finish(
+        "Внешний круговой контур" if contour_mode == "external"
+        else "Внутренний круговой контур",
+        moves,
+        levels,
+        segment_count,
+        0.0,
+        feed_rate_mm_min,
+        rapid_rate_mm_min,
+        warnings=(
+            "Диаметр и центр кругового профиля заданы вручную; распознавание CAD-границы не выполняется.",
+            "Радиус фрезы компенсирован программным смещением центра инструмента; G41/G42 не используются.",
+            f"Окружность аппроксимирована {segment_count} линейными сегментами с допуском хорды {chord_tolerance_mm:.3f} мм.",
+            (
+                "Внутренний профиль предполагает заранее созданную полость/отверстие для безопасного входа; автоматический заходной карман не строится."
+                if contour_mode == "internal"
+                else "Внешний профиль начинается вертикальным врезанием в материал; требуется подтверждённая осевая режущая способность фрезы."
+            ),
+            "Не проверяются столкновения с зажимами, державкой, шпинделем и кинематикой станка.",
+            "Это предварительный 2.5D preview; линейный FANUC NC preview не является машинно-верифицированной программой.",
+        ),
+    )
+
+
 def generate_drilling_pattern_toolpath(
     stock: StockResult,
     tool: ToolDefinition,
