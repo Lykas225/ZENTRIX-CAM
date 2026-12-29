@@ -102,6 +102,7 @@ def _drilling_cycle_data(
     parameters: dict,
     stock: StockResult,
     safe_z: float,
+    drill_diameter_mm: float,
 ) -> dict:
     """Validate a saved drilling pattern before replacing moves with G81/G83."""
     if not isinstance(parameters, dict):
@@ -155,6 +156,12 @@ def _drilling_cycle_data(
             or not 2 <= hole_count <= 500
         ):
             raise ValueError("Количество отверстий PCD должно быть целым числом от 2 до 500.")
+        minimum_chord_spacing = pitch_diameter * math.sin(math.pi / hole_count)
+        if minimum_chord_spacing < drill_diameter_mm - 1e-5:
+            raise ValueError(
+                "Шаг между соседними отверстиями PCD меньше диаметра сверла; "
+                "отверстия будут пересекаться."
+            )
         pitch_radius = pitch_diameter / 2.0
         expected_holes = tuple(
             (
@@ -451,7 +458,7 @@ def generate_fanuc_sequence_program(
                 "на своей безопасной высоте."
             )
         drilling_data = (
-            _drilling_cycle_data(path, parameters, stock, expected_safe_z)
+            _drilling_cycle_data(path, parameters, stock, expected_safe_z, tool.diameter_mm)
             if operation_type == "drilling" else None
         )
         prepared.append((

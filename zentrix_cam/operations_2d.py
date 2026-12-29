@@ -774,6 +774,13 @@ def generate_circular_drilling_pattern_toolpath(
             for index in range(1, peck_count + 1)
         )
 
+    minimum_chord_spacing = circle_diameter_mm * math.sin(math.pi / hole_count)
+    if minimum_chord_spacing < float(tool.diameter_mm) - 1e-8:
+        raise ValueError(
+            "Шаг между соседними отверстиями PCD меньше диаметра сверла; "
+            "увеличьте PCD или уменьшите число отверстий."
+        )
+
     xmin, xmax, ymin, ymax, _zmin, stock_top = stock.bounds
     drill_radius = float(tool.diameter_mm) / 2.0
     pitch_radius = float(circle_diameter_mm) / 2.0

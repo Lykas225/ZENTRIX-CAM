@@ -33,14 +33,14 @@ def test_pcd_generator_places_holes_at_equal_angles_from_plus_x():
         TOOL_LIBRARY["drill8"],
         center_x_mm=1.0,
         center_y_mm=-1.0,
-        circle_diameter_mm=6.0,
+        circle_diameter_mm=16.0,
         hole_count=4,
         start_angle_deg=45.0,
         total_depth_mm=1.0,
         feed_rate_mm_min=100.0,
     )
     cuts = [move for move in path.moves if move.motion == "cut"]
-    offset = 3.0 / math.sqrt(2.0)
+    offset = 8.0 / math.sqrt(2.0)
     expected = (
         (1.0 + offset, -1.0 + offset),
         (1.0 - offset, -1.0 + offset),
@@ -64,8 +64,9 @@ def test_pcd_generator_supports_full_retract_peck_drilling():
     path = generate_circular_drilling_pattern_toolpath(
         stock,
         TOOL_LIBRARY["drill8"],
-        circle_diameter_mm=6.0,
-        hole_count=6,
+        circle_diameter_mm=16.0,
+        hole_count=4,
+        start_angle_deg=45.0,
         total_depth_mm=1.0,
         peck_depth_mm=0.4,
     )
@@ -76,8 +77,8 @@ def test_pcd_generator_supports_full_retract_peck_drilling():
         and move.start[2] <= stock.bounds[5] + 1e-9
         and move.end[2] > stock.bounds[5]
     ]
-    assert len(cuts) == 18
-    assert len(retracts) == 18
+    assert len(cuts) == 12
+    assert len(retracts) == 12
     assert path.pass_levels_mm == pytest.approx((
         stock.bounds[5] - 0.4,
         stock.bounds[5] - 0.8,
@@ -166,7 +167,7 @@ def make_fanuc_pcd_program(peck_enabled=False):
         "drill_pattern_mode": "circular",
         "drill_circle_center_x_mm": 0.0,
         "drill_circle_center_y_mm": 0.0,
-        "drill_circle_diameter_mm": 6.0,
+        "drill_circle_diameter_mm": 16.0,
         "drill_hole_count": 4,
         "drill_start_angle_deg": 45.0,
         "total_depth_mm": 1.2,
@@ -210,7 +211,7 @@ def test_fanuc_post_exports_pcd_direct_drilling_as_g81():
         line for line in program.splitlines()
         if line.startswith("N") and " G98 G81 " in line
     )
-    assert "X2.121 Y2.121" in cycle
+    assert "X5.657 Y5.657" in cycle
     hole_blocks = [
         line for line in program.splitlines()
         if line.startswith("N") and "X" in line and "Y" in line
@@ -227,7 +228,7 @@ def test_fanuc_post_exports_pcd_peck_drilling_as_g83():
         line for line in program.splitlines()
         if line.startswith("N") and " G98 G83 " in line
     )
-    assert "X2.121 Y2.121" in cycle
+    assert "X5.657 Y5.657" in cycle
     assert "Q0.500" in cycle
     assert program.splitlines().count("G80") == 1
     assert len([move for move in path.moves if move.motion == "cut"]) == 12
@@ -383,3 +384,38 @@ def test_restoring_saved_circular_drilling_parameters(qapp):
     assert controls["drill_circle_diameter"].value() == pytest.approx(36.0)
     assert controls["drill_hole_count"].value() == pytest.approx(8.0)
     assert controls["drill_start_angle"].value() == pytest.approx(22.5)
+
+
+
+def test_pcd_generator_rejects_overlapping_neighbor_holes():
+    with pytest.raises(ValueError, match="Шаг между соседними отверстиями PCD"):
+        generate_circular_drilling_pattern_toolpath(
+            make_stock(),
+            TOOL_LIBRARY["drill8"],
+            circle_diameter_mm=10.0,
+            hole_count=4,
+            start_angle_deg=45.0,
+            total_depth_mm=1.0,
+        )
+
+
+def test_fanuc_post_rejects_overlapping_saved_pcd_pattern():
+    _program, path, operation, stock = make_fanuc_pcd_program(False)
+    altered = {
+        **operation,
+        "parameters": {
+            **operation["parameters"],
+            "drill_circle_diameter_mm": 10.0,
+        },
+    }
+    with pytest.raises(ValueError, match="Шаг между соседними отверстиями PCD"):
+        generate_fanuc_sequence_program(
+            [altered],
+            {operation["id"]: path},
+            TOOL_LIBRARY,
+            MACHINE_LIBRARY["mill"],
+            stock,
+            get_wcs_origin(stock, "bottom_center"),
+            {"drill8": (3, 3)},
+            program_number=3214,
+        )
