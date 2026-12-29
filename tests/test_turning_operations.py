@@ -566,8 +566,10 @@ def test_od_taper_preview_generates_parallel_connected_multi_pass_profiles():
     assert all(move.end[2] == pytest.approx(stock.bounds[5]) for move in cuts)
     front_depths = [stock_radius - (move.start[0] - stock.center[0]) for move in cuts]
     rear_depths = [stock_radius - (move.end[0] - stock.center[0]) for move in cuts]
-    assert all(0 < depth <= 0.4 + 1e-9 for depth in front_depths)
-    assert all(0 < depth <= 0.4 + 1e-9 for depth in rear_depths)
+    front_increments = [front_depths[0], *(b - a for a, b in zip(front_depths, front_depths[1:]))]
+    rear_increments = [rear_depths[0], *(b - a for a, b in zip(rear_depths, rear_depths[1:]))]
+    assert all(0 < depth <= 0.4 + 1e-9 for depth in front_increments)
+    assert all(0 < depth <= 0.4 + 1e-9 for depth in rear_increments)
     assert any("диагональные XZ" in warning and "NC-экспорт" in warning for warning in result.warnings)
     assert all(a.end == pytest.approx(b.start) for a, b in zip(result.moves, result.moves[1:]))
 
