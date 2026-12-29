@@ -214,7 +214,7 @@ def test_readiness_requires_enabled_linear_and_rotary_axes():
     readiness = disabled_rotary.evaluate_readiness()
 
     assert readiness.status == "incomplete"
-    assert any("включённую круговую ось" in reason for reason in readiness.blocking_reasons)
+    assert any("включённая круговая ось" in reason for reason in readiness.blocking_reasons)
 
 
 def test_installed_axis_with_unknown_enabled_state_blocks_readiness():
