@@ -22,15 +22,17 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 ## CAD import requirements
 
 STEP/STP, IGES/IGS and STL are read directly by the bundled geometry libraries.
-Inventor IPT import is an optional Windows bridge: Autodesk Inventor must
-already be installed, activated and registered with Windows COM on the same PC.
-ZENTRIX does not bundle or install Inventor. It asks Inventor's STEP translator
-to create a temporary STEP copy, reads that copy, and removes the temporary
-folder. The original IPT file is never written by the importer. When the part
-is already open in Inventor, the importer reuses the open document and does not
-close it. If Inventor or its STEP translator is unavailable, IPT import fails
-with a clear error; STEP/STL/IGES import remains independent of Inventor.
-Native Inventor IAM assembly import is not implemented.
+Inventor IPT part and IAM assembly import is an optional Windows bridge:
+Autodesk Inventor must already be installed, activated and registered with
+Windows COM on the same PC. ZENTRIX does not bundle or install Inventor. It
+asks Inventor's STEP translator to create a temporary STEP copy, reads that
+copy, and removes the temporary folder. The original IPT/IAM file is never
+written by the importer. When the source document is already open in Inventor,
+the importer reuses it and does not close it. IAM geometry is flattened into
+one triangulated mesh: component hierarchy, mates/constraints and per-component
+CAM setups are not preserved. If Inventor or its STEP translator is unavailable,
+Inventor import fails with a clear error; STEP/STL/IGES import remains
+independent of Inventor.
 
 ## Important limits
 

@@ -43,13 +43,14 @@ def test_surface_validation_rejects_empty_surface():
         _validate_surface_mesh(pv.PolyData(), "empty.stl")
 
 
-def test_ipt_import_converts_to_temporary_step_and_cleans_up(monkeypatch, tmp_path):
-    source = tmp_path / "part.ipt"
+@pytest.mark.parametrize("suffix", [".ipt", ".iam"])
+def test_inventor_import_converts_to_temporary_step_and_cleans_up(monkeypatch, tmp_path, suffix):
+    source = tmp_path / f"part{suffix}"
     source.write_bytes(b"Inventor source placeholder")
     expected_mesh = pv.Cube().triangulate()
     observed = {}
 
-    def fake_convert_ipt_to_step(source_path, target_path):
+    def fake_convert_inventor_to_step(source_path, target_path):
         assert source_path == source
         target_path.write_text("temporary STEP")
         observed["step_path"] = target_path
@@ -67,7 +68,7 @@ def test_ipt_import_converts_to_temporary_step_and_cleans_up(monkeypatch, tmp_pa
         return expected_mesh
 
     monkeypatch.setattr(
-        "zentrix_cam.cad_import.convert_ipt_to_step", fake_convert_ipt_to_step
+        "zentrix_cam.cad_import.convert_inventor_to_step", fake_convert_inventor_to_step
     )
     monkeypatch.setattr(
         "zentrix_cam.cad_import._read_ocp_shape", fake_read_ocp_shape

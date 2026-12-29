@@ -152,3 +152,34 @@ def test_ipt_export_failure_closes_the_temporary_document_it_opened(monkeypatch,
 
     assert len(documents.items) == 1
     assert documents.items[0].close_calls == [True]
+
+
+
+def test_iam_export_reuses_open_assembly_document_and_leaves_it_open(monkeypatch, tmp_path):
+    source = tmp_path / "assembly.iam"
+    source.write_bytes(b"Inventor assembly source")
+    target = tmp_path / "temporary" / "assembly.step"
+    existing_document = FakeDocument(source.resolve())
+    documents = FakeDocuments([existing_document])
+    translator = install_fake_inventor(monkeypatch, documents)
+
+    result = bridge.convert_inventor_to_step(source, target)
+
+    assert result == target.resolve()
+    assert result.read_bytes() == b"temporary STEP"
+    assert documents.open_calls == []
+    assert translator.saved_documents == [existing_document]
+    assert existing_document.close_calls == []
+
+
+def test_inventor_export_rejects_unsupported_source_extension(monkeypatch, tmp_path):
+    source = tmp_path / "drawing.idw"
+    source.write_bytes(b"Inventor drawing")
+    monkeypatch.setattr(
+        bridge,
+        "os",
+        SimpleNamespace(name="nt", path=os.path, fspath=os.fspath),
+    )
+
+    with pytest.raises(ValueError, match="только файлы Autodesk Inventor"):
+        bridge.convert_inventor_to_step(source, tmp_path / "drawing.step")

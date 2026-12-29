@@ -1602,7 +1602,7 @@ class MainWindow(QMainWindow):
             self,
             "Импортировать 3D-препятствие / зажим",
             str(Path.home()),
-            "CAD и сетки (*.step *.stp *.iges *.igs *.stl *.ipt);;Все файлы (*.*)",
+            "CAD и сетки (*.step *.stp *.iges *.igs *.stl *.ipt *.iam);;Все файлы (*.*)",
         )
         if not filename:
             return
@@ -2475,7 +2475,7 @@ class MainWindow(QMainWindow):
             self,
             "Импорт CAD-модели",
             str(Path.home()),
-            "CAD-модели (*.step *.stp *.iges *.igs *.stl *.ipt);;Все файлы (*.*)",
+            "CAD-модели (*.step *.stp *.iges *.igs *.stl *.ipt *.iam);;Все файлы (*.*)",
         )
         if not filename:
             self.source_units.setEnabled(self.mesh is None)

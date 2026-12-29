@@ -4,6 +4,7 @@ from pathlib import Path
 
 _STEP_TRANSLATOR_ID = "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
 _FILE_BROWSE_IO = 13059
+_INVENTOR_EXTENSIONS = {".ipt", ".iam"}
 
 
 def _normalized_document_path(path: str | Path) -> str:
@@ -41,7 +42,7 @@ def _open_or_reuse_document(documents, source_path: str | Path):
 
     document = documents.Open(str(source_path), False)
     if document is None:
-        raise RuntimeError("Autodesk Inventor не вернул открытый IPT-документ.")
+        raise RuntimeError("Autodesk Inventor не вернул открытый документ.")
     return document, True
 
 
@@ -56,19 +57,23 @@ def _close_import_document_if_owned(document, opened_by_bridge: bool) -> None:
         pass
 
 
-def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Path:
-    """
-    Export an Inventor .ipt part to STEP through the local Inventor COM API.
+def convert_inventor_to_step(source_path: str | Path, target_path: str | Path) -> Path:
+    """Export an Inventor IPT part or IAM assembly to a temporary STEP file.
 
-    Autodesk Inventor must be installed and activated on this Windows computer.
-    The original IPT file is opened invisibly and is never modified.
+    Inventor must be installed, activated and COM-registered on this Windows PC.
+    The source document is not modified. The exporter closes only a document
+    that it opened itself; documents already open in the user's Inventor session
+    remain open. IAM exports are intended for a flattened mesh preview, not a
+    preserved component hierarchy.
     """
     if os.name != "nt":
-        raise RuntimeError("Импорт IPT через Autodesk Inventor доступен только в Windows.")
+        raise RuntimeError("Импорт Inventor IPT/IAM через COM доступен только в Windows.")
 
     source = Path(source_path).expanduser().resolve()
     target = Path(target_path).expanduser().resolve()
 
+    if source.suffix.lower() not in _INVENTOR_EXTENSIONS:
+        raise ValueError("Поддерживаются только файлы Autodesk Inventor .ipt и .iam.")
     if not source.is_file():
         raise FileNotFoundError(f"Файл Inventor не найден: {source}")
 
@@ -99,7 +104,7 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
             except Exception as exc:
                 raise RuntimeError(
                     "Autodesk Inventor не найден или не зарегистрирован в Windows. "
-                    "Для открытия .ipt установите и активируйте Autodesk Inventor "
+                    "Для открытия .ipt/.iam установите и активируйте Autodesk Inventor "
                     "на этом же компьютере. Один только ZENTRIX CAM не содержит "
                     "движок Autodesk."
                 ) from exc
@@ -133,7 +138,7 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
         if isinstance(exc, (FileNotFoundError, RuntimeError)):
             raise
         raise RuntimeError(
-            "Не удалось открыть или экспортировать IPT через Autodesk Inventor. "
+            "Не удалось открыть или экспортировать документ Inventor в STEP. "
             f"Проверьте файл и наличие всех связанных компонентов. Подробности: {exc}"
         ) from exc
     finally:
@@ -143,3 +148,12 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
                 pythoncom.CoUninitialize()
             except Exception:
                 pass
+
+
+
+def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Path:
+    """Backward-compatible wrapper for the original IPT-only bridge API."""
+    source = Path(source_path)
+    if source.suffix.lower() != ".ipt":
+        raise ValueError("Эта совместимая функция принимает только .ipt; используйте convert_inventor_to_step.")
+    return convert_inventor_to_step(source, target_path)
