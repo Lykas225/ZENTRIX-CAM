@@ -55,8 +55,18 @@ The UI intentionally distinguishes these states:
   or inventory confirmations are missing.
 - **Configured — Not Verified:** the entered fields pass completeness checks,
   but no independent machine/post validation has been recorded.
-- **Verified:** not offered by this milestone. Data entry and software tests
-  cannot self-certify a machine.
+- **Verified for a named scope:** not offered by this milestone. It needs
+  an independent evidence/reviewer workflow; data entry and software tests
+  cannot establish machine kinematics or approve NC output.
+
+Additional configuration checks:
+- A turret marked as supporting driven tooling requires a separately described
+  installed milling spindle. That spindle must have a known orientation and RPM
+  limits before the configuration can be complete.
+- If a turret indexing axis is supplied, it must reference an existing rotary
+  machine axis.
+- If both main and subspindles are present, synchronization capability must be
+  explicitly known rather than left unset.
 
 Mill/Turn NC remains blocked at both the Autodesk VMC bridge and generic
 FANUC export entry points, even when the configuration form is complete.

@@ -1,7 +1,7 @@
 # Implementation Plan: Doosan Mill/Turn Machine Configuration Foundation
 
 **Feature:** spec.md  
-**Status:** Proposed  
+**Status:** Configuration foundation implemented; external machine verification deferred  
 **Target branch:** main (continue existing branch)
 
 ## 1. Repository Facts Inspected
@@ -11,7 +11,7 @@
 - zentrix_cam/post_profiles.py defines doosan_mill_turn_fanuc as a mill_turn catalog profile with FANUC 0i/31i and Lynx/Puma metadata. Catalog profiles default to metadata_only, engine_execution_supported=False, and production_ready=False.
 - zentrix_cam/autodesk_post_engine.py writes a limited 3-axis APT MODE/MILL subset; it does not encode Mill/Turn kinematics.
 - tests/test_autodesk_post_ui.py explicitly verifies that the Mill/Turn profile is rejected by the current VMC bridge.
-- zentrix_cam/cam_project.py has PROJECT_SCHEMA_VERSION = 1 and rejects project versions that are not exactly current. It validates machine types mill, lathe, and mill_turn; non-empty operation lists for mill_turn are rejected. Operation histories are limited to mill and lathe.
+- zentrix_cam/cam_project.py uses PROJECT_SCHEMA_VERSION = 2 and migrates schema-v1 projects by adding an empty machine-configuration field without inventing kinematics. It validates machine types mill, lathe, and mill_turn; non-empty operation lists for mill_turn are rejected. Operation histories are limited to mill and lathe.
 - zentrix_cam/main.py is large, so new UI should be isolated.
 
 ## 2. Proposed Design
@@ -21,8 +21,8 @@
 Add zentrix_cam/machine_configuration.py with validation-focused data structures for:
 - Machine identity: manufacturer, family, exact model, variant, controller family/revision, installed options.
 - Axis definitions: stable ID, linear/rotary kind, direction, units, travel/angle limits, optional rotary center, installed/enabled state.
-- Spindle definitions: main/sub spindle identity, orientation, RPM limits, synchronization capability and whether present/configured.
-- Turret/tooling systems: turret ID, station count, turret orientation/type, driven-tool capability, milling spindle orientation.
+- Spindle definitions: main/sub/milling spindle identity, orientation, RPM limits, synchronization capability and whether present/configured. If both main and subspindles exist, synchronization capability must be explicitly known.
+- Turret/tooling systems: turret ID, station count, turret orientation/type, driven-tool capability, optional indexing-axis reference. A driven-tool turret requires a separate installed milling spindle with known orientation and RPM limits; indexing-axis references must resolve to rotary axes.
 - Readiness assessment: missing fields, validation errors, configuration completeness, and verification scope.
 
 Use explicit unknown/unset values. Do not seed a guessed Lynx/Puma axis layout.
@@ -32,7 +32,7 @@ Use explicit unknown/unset values. Do not seed a guessed Lynx/Puma axis layout.
 - Separate syntactic validity from configuration completeness and independent verification.
 - A valid record with missing required facts is Incomplete.
 - A complete record without external evidence is Configured — Not Verified.
-- Verified for a named scope requires recorded evidence metadata and reviewer/source references; it MUST NOT be equivalent to production approval.
+- This milestone exposes only Catalog Only, Incomplete, and Configured — Not Verified. Verified-for-scope is deferred until an independent evidence/reviewer workflow is specified.
 - The Doosan Mill/Turn export path remains disabled in this feature even for a fully populated record.
 
 ### Project persistence
@@ -51,7 +51,7 @@ Wire the dialog into the existing machine/profile selection flow with minimal ch
 
 ### Export guard
 
-Keep the existing Mill/Turn export blocker. Add a central guard that returns structured reasons and is testable without Qt. Apply the blocker at every available NC entry point, not just by disabling a button. No APT/CPS process may be launched for Mill/Turn in this milestone.
+Keep the existing Mill/Turn export blocker. Preserve explicit type/profile checks at each available NC entry point and the model's `nc_export_allowed = false` readiness invariant. Tests must prove that Mill/Turn does not open a save dialog, create an output file, or launch the Autodesk engine. No APT/CPS process may be launched for Mill/Turn in this milestone.
 
 ## 3. Candidate Files
 
@@ -100,7 +100,7 @@ Then run Build ZENTRIX CAM Portable on main and verify pytest, Windows startup p
 
 ## 7. Definition of Done
 
-- Requirements FR-001–FR-012 have implementation evidence.
+- Requirements FR-001–FR-013 have implementation evidence.
 - Schema-v1 migration and schema-v2 round-trip tests pass.
 - Existing milling, turning, VMC CPS, and portable startup regressions pass.
 - Mill/Turn NC remains blocked at UI and lower-level entry points.
