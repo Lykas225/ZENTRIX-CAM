@@ -236,3 +236,46 @@ def test_freecad_bridge_macro_uses_step_strategy_without_bundling_addon_source()
     assert macro.index("importerUtils.setStrategy") < macro.index("import Import_IPT")
     assert "Part.export" in macro
     assert "Part.export" in macro
+
+
+def test_iam_never_uses_optional_freecad_ipt_bridge(monkeypatch, tmp_path):
+    source = tmp_path / "assembly.iam"
+    source.write_bytes(b"Inventor assembly placeholder")
+    executable = tmp_path / "FreeCAD.exe"
+    addon = tmp_path / "InventorLoader"
+    expected_mesh = pv.Cube().triangulate()
+    observed = {}
+
+    def fake_inventor_convert(source_path, target_path):
+        observed["source"] = source_path
+        target_path.write_text("temporary STEP", encoding="utf-8")
+        return target_path
+
+    def unexpected_freecad_convert(*_args, **_kwargs):
+        pytest.fail("The optional FreeCAD bridge must remain IPT-only.")
+
+    def fake_read_ocp_shape(step_path, kind):
+        assert kind == "step"
+        assert step_path.read_text(encoding="utf-8") == "temporary STEP"
+        return object()
+
+    monkeypatch.setattr(
+        "zentrix_cam.cad_import.convert_inventor_to_step", fake_inventor_convert
+    )
+    monkeypatch.setattr(
+        "zentrix_cam.cad_import.convert_ipt_to_step_with_freecad",
+        unexpected_freecad_convert,
+    )
+    monkeypatch.setattr("zentrix_cam.cad_import._read_ocp_shape", fake_read_ocp_shape)
+    monkeypatch.setattr(
+        "zentrix_cam.cad_import._shape_to_mesh", lambda _shape: expected_mesh
+    )
+
+    result = load_cad(
+        str(source),
+        freecad_executable=executable,
+        inventor_loader_dir=addon,
+    )
+
+    assert result is expected_mesh
+    assert observed["source"] == source
