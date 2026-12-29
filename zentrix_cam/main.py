@@ -3711,11 +3711,13 @@ class MainWindow(QMainWindow):
         )
         if contour_index >= 0:
             self.contour_mode.setCurrentIndex(contour_index)
-        entry_index = self.pocket_entry_mode.findData(
-            parameters.get("pocket_entry_mode", "vertical")
-        )
-        if entry_index >= 0:
-            self.pocket_entry_mode.setCurrentIndex(entry_index)
+        pocket_entry_mode = getattr(self, "pocket_entry_mode", None)
+        if pocket_entry_mode is not None:
+            entry_index = pocket_entry_mode.findData(
+                parameters.get("pocket_entry_mode", "vertical")
+            )
+            if entry_index >= 0:
+                pocket_entry_mode.setCurrentIndex(entry_index)
 
     def create_project_snapshot(self):
         selected_post_profile = find_post_profile(
