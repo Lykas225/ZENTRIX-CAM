@@ -164,8 +164,8 @@ def validate_operation_parameters(
             if field in parameters and not isinstance(parameters[field], bool):
                 raise ValueError(f"Параметр операции {field} должен быть логическим значением.")
 
-    if "target_diameter_rear_mm" in parameters and operation_type != "turning_od":
-        raise ValueError("Задний диаметр разрешён только для наружного точения OD.")
+    if "target_diameter_rear_mm" in parameters and operation_type not in {"turning_od", "turning_id"}:
+        raise ValueError("Задний диаметр разрешён только для продольного наружного OD или внутреннего ID точения.")
 
     for field, allowed_values in enum_values.items():
         if field not in parameters:
@@ -230,6 +230,26 @@ def is_tapered_od_operation_record(operation: dict[str, Any]) -> bool:
     OD parameters fail closed so unknown geometry cannot reach NC export.
     """
     if not isinstance(operation, dict) or operation.get("operation_type") != "turning_od":
+        return False
+    parameters = operation.get("parameters", {})
+    if not isinstance(parameters, dict):
+        return True
+    front = parameters.get("target_diameter_mm")
+    rear = parameters.get("target_diameter_rear_mm", front)
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in (front, rear)):
+        return True
+    try:
+        front_value, rear_value = float(front), float(rear)
+    except (OverflowError, TypeError, ValueError):
+        return True
+    if not math.isfinite(front_value) or not math.isfinite(rear_value):
+        return True
+    return not math.isclose(front_value, rear_value, rel_tol=0.0, abs_tol=1e-9)
+
+
+def is_tapered_id_operation_record(operation: dict[str, Any]) -> bool:
+    """Return whether an ID record requires a taper-capable post."""
+    if not isinstance(operation, dict) or operation.get("operation_type") != "turning_id":
         return False
     parameters = operation.get("parameters", {})
     if not isinstance(parameters, dict):

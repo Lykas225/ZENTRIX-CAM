@@ -10,6 +10,7 @@ from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
 from zentrix_cam.turning_operations import (
     generate_od_threading_preview, generate_od_parting_preview,
     generate_od_roughing_preview,
+    generate_id_boring_preview,
 )
 
 
@@ -124,6 +125,41 @@ def test_id_simulation_applies_prebore_then_enlarges_inner_radius():
     beyond_depth = int(np.argmin(np.abs(result.z_values_mm - 15.0)))
     assert result.inner_radius_mm[at_depth] == pytest.approx(6.0)
     assert result.inner_radius_mm[beyond_depth] == pytest.approx(0.0)
+    assert result.removed_volume_mm3 > 0
+    assert result.mesh.n_cells > 0
+
+
+
+
+def test_tapered_id_simulation_interpolates_bore_radius_at_front_mid_and_depth_end():
+    stock = cylindrical_stock()
+    path = generate_id_boring_preview(
+        stock,
+        initial_bore_diameter_mm=8.0,
+        target_bore_diameter_mm=12.0,
+        target_bore_diameter_rear_mm=13.0,
+        bore_depth_mm=20.0,
+        boring_bar_width_mm=6.0,
+        radial_depth_per_pass_mm=0.5,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    result = simulate_turning_stock_sequence(
+        stock, [(path, "turning_id", {
+            "initial_bore_diameter_mm": 8.0,
+            "bore_depth_mm": 20.0,
+        })], resolution_mm=0.25,
+    )
+    front = int(np.argmin(np.abs(result.z_values_mm - stock.model_bounds[4])))
+    middle = int(np.argmin(np.abs(result.z_values_mm - (stock.model_bounds[4] + 10.0))))
+    rear = int(np.argmin(np.abs(result.z_values_mm - (stock.model_bounds[4] + 20.0))))
+    assert result.inner_radius_mm[front] == pytest.approx(6.0)
+    assert result.inner_radius_mm[middle] == pytest.approx(6.25)
+    assert result.inner_radius_mm[rear] == pytest.approx(6.5)
     assert result.removed_volume_mm3 > 0
     assert result.mesh.n_cells > 0
 

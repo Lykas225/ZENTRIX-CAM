@@ -3,6 +3,7 @@ import pytest
 from zentrix_cam.cam_operations import (
     duplicate_operation_record,
     is_tapered_od_operation_record,
+    is_tapered_id_operation_record,
     make_operation_record,
     move_operation_record,
 )
@@ -336,13 +337,40 @@ def test_circular_contour_operation_record_round_trips_and_validates_mode():
         )
 
 
-def test_rear_diameter_parameter_is_restricted_to_turning_od():
-    with pytest.raises(ValueError, match="только для наружного точения OD"):
+def test_rear_diameter_parameter_is_restricted_to_longitudinal_turning():
+    with pytest.raises(ValueError, match="только для продольного наружного OD или внутреннего ID"):
         make_operation_record(
-            "turning_id",
+            "turning_facing",
             {"target_diameter_rear_mm": 18.0},
             "turn_ccmt_boring_right",
         )
+
+
+
+
+def test_tapered_id_record_classifier_preserves_legacy_and_fails_closed():
+    legacy = make_operation_record(
+        "turning_id",
+        {"target_diameter_mm": 16.0, "initial_bore_diameter_mm": 14.0},
+        "turn_ccmt_boring_right",
+    )
+    tapered = make_operation_record(
+        "turning_id",
+        {
+            "target_diameter_mm": 16.0,
+            "target_diameter_rear_mm": 17.0,
+            "initial_bore_diameter_mm": 14.0,
+        },
+        "turn_ccmt_boring_right",
+    )
+    assert is_tapered_id_operation_record(legacy) is False
+    assert is_tapered_id_operation_record(tapered) is True
+    assert is_tapered_id_operation_record(
+        {"operation_type": "turning_id", "parameters": {}}
+    ) is True
+    assert is_tapered_id_operation_record(
+        {"operation_type": "turning_od", "parameters": {}}
+    ) is False
 
 
 def test_turning_od_rear_diameter_is_optional_for_legacy_records():

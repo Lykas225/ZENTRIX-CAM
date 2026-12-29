@@ -255,6 +255,46 @@ def make_id_boring(**overrides):
     return generate_id_boring_preview(cylindrical_stock(), **options)
 
 
+
+
+def test_id_taper_boring_generates_connected_multi_pass_diagonal_profiles():
+    stock = cylindrical_stock()
+    result = make_id_boring(target_bore_diameter_mm=12.0, target_bore_diameter_rear_mm=13.0, radial_depth_per_pass_mm=0.5)
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    radial_entries = [move for move in cuts if abs(move.end[2] - move.start[2]) <= 1e-9]
+    bore_cuts = [move for move in cuts if abs(move.end[2] - move.start[2]) > 1e-9]
+    assert result.name.startswith("Внутреннее коническое растачивание ID")
+    assert result.lane_count == len(radial_entries) == len(bore_cuts) > 1
+    assert all(move.start[2] == pytest.approx(stock.bounds[4]) for move in radial_entries)
+    assert all(move.end[2] - move.start[2] == pytest.approx(30.0) for move in bore_cuts)
+    assert all(move.end[0] > move.start[0] for move in bore_cuts)
+    assert result.pass_levels_mm[-1] == pytest.approx(6.25)
+    assert all(a.end == pytest.approx(b.start) for a,b in zip(result.moves,result.moves[1:]))
+    assert any("диагональные XZ-проходы" in warning for warning in result.warnings)
+
+
+def test_id_taper_boring_finish_pass_uses_both_end_diameters_and_finish_feed():
+    result = make_id_boring(
+        target_bore_diameter_mm=12.0, target_bore_diameter_rear_mm=13.0,
+        radial_depth_per_pass_mm=0.5, finish_allowance_mm=0.25,
+        finish_feed_rate_mm_min=90.0,
+    )
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    assert cuts[-2].end[0] == pytest.approx(6.0)
+    assert cuts[-1].start[0] == pytest.approx(6.0)
+    assert cuts[-1].end[0] == pytest.approx(6.5)
+    assert cuts[-1].feed_rate_mm_min == pytest.approx(90.0)
+    assert result.pass_levels_mm[-1] == pytest.approx(6.25)
+
+
+def test_equal_id_endpoint_diameters_preserve_cylindrical_geometry():
+    old = make_id_boring(target_bore_diameter_mm=12.0)
+    same = make_id_boring(target_bore_diameter_mm=12.0, target_bore_diameter_rear_mm=12.0)
+    assert same.moves == old.moves
+    assert same.pass_levels_mm == old.pass_levels_mm
+    assert same.estimated_time_seconds == pytest.approx(old.estimated_time_seconds)
+
+
 def test_id_boring_preview_generates_connected_axial_cut_and_safe_approach():
     result = make_id_boring()
     assert result.name.startswith("Внутреннее растачивание ID")
@@ -309,7 +349,7 @@ def test_id_boring_preview_adds_separate_finish_radial_and_axial_passes():
     ("finish_allowance_mm", "finish_feed_rate_mm_min", "message"),
     [
         (-0.1, 90.0, "неотрицательным"),
-        (2.0, 90.0, "меньше общей радиальной глубины"),
+        (2.0, 90.0, "меньше радиальной глубины растачивания на обоих торцах"),
         (0.2, 3001.0, "превышает ограничение станка"),
         (0.2, 0.0, "Подача чистового прохода"),
         (0.2, float("nan"), "конечными числами"),

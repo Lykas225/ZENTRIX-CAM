@@ -551,6 +551,7 @@ def test_calculate_turning_id_preview_persists_separate_finish_pass(qapp):
     )
     controls["turning_initial_bore"].setValue(14.0)
     controls["turning_target_diameter"].setValue(16.0)
+    controls["turning_target_diameter_rear"].setValue(17.0)
     controls["turning_finish_allowance"].setValue(0.25)
     controls["turning_finish_feed"].setValue(90.0)
     summary, status = QLabel(), QLabel()
@@ -585,7 +586,11 @@ def test_calculate_turning_id_preview_persists_separate_finish_pass(qapp):
     assert record["operation_type"] == "turning_id"
     assert record["parameters"]["finish_allowance_mm"] == pytest.approx(0.25)
     assert record["parameters"]["finish_feed_rate_mm_min"] == pytest.approx(90.0)
-    assert instance.toolpath_result.name.startswith("Внутреннее растачивание ID с чистовым проходом")
+    assert record["parameters"]["target_diameter_rear_mm"] == pytest.approx(17.0)
+    assert instance.toolpath_result.name.startswith("Внутреннее коническое растачивание ID с чистовым проходом")
+    bore_cuts = [move for move in cuts if abs(move.end[2] - move.start[2]) > 1e-9]
+    assert all(move.end[0] > move.start[0] for move in bore_cuts)
+    assert "Конус ID (вход → конец глубины)" in summary.text()
     assert cuts[-1].feed_rate_mm_min == pytest.approx(90.0)
     assert instance.turning_simulation_result is not None
     assert "отдельный чистовой проход" in summary.text().lower()
@@ -611,6 +616,7 @@ def test_apply_turning_id_operation_restores_boring_tool_and_dimensions(qapp):
         turning_form_tool_combo=tool_combo,
         refresh_turning_tool_combo=refresh_turning_tools,
         turning_target_diameter=controls["turning_target_diameter"],
+        turning_target_diameter_rear=controls["turning_target_diameter_rear"],
         turning_radial_step=controls["turning_radial_step"],
         turning_initial_bore=controls["turning_initial_bore"],
         turning_bore_depth=controls["turning_bore_depth"],
@@ -622,6 +628,7 @@ def test_apply_turning_id_operation_restores_boring_tool_and_dimensions(qapp):
         "turning_id",
         {
             "target_diameter_mm": 16.0,
+            "target_diameter_rear_mm": 16.5,
             "initial_bore_diameter_mm": 14.0,
             "bore_depth_mm": 20.0,
             "radial_depth_per_pass_mm": 0.5,
@@ -638,6 +645,7 @@ def test_apply_turning_id_operation_restores_boring_tool_and_dimensions(qapp):
     assert tool_combo.currentData() == "turn_ccmt_boring_right"
     assert controls["turning_initial_bore"].value() == pytest.approx(14.0)
     assert controls["turning_target_diameter"].value() == pytest.approx(16.0)
+    assert controls["turning_target_diameter_rear"].value() == pytest.approx(16.5)
     assert controls["turning_bore_depth"].value() == pytest.approx(20.0)
 
 
@@ -1763,11 +1771,15 @@ def test_tapered_od_preview_persists_rear_diameter_and_builds_axisymmetric_profi
     assert "NC-код не сформирован" in status.text()
 
 
-def test_taper_rear_diameter_is_visible_only_for_od_strategy(qapp):
+def test_rear_diameter_field_is_visible_for_longitudinal_od_and_id_strategies(qapp):
     window = MainWindow()
     try:
         assert window.turning_operation_group.layout().isRowVisible(window.turning_target_diameter_rear)
         index = window.turning_strategy_combo.findData("turning_id")
+        assert index >= 0
+        window.turning_strategy_combo.setCurrentIndex(index)
+        assert window.turning_operation_group.layout().isRowVisible(window.turning_target_diameter_rear)
+        index = window.turning_strategy_combo.findData("turning_facing")
         assert index >= 0
         window.turning_strategy_combo.setCurrentIndex(index)
         assert not window.turning_operation_group.layout().isRowVisible(window.turning_target_diameter_rear)

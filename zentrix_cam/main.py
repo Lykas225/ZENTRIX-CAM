@@ -55,6 +55,7 @@ from zentrix_cam.cam_operations import (
     TURNING_PREVIEW_TOOL_ID,
     duplicate_operation_record,
     is_tapered_od_operation_record,
+    is_tapered_id_operation_record,
     make_operation_record,
     move_operation_record,
     normalize_operation_records,
@@ -1468,6 +1469,8 @@ class MainWindow(QMainWindow):
                 ) + 2.0)
             if self.turning_target_diameter.value() <= self.turning_initial_bore.value() or self.turning_target_diameter.value() > 20.0:
                 self.turning_target_diameter.setValue(self.turning_initial_bore.value() + 2.0)
+            if self.turning_target_diameter_rear.value() <= self.turning_initial_bore.value() or self.turning_target_diameter_rear.value() > 20.0:
+                self.turning_target_diameter_rear.setValue(self.turning_target_diameter.value())
         elif is_threading:
             current_tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())
             if current_tool is None or current_tool.insert_shape != "THREADING":
@@ -1515,10 +1518,14 @@ class MainWindow(QMainWindow):
                 if od_index >= 0:
                     self.turning_form_tool_combo.setCurrentIndex(od_index)
         self.turning_target_diameter.setVisible(not is_facing and not is_parting)
-        self.turning_target_diameter_rear.setVisible(is_od)
+        self.turning_target_diameter_rear.setVisible(is_od or is_id)
         rear_diameter_label = self.turning_operation_group.layout().labelForField(self.turning_target_diameter_rear)
         if rear_diameter_label is not None:
-            rear_diameter_label.setVisible(is_od)
+            rear_diameter_label.setVisible(is_od or is_id)
+            rear_diameter_label.setText(
+                "Диаметр отверстия в конце глубины X:" if is_id
+                else "Диаметр на заднем торце X:"
+            )
         target_label = self.turning_operation_group.layout().labelForField(self.turning_target_diameter)
         if target_label is not None:
             target_label.setVisible(not is_facing and not is_parting)
@@ -1589,6 +1596,7 @@ class MainWindow(QMainWindow):
             target_label.setText(
                 "Диаметр дна канавки X:" if is_grooving else
                 "Номинальный диаметр резьбы X:" if is_threading else
+                "Диаметр отверстия на входе X:" if is_id else
                 "Диаметр на переднем торце X:" if is_od else
                 "Чистовой диаметр X:"
             )
@@ -3399,6 +3407,7 @@ class MainWindow(QMainWindow):
                     self.stock_result,
                     initial_bore_diameter_mm=self.turning_initial_bore.value(),
                     target_bore_diameter_mm=self.turning_target_diameter.value(),
+                    target_bore_diameter_rear_mm=self.turning_target_diameter_rear.value(),
                     bore_depth_mm=self.turning_bore_depth.value(),
                     boring_bar_width_mm=max(turning_tool.holder_width_mm, turning_tool.holder_height_mm),
                     radial_depth_per_pass_mm=self.turning_radial_step.value(),
@@ -3528,6 +3537,8 @@ class MainWindow(QMainWindow):
                     if operation_type == "turning_od" and is_tapered_od_operation_record({"operation_type": operation_type, "parameters": self.capture_operation_parameters()}) else
                     f"Диаметр: {self.turning_target_diameter.value():.3f} мм\n"
                     if operation_type == "turning_od" else
+                    f"Конус ID (вход → конец глубины): {self.turning_target_diameter.value():.3f} → {self.turning_target_diameter_rear.value():.3f} мм\nИсходное отверстие: {self.turning_initial_bore.value():.3f} мм\n"
+                    if operation_type == "turning_id" and is_tapered_id_operation_record({"operation_type": operation_type, "parameters": self.capture_operation_parameters()}) else
                     f"Диаметр отверстия: {self.turning_target_diameter.value():.3f} мм\nИсходное отверстие: {self.turning_initial_bore.value():.3f} мм\n"
                     if operation_type == "turning_id" else
                     f"Канавки: {int(getattr(self, 'turning_groove_count', None).value()) if getattr(self, 'turning_groove_count', None) is not None else 1}; "
@@ -3823,6 +3834,14 @@ class MainWindow(QMainWindow):
         )
         sequence_records = self.operation_records if all_same_tool else [record]
         has_tapered_od = any(is_tapered_od_operation_record(item) for item in sequence_records)
+        has_tapered_id = any(is_tapered_id_operation_record(item) for item in sequence_records)
+        if has_tapered_id:
+            QMessageBox.warning(
+                self,
+                "Коническое ID — NC недоступен",
+                "Коническое растачивание содержит диагональные XZ-проходы. Текущий общий FANUC turning post допускает такую интерполяцию только для наружного OD; экспорт ID заблокирован до отдельной реализации и проверки постпроцессора.",
+            )
+            return
         if has_tapered_od:
             confirmation = QMessageBox.question(
                 self,
@@ -4373,7 +4392,7 @@ class MainWindow(QMainWindow):
                     else "turn_cnmg_right"
                 ),
             }
-            if parameters["turning_strategy"] == "turning_od":
+            if parameters["turning_strategy"] in {"turning_od", "turning_id"}:
                 rear_control = getattr(self, "turning_target_diameter_rear", None)
                 parameters["target_diameter_rear_mm"] = (
                     rear_control.value() if rear_control is not None else parameters["target_diameter_mm"]
