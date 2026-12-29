@@ -129,3 +129,36 @@ def test_3d_roughing_rejects_non_end_mill_tool():
     mesh, stock = cube_fixture()
     with pytest.raises(ValueError, match="концевая фреза"):
         generate_3d_roughing_toolpath(mesh, stock, TOOL_LIBRARY["face32"])
+
+
+
+def test_3d_roughing_rejects_oversized_cutter_before_filter_allocation(monkeypatch):
+    mesh, stock = cube_fixture()
+    tool = replace(TOOL_LIBRARY["em6"], diameter_mm=10_000.0)
+
+    def unexpected_filter_call(*_args, **_kwargs):
+        pytest.fail("The footprint filter must not allocate for an oversized cutter.")
+
+    monkeypatch.setattr(
+        "zentrix_cam.operations_3d._square_max_filter",
+        unexpected_filter_call,
+    )
+    with pytest.raises(ValueError, match="огибающая фрезы не помещается"):
+        generate_3d_roughing_toolpath(mesh, stock, tool)
+
+
+def test_3d_roughing_accepts_large_cutter_that_fits_stock_envelope():
+    mesh, stock = cube_fixture()
+    tool = replace(TOOL_LIBRARY["em6"], diameter_mm=18.0)
+    path = generate_3d_roughing_toolpath(
+        mesh, stock, tool,
+        stepover_percent=10.0,
+        depth_per_pass_mm=1.0,
+        feed_rate_mm_min=400.0,
+        rapid_rate_mm_min=MACHINE_LIBRARY["mill"].rapid_rate_mm_min,
+        safe_clearance_mm=5.0,
+        resolution_mm=0.5,
+        stock_to_leave_mm=0.25,
+    )
+    assert path.moves
+    assert path.lane_count > 0

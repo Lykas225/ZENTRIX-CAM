@@ -260,8 +260,20 @@ def generate_3d_roughing_toolpath(
     )
     radius = _finite_number(tool.diameter_mm, "Диаметр инструмента") / 2.0
     effective_radius = radius + math.hypot(dx, dy) / 2.0
+    if (
+        2.0 * effective_radius >= (xmax - xmin) - _TOL
+        or 2.0 * effective_radius >= (ymax - ymin) - _TOL
+    ):
+        raise ValueError(
+            "Консервативная XY-огибающая фрезы не помещается внутри прямоугольной заготовки. "
+            "Выберите фрезу меньшего диаметра или увеличьте размер заготовки."
+        )
     radius_x = max(1, int(math.ceil(effective_radius / dx)))
     radius_y = max(1, int(math.ceil(effective_radius / dy)))
+    if radius_x >= len(xs) or radius_y >= len(ys):
+        raise ValueError(
+            "Консервативная XY-огибающая фрезы не помещается в дискретную сетку заготовки."
+        )
     envelope = _square_max_filter(
         heights,
         radius_x=radius_x,
