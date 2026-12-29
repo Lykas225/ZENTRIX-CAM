@@ -284,6 +284,7 @@ def test_pcd_mode_shows_circle_fields_and_hides_rectangular_fields(qapp):
     pattern.addItem("Прямоугольный", "rectangular")
     pattern.addItem("PCD", "circular")
     pattern.setCurrentIndex(1)
+    form.addRow("Схема отверстий", pattern)
     peck = QComboBox()
     peck.addItem("Прямое", False)
     peck.addItem("Peck", True)

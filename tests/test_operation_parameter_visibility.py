@@ -21,7 +21,7 @@ def qapp():
         ("circular_pocket", {"stepover", "depth_per_pass", "feature_center_x", "feature_center_y", "circular_pocket_diameter"}),
         ("contour", {"depth_per_pass", "feature_center_x", "feature_center_y", "pocket_width", "pocket_height", "contour_mode", "contour_corner_radius"}),
         ("slot", {"depth_per_pass", "slot_start_x", "slot_start_y", "slot_end_x", "slot_end_y"}),
-        ("drilling", {"drill_start_x", "drill_start_y", "drill_peck_mode", "drill_columns", "drill_rows", "drill_spacing_x", "drill_spacing_y", "drill_peck_depth", "drill_point_angle"}),
+        ("drilling", {"drill_pattern_mode", "drill_start_x", "drill_start_y", "drill_peck_mode", "drill_columns", "drill_rows", "drill_spacing_x", "drill_spacing_y", "drill_peck_depth", "drill_point_angle"}),
     ],
 )
 def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields):
@@ -34,6 +34,8 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
         "contour_mode", "contour_corner_radius", "slot_start_x", "slot_start_y",
         "slot_end_x", "slot_end_y", "drill_columns", "drill_rows",
         "drill_start_x", "drill_start_y", "drill_spacing_x", "drill_spacing_y",
+        "drill_circle_center_x", "drill_circle_center_y", "drill_circle_diameter",
+        "drill_hole_count", "drill_start_angle",
         "drill_peck_depth", "drill_point_angle",
     )
     for name in names:
@@ -47,8 +49,13 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
     peck_mode.addItem("Прямое сверление", False)
     peck_mode.addItem("Peck", True)
     peck_mode.setCurrentIndex(1)
+    pattern_mode = QComboBox()
+    pattern_mode.addItem("Прямоугольный", "rectangular")
+    pattern_mode.addItem("PCD", "circular")
     controls["drill_peck_mode"] = peck_mode
+    controls["drill_pattern_mode"] = pattern_mode
     form.addRow("drill_peck_mode", peck_mode)
+    form.addRow("drill_pattern_mode", pattern_mode)
     instance = SimpleNamespace(
         operation_strategy=combo,
         operation_form=form,
@@ -70,6 +77,8 @@ def test_peck_depth_is_hidden_when_direct_drilling_is_selected(qapp):
         "contour_mode", "contour_corner_radius", "slot_start_x", "slot_start_y",
         "slot_end_x", "slot_end_y", "drill_start_x", "drill_start_y",
         "drill_columns", "drill_rows", "drill_spacing_x", "drill_spacing_y",
+        "drill_circle_center_x", "drill_circle_center_y", "drill_circle_diameter",
+        "drill_hole_count", "drill_start_angle",
         "drill_peck_depth", "drill_point_angle",
     )
     for name in names:
@@ -83,7 +92,12 @@ def test_peck_depth_is_hidden_when_direct_drilling_is_selected(qapp):
     mode.addItem("Peck", True)
     mode.setCurrentIndex(0)
     controls["drill_peck_mode"] = mode
+    pattern_mode = QComboBox()
+    pattern_mode.addItem("Прямоугольный", "rectangular")
+    pattern_mode.addItem("PCD", "circular")
+    controls["drill_pattern_mode"] = pattern_mode
     form.addRow("Режим", mode)
+    form.addRow("Шаблон", pattern_mode)
     instance = SimpleNamespace(
         operation_strategy=strategy,
         operation_form=form,
@@ -284,6 +298,11 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
         "drill_spacing_y": (QDoubleSpinBox(), 20.0, 46.0),
         "drill_start_x": (QDoubleSpinBox(), -5.0, 30.0),
         "drill_start_y": (QDoubleSpinBox(), 0.0, 31.0),
+        "drill_circle_center_x": (QDoubleSpinBox(), 0.0, 101.0),
+        "drill_circle_center_y": (QDoubleSpinBox(), 0.0, 102.0),
+        "drill_circle_diameter": (QDoubleSpinBox(), 18.0, 103.0),
+        "drill_hole_count": (QDoubleSpinBox(), 4.0, 104.0),
+        "drill_start_angle": (QDoubleSpinBox(), 0.0, 105.0),
         "drill_peck_depth": (QDoubleSpinBox(), 2.0, 9.0),
         "drill_point_angle": (QDoubleSpinBox(), 118.0, 95.0),
     }
@@ -295,11 +314,16 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
     peck_mode.addItem("Прямое сверление", False)
     peck_mode.addItem("Peck", True)
     peck_mode.setCurrentIndex(1)
+    pattern_mode = QComboBox()
+    pattern_mode.addItem("Прямоугольный", "rectangular")
+    pattern_mode.addItem("PCD", "circular")
+    pattern_mode.setCurrentIndex(1)
     instance = SimpleNamespace(
         operation_strategy=strategy,
         tool_combo=tool,
         contour_mode=contour,
         drill_peck_mode=peck_mode,
+        drill_pattern_mode=pattern_mode,
         **{
             "stepover": values["stepover"][0],
             "total_depth": values["total_depth"][0],
@@ -323,6 +347,11 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
             "drill_spacing_y": values["drill_spacing_y"][0],
             "drill_start_x": values["drill_start_x"][0],
             "drill_start_y": values["drill_start_y"][0],
+            "drill_circle_center_x": values["drill_circle_center_x"][0],
+            "drill_circle_center_y": values["drill_circle_center_y"][0],
+            "drill_circle_diameter": values["drill_circle_diameter"][0],
+            "drill_hole_count": values["drill_hole_count"][0],
+            "drill_start_angle": values["drill_start_angle"][0],
             "drill_peck_depth": values["drill_peck_depth"][0],
             "drill_point_angle": values["drill_point_angle"][0],
         },
@@ -342,6 +371,7 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
         assert control.value() == pytest.approx(expected)
     assert contour.currentData() == "external"
     assert peck_mode.currentData() is False
+    assert pattern_mode.currentData() == "rectangular"
 
 def test_restoring_partial_turning_record_resets_missing_controls_to_defaults(qapp):
     from zentrix_cam.main import MainWindow
