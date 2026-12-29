@@ -7,6 +7,33 @@ import pyvista as pv
 from zentrix_cam.inventor_bridge import convert_inventor_to_step
 
 
+CAD_FORMATS_WITH_EMBEDDED_UNITS = frozenset({
+    ".step", ".stp", ".iges", ".igs", ".ipt", ".iam",
+})
+
+
+def cad_units_are_embedded(filename: str) -> bool:
+    """Return whether the CAD exchange format carries units that OCCT normalizes to mm."""
+    return Path(filename).suffix.casefold() in CAD_FORMATS_WITH_EMBEDDED_UNITS
+
+
+def cad_scale_to_mm(filename: str, source_units: str) -> float:
+    """Return the additional scale needed after CAD import to obtain millimeters.
+
+    STEP and IGES readers convert their declared source units into the Open CASCADE
+    system unit (millimeters). Inventor IPT/IAM files pass through that same STEP
+    route. STL does not declare units, so its scale remains a user choice.
+    """
+    if source_units not in {"mm", "inch"}:
+        raise ValueError("Единицы исходной CAD-модели должны быть mm или inch.")
+    suffix = Path(filename).suffix.casefold()
+    if cad_units_are_embedded(filename):
+        return 1.0
+    if suffix == ".stl":
+        return 25.4 if source_units == "inch" else 1.0
+    raise ValueError(f"Формат {suffix} не поддерживается.")
+
+
 def _validate_surface_mesh(mesh: pv.DataSet, source: str) -> pv.PolyData:
     """Return a finite, non-degenerate triangular surface suitable for CAM."""
     if mesh is None or mesh.n_points < 3 or mesh.n_cells < 1:

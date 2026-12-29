@@ -66,7 +66,11 @@ from zentrix_cam.fanuc_post import (
     write_fanuc_program,
 )
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
-from zentrix_cam.cad_import import load_cad
+from zentrix_cam.cad_import import (
+    cad_scale_to_mm,
+    cad_units_are_embedded,
+    load_cad,
+)
 from zentrix_cam.post_library import (
     evaluate_post_engine_compatibility,
     inspect_cps_file,
@@ -494,14 +498,14 @@ class MainWindow(QMainWindow):
         self.source_units.addItem("Миллиметры (мм)", "mm")
         self.source_units.addItem("Дюймы (inch)", "inch")
         self.source_units.setToolTip(
-            "Единицы исходного CAD-файла. Геометрия после импорта приводится к мм. "
-            "Для STL единицы нужно определить самостоятельно."
+            "STEP/IGES и Inventor автоматически приводятся к мм по единицам файла. "
+            "Этот выбор применяется только к STL, у которого нет встроенных единиц."
         )
 
         self.allowance = self.make_spin(0.0, 100000.0, 2.0, 0.5, 3, " мм")
         stock_form.addRow("Тип:", self.stock_type)
         stock_form.addRow("Материал:", self.material)
-        stock_form.addRow("Единицы исходной модели:", self.source_units)
+        stock_form.addRow("Единицы STL (если выбрана сетка):", self.source_units)
         stock_form.addRow("Припуск:", self.allowance)
         layout.addWidget(stock_group)
         self.stock_group = stock_group
@@ -1839,19 +1843,22 @@ class MainWindow(QMainWindow):
         )
         if not filename:
             return
-        units, accepted = QInputDialog.getItem(
-            self,
-            "Единицы 3D-препятствия",
-            "Единицы координат исходного файла:",
-            ["Миллиметры (мм)", "Дюймы (inch)"],
-            0,
-            False,
-        )
-        if not accepted:
-            return
+        source_units = "mm"
+        if Path(filename).suffix.casefold() == ".stl":
+            units, accepted = QInputDialog.getItem(
+                self,
+                "Единицы STL-препятствия",
+                "STL не содержит единиц. Выберите единицы координат:",
+                ["Миллиметры (мм)", "Дюймы (inch)"],
+                0,
+                False,
+            )
+            if not accepted:
+                return
+            source_units = "inch" if units.startswith("Дюймы") else "mm"
         try:
             geometry = load_cad(filename)
-            scale = 25.4 if units.startswith("Дюймы") else 1.0
+            scale = cad_scale_to_mm(filename, source_units)
             obstacle_id = f"mesh-obstacle-{len(self.mesh_obstacles) + 1:02d}"
             while any(item.obstacle_id == obstacle_id for item in self.mesh_obstacles):
                 obstacle_id = f"mesh-obstacle-{int(obstacle_id.split('-')[-1]) + 1:02d}"
@@ -2875,7 +2882,7 @@ class MainWindow(QMainWindow):
         if mesh is None or mesh.n_points == 0:
             raise RuntimeError("В выбранном файле не найдена геометрия.")
 
-        scale_to_mm = UNIT_TO_MM[source_units]
+        scale_to_mm = cad_scale_to_mm(filename, source_units)
         if scale_to_mm != 1.0:
             mesh.points = mesh.points * scale_to_mm
 
@@ -2935,6 +2942,10 @@ class MainWindow(QMainWindow):
 
             self.mesh = mesh
             self.part_path = str(Path(filename).expanduser().resolve())
+            if cad_units_are_embedded(self.part_path):
+                millimeter_index = self.source_units.findData("mm")
+                if millimeter_index >= 0:
+                    self.source_units.setCurrentIndex(millimeter_index)
             self.assembly_preview_only = MainWindow.is_assembly_preview_path(self.part_path)
             self.stock_result = None
             self.wcs_origin = None
@@ -4788,6 +4799,10 @@ class MainWindow(QMainWindow):
                 try:
                     obstacle_geometry = load_cad(str(obstacle_path))
                     scale = float(item.get("scale_to_mm", 1.0))
+                    if cad_units_are_embedded(obstacle_path):
+                        # Older projects may have stored an extra 25.4 multiplier
+                        # for STEP/IGES/Inventor files; OCCT already normalized them to mm.
+                        scale = 1.0
                     obstacle = make_mesh_obstacle(
                         str(item["obstacle_id"]),
                         str(item["name"]),

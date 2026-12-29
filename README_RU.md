@@ -24,7 +24,13 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 
 ## CAD import requirements
 
-STEP/STP, IGES/IGS and STL are read directly by the bundled geometry libraries.
+STEP/STP and IGES/IGS units are read from the exchange file and normalized to
+millimeters by Open CASCADE. Inventor IPT/IAM files use the same temporary STEP
+route and are also normalized to millimeters. The manual unit selector is used
+only for STL, because STL does not carry a reliable unit declaration. Older
+saved projects that applied an extra inch multiplier to STEP/IGES/Inventor
+obstacles are corrected to the normalized millimeter scale when reopened.
+
 Inventor IPT part and IAM assembly import is an optional Windows bridge:
 Autodesk Inventor must already be installed, activated and registered with
 Windows COM on the same PC. ZENTRIX does not bundle or install Inventor. It

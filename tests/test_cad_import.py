@@ -2,7 +2,12 @@ import numpy as np
 import pyvista as pv
 import pytest
 
-from zentrix_cam.cad_import import _validate_surface_mesh, load_cad
+from zentrix_cam.cad_import import (
+    _validate_surface_mesh,
+    cad_scale_to_mm,
+    cad_units_are_embedded,
+    load_cad,
+)
 
 
 def _triangle_mesh(points):
@@ -82,3 +87,73 @@ def test_inventor_import_converts_to_temporary_step_and_cleans_up(monkeypatch, t
     assert result is expected_mesh
     assert observed["step_path"].name == "part.step"
     assert not observed["step_path"].exists()
+
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [".step", ".stp", ".iges", ".igs", ".ipt", ".iam"],
+)
+def test_unit_aware_cad_formats_do_not_get_scaled_twice(suffix):
+    source = f"part{suffix}"
+
+    assert cad_units_are_embedded(source)
+    assert cad_scale_to_mm(source, "mm") == 1.0
+    assert cad_scale_to_mm(source, "inch") == 1.0
+
+
+def test_stl_uses_the_user_selected_unit_scale():
+    assert not cad_units_are_embedded("part.stl")
+    assert cad_scale_to_mm("part.stl", "mm") == 1.0
+    assert cad_scale_to_mm("part.stl", "inch") == 25.4
+
+
+def test_cad_scale_rejects_unknown_units_and_extensions():
+    with pytest.raises(ValueError, match="mm или inch"):
+        cad_scale_to_mm("part.stl", "cm")
+    with pytest.raises(ValueError, match="не поддерживается"):
+        cad_scale_to_mm("part.dwg", "mm")
+
+
+def test_step_reader_normalizes_inch_source_to_millimeters(tmp_path):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.Interface import Interface_Static
+    from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+
+    source = tmp_path / "inch-part.step"
+    previous_unit = Interface_Static.CVal_s("write.step.unit")
+    try:
+        Interface_Static.SetCVal_s("write.step.unit", "INCH")
+        writer = STEPControl_Writer()
+        shape = BRepPrimAPI_MakeBox(25.4, 50.8, 76.2).Shape()
+        assert writer.Transfer(shape, STEPControl_AsIs).name == "IFSelect_RetDone"
+        assert writer.Write(str(source)).name == "IFSelect_RetDone"
+    finally:
+        Interface_Static.SetCVal_s("write.step.unit", previous_unit or "MM")
+
+    mesh = load_cad(str(source))
+    extents = (
+        mesh.bounds[1] - mesh.bounds[0],
+        mesh.bounds[3] - mesh.bounds[2],
+        mesh.bounds[5] - mesh.bounds[4],
+    )
+    assert extents == pytest.approx((25.4, 50.8, 76.2), abs=0.01)
+
+
+def test_iges_reader_normalizes_inch_source_to_millimeters(tmp_path):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.IGESControl import IGESControl_Writer
+
+    source = tmp_path / "inch-part.igs"
+    writer = IGESControl_Writer("INCH", 0)
+    shape = BRepPrimAPI_MakeBox(25.4, 50.8, 76.2).Shape()
+    assert writer.AddShape(shape)
+    assert writer.Write(str(source))
+
+    mesh = load_cad(str(source))
+    extents = (
+        mesh.bounds[1] - mesh.bounds[0],
+        mesh.bounds[3] - mesh.bounds[2],
+        mesh.bounds[5] - mesh.bounds[4],
+    )
+    assert extents == pytest.approx((25.4, 50.8, 76.2), abs=0.01)
