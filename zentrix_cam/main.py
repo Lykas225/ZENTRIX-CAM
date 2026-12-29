@@ -896,6 +896,7 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Стратегия:", self.turning_strategy_combo)
         turning_form.addRow("Торец:", self.turning_face_combo)
         self.turning_target_diameter = self.make_spin(0.01, 100000.0, 30.0, 0.5, 3, " мм")
+        self.turning_target_diameter_rear = self.make_spin(0.01, 100000.0, 30.0, 0.5, 3, " мм")
         self.turning_radial_step = self.make_spin(0.01, 1000.0, 0.5, 0.1, 3, " мм")
         self.turning_finish_allowance = self.make_spin(0.0, 1000.0, 0.0, 0.1, 3, " мм")
         self.turning_finish_feed = self.make_spin(1.0, 100000.0, 120.0, 20.0, 1, " мм/мин")
@@ -941,7 +942,8 @@ class MainWindow(QMainWindow):
         self.turning_rpm = self.make_spin(1, 100000, 1000, 100, 0, " об/мин")
         self.turning_offset_number = self.make_spin(1, 99, 1, 1, 0)
         self.turning_clearance = self.make_spin(0.1, 1000.0, 5.0, 1.0, 2, " мм")
-        turning_form.addRow("Чистовой диаметр X:", self.turning_target_diameter)
+        turning_form.addRow("Диаметр на переднем торце X:", self.turning_target_diameter)
+        turning_form.addRow("Диаметр на заднем торце X:", self.turning_target_diameter_rear)
         turning_form.addRow("Глубина резания за проход:", self.turning_radial_step)
         turning_form.addRow("Подача:", self.turning_feed)
         turning_form.addRow("Обороты шпинделя:", self.turning_rpm)
@@ -966,7 +968,8 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Параметры:", self.turning_tool_details)
         turning_form.addRow("Осевой/радиальный зазор:", self.turning_clearance)
         self.turning_capability_note = QLabel(
-            "OD поддерживает черновые проходы и отдельный чистовой проход с радиальным припуском и своей подачей. "
+            "OD поддерживает цилиндрические и конические многопроходные профили между передним и задним торцами, а также отдельный чистовой проход. "
+            "Коническая траектория содержит диагональные XZ-ходы и пока доступна только как preview; текущий FANUC turning post их не экспортирует. "
             "Доступны ограниченные ID, торцевание, наружная канавка G75 и геометрический preview отрезки отдельной PARTING-пластиной. "
             "Отрезка остаётся preview-only и не формирует NC. FANUC preview также поддерживает метрическую наружную резьбу G76 с отдельной резьбовой пластиной. "
             "Для G76 задаются шаг, длина и шаг ввода P/Q. Двухстрочный формат является универсальным предположением, "
@@ -977,7 +980,7 @@ class MainWindow(QMainWindow):
         turning_form.addRow(self.turning_capability_note)
         self.turning_controls = [
             self.turning_strategy_combo, self.turning_face_combo,
-            self.turning_target_diameter, self.turning_radial_step,
+            self.turning_target_diameter, self.turning_target_diameter_rear, self.turning_radial_step,
             self.turning_finish_allowance, self.turning_finish_feed,
             self.turning_initial_bore, self.turning_bore_depth,
             self.turning_groove_start, self.turning_groove_width,
@@ -1511,6 +1514,10 @@ class MainWindow(QMainWindow):
                 if od_index >= 0:
                     self.turning_form_tool_combo.setCurrentIndex(od_index)
         self.turning_target_diameter.setVisible(not is_facing and not is_parting)
+        self.turning_target_diameter_rear.setVisible(is_od)
+        rear_diameter_label = self.turning_operation_group.layout().labelForField(self.turning_target_diameter_rear)
+        if rear_diameter_label is not None:
+            rear_diameter_label.setVisible(is_od)
         target_label = self.turning_operation_group.layout().labelForField(self.turning_target_diameter)
         if target_label is not None:
             target_label.setVisible(not is_facing and not is_parting)
@@ -1581,6 +1588,7 @@ class MainWindow(QMainWindow):
             target_label.setText(
                 "Диаметр дна канавки X:" if is_grooving else
                 "Номинальный диаметр резьбы X:" if is_threading else
+                "Диаметр на переднем торце X:" if is_od else
                 "Чистовой диаметр X:"
             )
 
@@ -3445,6 +3453,11 @@ class MainWindow(QMainWindow):
                 self.toolpath_result = generate_od_roughing_preview(
                     self.stock_result,
                     target_diameter_mm=self.turning_target_diameter.value(),
+                    target_diameter_rear_mm=(
+                        getattr(self, "turning_target_diameter_rear", self.turning_target_diameter).value()
+                        if getattr(self, "turning_target_diameter_rear", None) is not None
+                        else self.turning_target_diameter.value()
+                    ),
                     radial_depth_per_pass_mm=self.turning_radial_step.value(),
                     finish_allowance_mm=finish_allowance,
                     finish_feed_rate_mm_min=finish_feed,
@@ -4336,6 +4349,11 @@ class MainWindow(QMainWindow):
                     else "turn_cnmg_right"
                 ),
             }
+            if parameters["turning_strategy"] == "turning_od":
+                rear_control = getattr(self, "turning_target_diameter_rear", None)
+                parameters["target_diameter_rear_mm"] = (
+                    rear_control.value() if rear_control is not None else parameters["target_diameter_mm"]
+                )
             if parameters["turning_strategy"] in {"turning_od", "turning_id"}:
                 finish_allowance_control = getattr(self, "turning_finish_allowance", None)
                 finish_feed_control = getattr(self, "turning_finish_feed", None)
@@ -4436,6 +4454,7 @@ class MainWindow(QMainWindow):
             parameters = operation.get("parameters", {})
             controls = {
                 "target_diameter_mm": self.turning_target_diameter,
+                "target_diameter_rear_mm": getattr(self, "turning_target_diameter_rear", None),
                 "radial_depth_per_pass_mm": self.turning_radial_step,
                 "finish_allowance_mm": getattr(self, "turning_finish_allowance", None),
                 "finish_feed_rate_mm_min": getattr(self, "turning_finish_feed", None),
@@ -4469,7 +4488,11 @@ class MainWindow(QMainWindow):
             }
             for key, control in controls.items():
                 if control is not None:
-                    control.setValue(parameters.get(key, turning_defaults[key]))
+                    if key == "target_diameter_rear_mm":
+                        value = parameters.get(key, parameters.get("target_diameter_mm", turning_defaults["target_diameter_mm"]))
+                    else:
+                        value = parameters.get(key, turning_defaults[key])
+                    control.setValue(value)
             for key, attribute in (
                 ("groove_start_from_front_mm", "turning_groove_start"),
                 ("groove_width_mm", "turning_groove_width"),

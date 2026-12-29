@@ -70,6 +70,7 @@ _MILLING_INTEGER_PARAMETER_RANGES = {
 }
 _TURNING_NUMERIC_PARAMETER_RANGES = {
     "target_diameter_mm": (0.01, 100000.0),
+    "target_diameter_rear_mm": (0.01, 100000.0),
     "radial_depth_per_pass_mm": (0.01, 1000.0),
     "finish_allowance_mm": (0.0, 1000.0),
     "finish_feed_rate_mm_min": (1.0, 100000.0),
@@ -162,6 +163,9 @@ def validate_operation_parameters(
         for field in _MILLING_BOOLEAN_PARAMETER_FIELDS:
             if field in parameters and not isinstance(parameters[field], bool):
                 raise ValueError(f"Параметр операции {field} должен быть логическим значением.")
+
+    if "target_diameter_rear_mm" in parameters and operation_type != "turning_od":
+        raise ValueError("Задний диаметр разрешён только для наружного точения OD.")
 
     for field, allowed_values in enum_values.items():
         if field not in parameters:
