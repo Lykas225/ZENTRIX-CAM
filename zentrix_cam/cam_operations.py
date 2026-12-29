@@ -45,6 +45,10 @@ _MILLING_NUMERIC_PARAMETER_RANGES = {
     "slot_end_y_mm": (-100000.0, 100000.0),
     "drill_start_x_mm": (-100000.0, 100000.0),
     "drill_start_y_mm": (-100000.0, 100000.0),
+    "drill_circle_center_x_mm": (-100000.0, 100000.0),
+    "drill_circle_center_y_mm": (-100000.0, 100000.0),
+    "drill_circle_diameter_mm": (0.1, 100000.0),
+    "drill_start_angle_deg": (-3600.0, 3600.0),
     "drill_spacing_x_mm": (0.0, 100000.0),
     "drill_spacing_y_mm": (0.0, 100000.0),
     "drill_peck_depth_mm": (0.01, 100000.0),
@@ -54,6 +58,7 @@ _MILLING_INTEGER_PARAMETER_RANGES = {
     "spindle_rpm": (1, 100000),
     "drill_columns": (1, 50),
     "drill_rows": (1, 50),
+    "drill_hole_count": (2, 500),
 }
 _TURNING_NUMERIC_PARAMETER_RANGES = {
     "target_diameter_mm": (0.01, 100000.0),
@@ -79,6 +84,7 @@ _MILLING_ENUM_PARAMETER_VALUES = {
     "pocket_entry_mode": frozenset({"vertical", "ramp"}),
     "circular_pocket_entry_mode": frozenset({"vertical", "helix"}),
     "facing_entry_mode": frozenset({"vertical", "ramp"}),
+    "drill_pattern_mode": frozenset({"rectangular", "circular"}),
 }
 _MILLING_BOOLEAN_PARAMETER_FIELDS = frozenset({"drill_peck_enabled"})
 TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving"})

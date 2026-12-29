@@ -103,7 +103,7 @@ def _drilling_cycle_data(
     stock: StockResult,
     safe_z: float,
 ) -> dict:
-    """Validate a rectangular drilling pattern before replacing moves with a canned cycle."""
+    """Validate a saved drilling pattern before replacing moves with G81/G83."""
     if not isinstance(parameters, dict):
         raise ValueError("Параметры сверления должны быть объектом.")
 
@@ -119,21 +119,57 @@ def _drilling_cycle_data(
             raise ValueError(f"Параметр сверления {field} имеет недопустимое значение.")
         return result
 
-    start_x = number("drill_start_x_mm")
-    start_y = number("drill_start_y_mm")
-    spacing_x = number("drill_spacing_x_mm", minimum=0.0)
-    spacing_y = number("drill_spacing_y_mm", minimum=0.0)
     total_depth = number("total_depth_mm", minimum=1e-9)
     feed = number("feed_rate_mm_min", minimum=1e-9)
-    columns = parameters.get("drill_columns")
-    rows = parameters.get("drill_rows")
-    if (
-        isinstance(columns, bool) or not isinstance(columns, int)
-        or isinstance(rows, bool) or not isinstance(rows, int)
-        or not 1 <= columns <= 50 or not 1 <= rows <= 50
-        or columns * rows > 500
-    ):
-        raise ValueError("Параметры сверления должны задавать от 1 до 500 отверстий.")
+    pattern_mode = parameters.get("drill_pattern_mode", "rectangular")
+    if pattern_mode == "rectangular":
+        start_x = number("drill_start_x_mm")
+        start_y = number("drill_start_y_mm")
+        spacing_x = number("drill_spacing_x_mm", minimum=0.0)
+        spacing_y = number("drill_spacing_y_mm", minimum=0.0)
+        columns = parameters.get("drill_columns")
+        rows = parameters.get("drill_rows")
+        if (
+            isinstance(columns, bool) or not isinstance(columns, int)
+            or isinstance(rows, bool) or not isinstance(rows, int)
+            or not 1 <= columns <= 50 or not 1 <= rows <= 50
+            or columns * rows > 500
+        ):
+            raise ValueError("Параметры сверления должны задавать от 1 до 500 отверстий.")
+        expected_holes = tuple(
+            (start_x + column * spacing_x, start_y + row * spacing_y)
+            for row in range(rows)
+            for column in range(columns)
+        )
+    elif pattern_mode == "circular":
+        center_x = number("drill_circle_center_x_mm")
+        center_y = number("drill_circle_center_y_mm")
+        pitch_diameter = number("drill_circle_diameter_mm", minimum=1e-9)
+        start_angle = number("drill_start_angle_deg")
+        if abs(start_angle) > 3600.0:
+            raise ValueError("Начальный угол PCD выходит за допустимый диапазон.")
+        hole_count = parameters.get("drill_hole_count")
+        if (
+            isinstance(hole_count, bool)
+            or not isinstance(hole_count, int)
+            or not 2 <= hole_count <= 500
+        ):
+            raise ValueError("Количество отверстий PCD должно быть целым числом от 2 до 500.")
+        pitch_radius = pitch_diameter / 2.0
+        expected_holes = tuple(
+            (
+                center_x + pitch_radius * math.cos(
+                    math.radians(start_angle + 360.0 * index / hole_count)
+                ),
+                center_y + pitch_radius * math.sin(
+                    math.radians(start_angle + 360.0 * index / hole_count)
+                ),
+            )
+            for index in range(hole_count)
+        )
+    else:
+        raise ValueError("Неизвестный режим сверления; допустимы rectangular или circular.")
+
     peck_enabled = parameters.get(
         "drill_peck_enabled", "drill_peck_depth_mm" in parameters
     )
@@ -155,11 +191,6 @@ def _drilling_cycle_data(
         depths = (total_depth,)
         cycle_code = "G81"
 
-    expected_holes = tuple(
-        (start_x + column * spacing_x, start_y + row * spacing_y)
-        for row in range(rows)
-        for column in range(columns)
-    )
     expected_z = tuple(float(stock.bounds[5]) - depth for depth in depths)
     cut_records = [
         (index, move)

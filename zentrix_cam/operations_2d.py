@@ -692,3 +692,151 @@ def generate_drilling_pattern_toolpath(
         rapid_rate_mm_min,
         warnings=tuple(warnings),
     )
+
+
+def generate_circular_drilling_pattern_toolpath(
+    stock: StockResult,
+    tool: ToolDefinition,
+    *,
+    center_x_mm: float = 0.0,
+    center_y_mm: float = 0.0,
+    circle_diameter_mm: float = 18.0,
+    hole_count: int = 4,
+    start_angle_deg: float = 0.0,
+    total_depth_mm: float = 5.0,
+    peck_depth_mm: float | None = None,
+    feed_rate_mm_min: float = 120.0,
+    rapid_rate_mm_min: float = 6000.0,
+    safe_clearance_mm: float = 5.0,
+    minimum_skin_mm: float = 0.5,
+) -> ToolpathResult:
+    """Drill a bolt-circle / PCD pattern, optionally using full-retract pecks.
+
+    The first hole is placed at start_angle_deg from +X; subsequent holes are
+    distributed counterclockwise in the XY plane at equal angular intervals.
+    """
+    tool.validate()
+    if stock.kind != "block":
+        raise ValueError("Круговое сверление первой версии поддерживает прямоугольную заготовку.")
+    if tool.kind != "drill":
+        raise ValueError("Для стратегии сверления выберите сверло.")
+    numeric = (
+        center_x_mm, center_y_mm, circle_diameter_mm, start_angle_deg,
+        total_depth_mm, feed_rate_mm_min, rapid_rate_mm_min,
+        safe_clearance_mm, minimum_skin_mm,
+    )
+    _validate_numeric_values(
+        numeric,
+        "Параметры кругового сверления должны быть конечными числами.",
+    )
+    if circle_diameter_mm <= 0:
+        raise ValueError("Делительный диаметр PCD должен быть больше нуля.")
+    if abs(start_angle_deg) > 3600.0:
+        raise ValueError("Начальный угол должен находиться в диапазоне от −3600° до 3600°.")
+    if (
+        isinstance(hole_count, bool)
+        or not isinstance(hole_count, int)
+        or not 2 <= hole_count <= 500
+    ):
+        raise ValueError("Количество отверстий на окружности должно быть целым числом от 2 до 500.")
+    if (
+        total_depth_mm <= 0 or feed_rate_mm_min <= 0
+        or rapid_rate_mm_min <= 0 or safe_clearance_mm <= 0
+    ):
+        raise ValueError("Глубина, подача и безопасные перемещения должны быть больше нуля.")
+    if minimum_skin_mm < 0:
+        raise ValueError("Защитный слой не может быть отрицательным.")
+    available = stock.allowance - minimum_skin_mm
+    if available <= 0 or total_depth_mm > available + 1e-9:
+        raise ValueError(
+            f"Глубина ограничена припуском. Доступно не более {max(0.0, available):.3f} мм."
+        )
+
+    if peck_depth_mm is None:
+        peck_depths = (total_depth_mm,)
+    else:
+        _validate_numeric_values(
+            (peck_depth_mm,),
+            "Глубина peck-прохода должна быть конечным числом больше нуля.",
+        )
+        if peck_depth_mm <= 0:
+            raise ValueError("Глубина peck-прохода должна быть больше нуля.")
+        peck_count = _bounded_ceil_ratio(
+            total_depth_mm, peck_depth_mm, "peck-проходов"
+        )
+        if peck_count > _MAX_DEPTH_PASSES:
+            raise ValueError(
+                f"Требуется {peck_count} peck-проходов; лимит составляет {_MAX_DEPTH_PASSES}. "
+                "Увеличьте глубину одного peck-прохода."
+            )
+        peck_depths = tuple(
+            min(total_depth_mm, peck_depth_mm * index)
+            for index in range(1, peck_count + 1)
+        )
+
+    xmin, xmax, ymin, ymax, _zmin, stock_top = stock.bounds
+    drill_radius = float(tool.diameter_mm) / 2.0
+    pitch_radius = float(circle_diameter_mm) / 2.0
+    holes = tuple(
+        (
+            float(center_x_mm) + pitch_radius * math.cos(
+                math.radians(float(start_angle_deg) + 360.0 * index / hole_count)
+            ),
+            float(center_y_mm) + pitch_radius * math.sin(
+                math.radians(float(start_angle_deg) + 360.0 * index / hole_count)
+            ),
+        )
+        for index in range(hole_count)
+    )
+    for x, y in holes:
+        if not (
+            xmin + drill_radius <= x <= xmax - drill_radius
+            and ymin + drill_radius <= y <= ymax - drill_radius
+        ):
+            raise ValueError(
+                "Отверстие PCD с учётом радиуса сверла выходит за границы заготовки."
+            )
+
+    _check_move_budget(len(holes) * (1 + 2 * len(peck_depths)))
+    safe_z = stock_top + safe_clearance_mm
+    depth_levels = tuple(stock_top - depth for depth in peck_depths)
+    current = (holes[0][0], holes[0][1], safe_z)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(value) for value in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    for x, y in holes:
+        add((x, y, safe_z), "rapid")
+        for target_z in depth_levels:
+            add((x, y, target_z), "cut", feed_rate_mm_min)
+            add((x, y, safe_z), "rapid")
+
+    warnings = (
+        "Отверстия размещены вручную по делительной окружности PCD; распознавание отверстий CAD не выполняется.",
+        "Начальный угол отсчитывается от +X; положительное направление — против часовой стрелки в плоскости XY.",
+        (
+            "Используется peck-сверление с полным отводом сверла выше поверхности после каждого шага."
+            if peck_depth_mm is not None
+            else "Используется прямое сверление без цикла глубокого сверления и вывода стружки."
+        ),
+        "Геометрия сверла приближена; реальное сверло, стружкоотвод, державка и зажимы не моделируются.",
+        "Траектория является предварительным preview и требует независимой симуляции.",
+    )
+    return _finish(
+        (
+            "Сверление PCD с полным отводом — круговой массив отверстий"
+            if peck_depth_mm is not None
+            else "Сверление PCD — круговой массив отверстий"
+        ),
+        moves,
+        depth_levels,
+        len(holes),
+        0.0,
+        feed_rate_mm_min,
+        rapid_rate_mm_min,
+        warnings=warnings,
+    )

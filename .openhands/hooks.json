@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat >/dev/null; bash .openhands/hooks/quality_gate.sh",
+            "timeout": 1200
+          }
+        ]
+      }
+    ]
+  }
+}
