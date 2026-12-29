@@ -312,8 +312,9 @@ def generate_circular_pocket_toolpath(
     minimum_skin_mm: float = 0.5,
     chord_tolerance_mm: float = 0.05,
     max_segments_per_circle: int = 720,
+    entry_mode: str = "vertical",
 ) -> ToolpathResult:
-    """Generate a conservative concentric-ring preview for a circular pocket."""
+    """Generate concentric-ring clearing with optional one-turn helical entry."""
     bounds = _validate_common(
         stock, tool, total_depth_mm=total_depth_mm,
         depth_per_pass_mm=depth_per_pass_mm, feed_rate_mm_min=feed_rate_mm_min,
@@ -324,6 +325,8 @@ def generate_circular_pocket_toolpath(
     _validate_numeric_values(values, "Размеры и координаты круглого кармана должны быть конечными числами.")
     if diameter_mm <= tool.diameter_mm:
         raise ValueError("Диаметр круглого кармана должен быть больше диаметра фрезы.")
+    if not isinstance(entry_mode, str) or entry_mode not in {"vertical", "helix"}:
+        raise ValueError("Режим захода круглого кармана должен быть vertical или helix.")
     if not 10.0 <= stepover_percent <= 80.0:
         raise ValueError("Перекрытие должно находиться в диапазоне 10–80%.")
     if chord_tolerance_mm <= 0:
@@ -361,7 +364,7 @@ def generate_circular_pocket_toolpath(
         raise ValueError("Радиальный шаг обработки слишком мал для расчёта.")
     ring_count = _bounded_ceil_ratio(centerline_radius, radial_step, "концентрических колец")
     levels = _levels(stock_top, total_depth_mm, depth_per_pass_mm)
-    _check_move_budget(len(levels) * (3 + ring_count * (segment_count + 1)))
+    _check_move_budget(len(levels) * (3 + ring_count * (segment_count + 1) + (segment_count if entry_mode == "helix" else 0)))
     ring_radii = tuple(
         centerline_radius * index / ring_count
         for index in range(1, ring_count + 1)
@@ -376,9 +379,23 @@ def generate_circular_pocket_toolpath(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
 
+    previous_z = stock_top
+    helix_radius = min(centerline_radius, max(tool.diameter_mm * 0.25, radial_step * 0.5))
     for z_level in levels:
         add((center_x_mm, center_y_mm, safe_z), "rapid")
-        add((center_x_mm, center_y_mm, z_level), "cut", feed_rate_mm_min * 0.25)
+        if entry_mode == "helix":
+            add((center_x_mm + helix_radius, center_y_mm, previous_z), "rapid")
+            for segment in range(1, segment_count + 1):
+                angle = 2.0 * math.pi * segment / segment_count
+                fraction = segment / segment_count
+                helix_z = previous_z + (z_level - previous_z) * fraction
+                add((
+                    center_x_mm + helix_radius * math.cos(angle),
+                    center_y_mm + helix_radius * math.sin(angle),
+                    helix_z,
+                ), "cut", feed_rate_mm_min * 0.25)
+        else:
+            add((center_x_mm, center_y_mm, z_level), "cut", feed_rate_mm_min * 0.25)
         for radius in ring_radii:
             add((center_x_mm + radius, center_y_mm, z_level), "cut", feed_rate_mm_min)
             for segment in range(1, segment_count + 1):
@@ -389,6 +406,7 @@ def generate_circular_pocket_toolpath(
                     z_level,
                 ), "cut", feed_rate_mm_min)
         add((current[0], current[1], safe_z), "rapid")
+        previous_z = z_level
 
     return _finish(
         "Круговой карман — концентрическая 2.5D стратегия",
@@ -401,7 +419,7 @@ def generate_circular_pocket_toolpath(
         warnings=(
             "Диаметр и центр круглого кармана заданы вручную; распознавание CAD-геометрии не выполняется.",
             "Окружности аппроксимированы линейными сегментами с заданным допуском хорды.",
-            "Заход выполняется вертикальным врезанием; спиральный или рамповый заход пока отсутствует.",
+            ("Спиральный заход: один винтовой оборот на каждый проход по глубине; радиус ограничен рабочей областью кармана. Требуется независимая проверка инструмента и станка." if entry_mode == "helix" else "Заход выполняется вертикальным врезанием; спиральный заход можно выбрать отдельно."),
             "Не проверяются пересечения с деталью, зажимами, державкой и кинематикой станка.",
             "Траектория является предварительным preview и не допущена к производственному использованию.",
         ),
