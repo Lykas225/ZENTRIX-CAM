@@ -6,6 +6,6 @@
 - [x] T004 Add parting strategy, offset control and PARTING tool selection to the lathe UI.
 - [x] T005 Persist and restore parting offset, insert width, tool identity and strategy.
 - [x] T006 Add axisymmetric cutoff-band simulation with explicit separated-body limitation.
-- [ ] T007 Run geometry, tool, record, UI and simulation regression tests; fix all failures.
+- [x] T007 Run geometry, tool, record, UI and simulation regression tests; 739 Linux tests passed (7.35 s), Windows CAM core tests passed.
 - [x] T008 Update README and CAM architecture documentation.
-- [ ] T009 Verify full CI, CodeQL, Windows Portable ZIP integrity and packaged EXE smoke test on the final main commit.
+- [x] T009 Verify full CI: CodeQL passed; Windows Portable build, archive verification and packaged EXE smoke test passed on commit `339b9752378f706f28d1e2efcd2ca31db0f88118`.
