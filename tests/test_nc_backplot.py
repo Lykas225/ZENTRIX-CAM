@@ -154,7 +154,7 @@ def test_backplot_round_trips_circular_helix_xyz_g1_moves():
 
 
 def test_backplot_rejects_diagonal_g0_with_z():
-    program = HEADER + "\\n".join([
+    program = HEADER + "\n".join([
         "G0 G43 H1 Z25",
         "G0 X0 Y0",
         "G0 X1 Z24",
@@ -166,7 +166,7 @@ def test_backplot_rejects_diagonal_g0_with_z():
 
 
 def test_backplot_rejects_downward_vertical_g0():
-    program = HEADER + "\\n".join([
+    program = HEADER + "\n".join([
         "G0 G43 H1 Z25",
         "G0 X0 Y0",
         "G0 Z24",
