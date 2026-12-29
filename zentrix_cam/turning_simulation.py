@@ -235,8 +235,6 @@ def simulate_turning_stock_sequence(
             if abs(sy - center_y) > _TOL or abs(ey - center_y) > _TOL:
                 raise ValueError("Профильная симуляция поддерживает только ось вращения XZ.")
             dx, dz = ex - sx, ez - sz
-            if abs(dx) > _TOL and abs(dz) > _TOL:
-                raise ValueError("Наклонные движения резания не поддерживаются профильной симуляцией.")
 
             if operation_type == "turning_facing":
                 if abs(dz) > _TOL or abs(dx) <= _TOL:
@@ -415,37 +413,48 @@ def simulate_turning_stock_sequence(
                 continue
 
             if operation_type == "turning_od":
-                if abs(dx) > _TOL or abs(dz) <= _TOL:
+                if abs(dz) <= _TOL:
                     continue
-                radius = (sx + ex) / 2.0 - center_x
-                if radius <= 0 or radius > stock_radius + _TOL:
-                    raise ValueError("OD-проход выходит за радиальные границы цилиндрической заготовки.")
                 low = max(stock_zmin, min(sz, ez))
                 high = min(stock_zmax, max(sz, ez))
                 mask = (z_values >= low - _TOL) & (z_values <= high + _TOL)
                 if np.any(mask):
-                    outer[mask] = np.minimum(outer[mask], radius)
+                    radii = sx + dx * (z_values[mask] - sz) / dz - center_x
+                    if (
+                        not np.isfinite(radii).all()
+                        or np.any(radii <= 0)
+                        or np.any(radii > stock_radius + _TOL)
+                    ):
+                        raise ValueError(
+                            "OD-проход выходит за радиальные границы цилиндрической заготовки."
+                        )
+                    outer[mask] = np.minimum(outer[mask], radii)
                     cut_count += 1
                 continue
 
             # ID radial entry is at the front face; the axial feed establishes
             # the enlarged bore radius along the specified depth.
-            if abs(dx) > _TOL and abs(dz) <= _TOL:
-                face_z = (sz + ez) / 2.0
-                if abs(face_z - model_zmin) > 1e-5:
-                    raise ValueError("ID-расточка поддерживает вход через передний торец.")
-                cut_count += 1
+            if abs(dz) <= _TOL:
+                if abs(dx) > _TOL:
+                    face_z = (sz + ez) / 2.0
+                    if abs(face_z - model_zmin) > 1e-5:
+                        raise ValueError("ID-расточка поддерживает вход через передний торец.")
+                    cut_count += 1
                 continue
-            if abs(dx) > _TOL or abs(dz) <= _TOL:
-                continue
-            radius = (sx + ex) / 2.0 - center_x
-            if radius <= 0 or radius >= stock_radius:
-                raise ValueError("ID-проход выходит за радиальные границы цилиндрической заготовки.")
             low = max(model_zmin, min(sz, ez))
             high = min(model_zmax, max(sz, ez))
             mask = (z_values >= low - _TOL) & (z_values <= high + _TOL)
             if np.any(mask):
-                inner[mask] = np.maximum(inner[mask], radius)
+                radii = sx + dx * (z_values[mask] - sz) / dz - center_x
+                if (
+                    not np.isfinite(radii).all()
+                    or np.any(radii <= 0)
+                    or np.any(radii >= stock_radius)
+                ):
+                    raise ValueError(
+                        "ID-проход выходит за радиальные границы цилиндрической заготовки."
+                    )
+                inner[mask] = np.maximum(inner[mask], radii)
                 cut_count += 1
 
     if cut_count == 0:

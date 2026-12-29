@@ -58,6 +58,49 @@ def test_od_simulation_reduces_outer_radius_and_builds_mesh():
     assert len(result.warnings) >= 3
 
 
+
+def test_od_simulation_interpolates_tapered_cut_radius_along_z():
+    stock = cylindrical_stock()
+    path = toolpath(
+        ToolpathMove((10.0, 0.0, 0.0), (8.0, 0.0, 20.0), "cut", 180.0),
+    )
+
+    result = simulate_turning_stock_sequence(
+        stock, [(path, "turning_od", {})], resolution_mm=0.25,
+    )
+
+    front = int(np.argmin(np.abs(result.z_values_mm - 0.0)))
+    middle = int(np.argmin(np.abs(result.z_values_mm - 10.0)))
+    rear = int(np.argmin(np.abs(result.z_values_mm - 20.0)))
+    assert result.outer_radius_mm[front] == pytest.approx(10.0)
+    assert result.outer_radius_mm[middle] == pytest.approx(9.0)
+    assert result.outer_radius_mm[rear] == pytest.approx(8.0)
+    assert result.removed_volume_mm3 > 0
+
+
+def test_id_simulation_interpolates_tapered_bore_radius_along_z():
+    stock = cylindrical_stock()
+    path = toolpath(
+        ToolpathMove((4.0, 0.0, 0.0), (6.0, 0.0, 20.0), "cut", 180.0),
+    )
+
+    result = simulate_turning_stock_sequence(
+        stock,
+        [(path, "turning_id", {
+            "initial_bore_diameter_mm": 8.0,
+            "bore_depth_mm": 20.0,
+        })],
+        resolution_mm=0.25,
+    )
+
+    front = int(np.argmin(np.abs(result.z_values_mm - 0.0)))
+    middle = int(np.argmin(np.abs(result.z_values_mm - 10.0)))
+    rear = int(np.argmin(np.abs(result.z_values_mm - 20.0)))
+    assert result.inner_radius_mm[front] == pytest.approx(4.0)
+    assert result.inner_radius_mm[middle] == pytest.approx(5.0)
+    assert result.inner_radius_mm[rear] == pytest.approx(6.0)
+    assert result.removed_volume_mm3 > 0
+
 def test_id_simulation_applies_prebore_then_enlarges_inner_radius():
     stock = cylindrical_stock()
     path = toolpath(
