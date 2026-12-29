@@ -6,4 +6,4 @@
 - [x] T004 Correct obsolete saved obstacle scales for unit-aware CAD formats.
 - [x] T005 Clarify UI labels/tooltips and document STL-only manual unit selection.
 - [x] T006 Add unit-policy and inch-source STEP/IGES regression tests.
-- [ ] T007 Run targeted CAD tests, full pytest, CodeQL and Windows portable CI on main.
+- [x] T007 Run targeted CAD tests, full pytest, CodeQL and Windows portable CI on main. Linux run #67: 793 passed; CodeQL #244 passed; Windows Portable #436 passed on commit `033f234`.

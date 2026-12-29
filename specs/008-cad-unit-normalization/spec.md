@@ -1,7 +1,7 @@
 # Feature Specification: CAD Unit Normalization
 
 **Feature ID:** 008  
-**Status:** Implemented; awaiting CI verification.  
+**Status:** Implemented and CI-verified on 2026-12-29 (commit `033f234`).  
 **Created:** 2026-12-29
 
 ## Problem
