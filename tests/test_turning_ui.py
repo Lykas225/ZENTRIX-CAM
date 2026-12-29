@@ -1789,3 +1789,22 @@ def test_rear_diameter_field_is_visible_for_longitudinal_od_and_id_strategies(qa
     finally:
         window.close()
         qapp.processEvents()
+
+
+def test_large_id_diameters_are_preserved_when_selecting_id_strategy(qapp):
+    window = MainWindow()
+    try:
+        window.turning_initial_bore.setValue(40.0)
+        window.turning_target_diameter.setValue(50.0)
+        window.turning_target_diameter_rear.setValue(52.0)
+        index = window.turning_strategy_combo.findData("turning_id")
+        assert index >= 0
+
+        window.turning_strategy_combo.setCurrentIndex(index)
+
+        assert window.turning_initial_bore.value() == pytest.approx(40.0)
+        assert window.turning_target_diameter.value() == pytest.approx(50.0)
+        assert window.turning_target_diameter_rear.value() == pytest.approx(52.0)
+    finally:
+        window.close()
+        qapp.processEvents()

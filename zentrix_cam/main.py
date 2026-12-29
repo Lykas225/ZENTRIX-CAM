@@ -1467,9 +1467,9 @@ class MainWindow(QMainWindow):
                 self.turning_initial_bore.setValue(max(
                     selected_tool.holder_width_mm, selected_tool.holder_height_mm
                 ) + 2.0)
-            if self.turning_target_diameter.value() <= self.turning_initial_bore.value() or self.turning_target_diameter.value() > 20.0:
+            if self.turning_target_diameter.value() <= self.turning_initial_bore.value():
                 self.turning_target_diameter.setValue(self.turning_initial_bore.value() + 2.0)
-            if self.turning_target_diameter_rear.value() <= self.turning_initial_bore.value() or self.turning_target_diameter_rear.value() > 20.0:
+            if self.turning_target_diameter_rear.value() <= self.turning_initial_bore.value():
                 self.turning_target_diameter_rear.setValue(self.turning_target_diameter.value())
         elif is_threading:
             current_tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())
