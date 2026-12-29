@@ -229,6 +229,10 @@ def test_freecad_bridge_macro_uses_step_strategy_without_bundling_addon_source()
 
     macro = _macro_source()
     assert "importerUtils.STRATEGY_STEP" in macro
-    assert "Import_IPT.chooseImportStrategy" in macro
+    assert "importerUtils.chooseImportStrategy = lambda" in macro
+    assert "Import_IPT.chooseImportStrategy = lambda" in macro
     assert "importerIL.open" in macro
+    assert macro.index("importerUtils.chooseImportStrategy = lambda") < macro.index("import Import_IPT")
+    assert macro.index("importerUtils.setStrategy") < macro.index("import Import_IPT")
+    assert "Part.export" in macro
     assert "Part.export" in macro

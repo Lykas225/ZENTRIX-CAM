@@ -67,11 +67,16 @@ try:
     import FreeCADGui
     import Part
     import importerUtils
+
+    # Import_IPT calls chooseImportStrategy() at module import time.
+    # Patch the function before importing it, or FreeCAD opens a modal dialog.
+    importerUtils.setStrategy(importerUtils.STRATEGY_STEP)
+    importerUtils.chooseImportStrategy = lambda: importerUtils.STRATEGY_STEP
+
     import Import_IPT
+    Import_IPT.chooseImportStrategy = lambda: importerUtils.STRATEGY_STEP
     import importerIL
 
-    importerUtils.setStrategy(importerUtils.STRATEGY_STEP)
-    Import_IPT.chooseImportStrategy = lambda: importerUtils.STRATEGY_STEP
     importerIL.open(str(Path(request["source"]).resolve()))
 
     document = FreeCAD.ActiveDocument
