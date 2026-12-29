@@ -265,7 +265,7 @@ def test_id_taper_boring_generates_connected_multi_pass_diagonal_profiles():
     bore_cuts = [move for move in cuts if abs(move.end[2] - move.start[2]) > 1e-9]
     assert result.name.startswith("Внутреннее коническое растачивание ID")
     assert result.lane_count == len(radial_entries) == len(bore_cuts) > 1
-    assert all(move.start[2] == pytest.approx(stock.bounds[4]) for move in radial_entries)
+    assert all(move.start[2] == pytest.approx(stock.model_bounds[4]) for move in radial_entries)
     assert all(move.end[2] - move.start[2] == pytest.approx(30.0) for move in bore_cuts)
     assert all(move.end[0] > move.start[0] for move in bore_cuts)
     assert result.pass_levels_mm[-1] == pytest.approx(6.25)
