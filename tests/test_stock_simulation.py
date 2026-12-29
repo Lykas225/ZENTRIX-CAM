@@ -147,8 +147,15 @@ def test_simulation_interpolates_ramp_height_along_xy_segment():
     middle_x = int(np.argmin(np.abs(result.x_values_mm)))
     end_x = int(np.argmin(np.abs(result.x_values_mm - 5.0)))
 
-    assert result.height_map_mm[row, start_x] == pytest.approx(top)
-    assert result.height_map_mm[row, middle_x] == pytest.approx(top - 0.5)
+    conservative_radius = (
+        tool.diameter_mm / 2.0
+        - math.hypot(*result.grid_spacing_mm) / 2.0
+    )
+    ramp_length = 10.0
+    start_drop = conservative_radius / ramp_length
+    middle_drop = 0.5 + conservative_radius / ramp_length
+    assert result.height_map_mm[row, start_x] == pytest.approx(top - start_drop)
+    assert result.height_map_mm[row, middle_x] == pytest.approx(top - middle_drop)
     assert result.height_map_mm[row, end_x] == pytest.approx(top - 1.0)
     assert result.removed_volume_mm3 > 0
     assert any("Наклонных линейных проходов обработано: 1" in warning
@@ -169,6 +176,25 @@ def test_generated_facing_ramp_path_runs_through_heightfield_simulation():
 
     assert result.removed_volume_mm3 > 0
     assert float(result.height_map_mm.min()) == pytest.approx(top - 0.5)
+    assert any("Наклонных линейных проходов обработано:" in warning
+               for warning in result.warnings)
+
+
+def test_circular_helical_entry_runs_through_heightfield_simulation():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_circular_pocket_toolpath(
+        stock, tool, diameter_mm=12,
+        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        entry_mode="helix", chord_tolerance_mm=0.05,
+    )
+
+    result = simulate_2p5d_stock_removal(
+        stock, tool, path, resolution_mm=0.5,
+    )
+
+    assert result.removed_volume_mm3 > 0
+    assert result.removed_node_count > 0
     assert any("Наклонных линейных проходов обработано:" in warning
                for warning in result.warnings)
 

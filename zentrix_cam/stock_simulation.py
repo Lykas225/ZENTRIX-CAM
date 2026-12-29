@@ -203,6 +203,17 @@ def simulate_2p5d_stock_removal(
 
         distance_squared = (local_x - closest_x) ** 2 + (local_y - closest_y) ** 2
         mask = distance_squared <= conservative_radius * conservative_radius + _TOL
+        ramp_projection = projection
+        if xy_changed and z_changed:
+            half_chord = np.sqrt(
+                np.maximum(
+                    0.0,
+                    conservative_radius * conservative_radius - distance_squared,
+                ) / length_squared
+            )
+            # Z decreases along a valid ramp, so the furthest covered point
+            # along the move is the lowest cutter-bottom position for the node.
+            ramp_projection = np.clip(projection + half_chord, 0.0, 1.0)
         local_heights = heights[local_y0:local_y1, local_x0:local_x1]
         before = local_heights.copy()
         if tool.kind == "drill":
@@ -217,7 +228,7 @@ def simulate_2p5d_stock_removal(
                 # A ramp lowers the tool bottom linearly along the XY segment.
                 # Use the original Z endpoints and clip only against stock top,
                 # so any part of the move above the stock removes no material.
-                cut_floor = np.minimum(sz + projection * (ez - sz), zmax)
+                cut_floor = np.minimum(sz + ramp_projection * (ez - sz), zmax)
             else:
                 cut_floor = min(clipped_sz, clipped_ez)
             np.minimum(local_heights, cut_floor, out=local_heights, where=mask)
@@ -262,8 +273,8 @@ def simulate_2p5d_stock_removal(
             ),
         ) + (
             (
-                f"Наклонных линейных проходов обработано: {ramp_segment_count}. Высота резания интерполируется вдоль XY-отрезка; это упрощённая 2.5D-аппроксимация."
-            ,) if ramp_segment_count else ()
+                f"Наклонных линейных проходов обработано: {ramp_segment_count}. Высота резания интерполируется вдоль XY-отрезка; это упрощённая 2.5D-аппроксимация.",
+            ) if ramp_segment_count else ()
         ) + (
             "CAD-геометрия не вычитается из этой сетки. Это не симуляция полного объёма материала и не проверка безопасности станка.",
         ),

@@ -7,6 +7,7 @@ import pytest
 from zentrix_cam.cam_library import MACHINE_LIBRARY, TOOL_LIBRARY
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.operations_2d import (
+    generate_circular_pocket_toolpath,
     generate_drilling_pattern_toolpath,
     generate_linear_slot_toolpath,
     generate_rectangular_contour_toolpath,
@@ -110,6 +111,23 @@ def test_validator_rejects_upward_linear_xyz_cut_move():
     )
     with pytest.raises(ValueError, match="идти вниз по Z"):
         validate(path, stock, tool)
+
+
+def test_validator_accepts_circular_helical_entry():
+    stock = make_stock()
+    tool = TOOL_LIBRARY["em6"]
+    path = generate_circular_pocket_toolpath(
+        stock, tool, diameter_mm=20,
+        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        entry_mode="helix", chord_tolerance_mm=0.05,
+    )
+    validate(path, stock, tool)
+    assert any(
+        move.motion == "cut"
+        and abs(move.end[0] - move.start[0]) > 1e-9
+        and abs(move.end[2] - move.start[2]) > 1e-9
+        for move in path.moves
+    )
 
 
 def test_validator_accepts_generated_facing_ramp_path():
