@@ -793,7 +793,7 @@ class MainWindow(QMainWindow):
         self.pocket_entry_mode.addItem("Рамповый ≤3°", "ramp")
         self.circular_pocket_entry_mode = QComboBox()
         self.circular_pocket_entry_mode.addItem("Вертикальный", "vertical")
-        self.circular_pocket_entry_mode.addItem("Спиральный · 1 оборот/проход", "helix")
+        self.circular_pocket_entry_mode.addItem("Спиральный · 1 оборот/проход ≤3°", "helix")
         self.slot_start_x = self.make_spin(-100000, 100000, -5, 1, 3, " мм")
         self.slot_start_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
         self.slot_end_x = self.make_spin(-100000, 100000, 5, 1, 3, " мм")
