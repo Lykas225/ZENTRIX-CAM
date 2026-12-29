@@ -191,6 +191,25 @@ def test_mesh_collision_rejects_excessive_sample_budget_without_coarsening_densi
         )
 
 
+def test_mesh_collision_rejects_intersection_budget_below_pose_budget():
+    from dataclasses import replace
+    import pyvista as pv
+
+    tiny_tool = replace(TOOL_LIBRARY["em6"], diameter_mm=0.001)
+    obstacles = [
+        MeshObstacle(f"small-{index}", f"Препятствие {index}", pv.Cube())
+        for index in range(3)
+    ]
+    with pytest.raises(ValueError, match="200000 проверок"):
+        check_mesh_collisions(
+            make_path(start=(-5, 0, 0), end=(5, 0, 0)),
+            tiny_tool,
+            obstacles,
+            holder_diameter_mm=20,
+            holder_length_mm=30,
+        )
+
+
 def test_mesh_collision_with_no_obstacles_reports_that_no_geometry_was_checked():
     report = check_mesh_collisions(
         make_path(),

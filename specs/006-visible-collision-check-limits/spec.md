@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation in progress. This feature changes collision-result communication only. It does not expand the collision geometry model or certify machine safety.
+Implemented for visible collision-result reporting. Resource budgeting for 3D mesh checks is specified separately in Feature 018. This feature does not expand the collision geometry model or certify machine safety. It does not expand the collision geometry model or certify machine safety.
 
 ## User story
 
