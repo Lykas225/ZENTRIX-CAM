@@ -23,9 +23,9 @@
 
 ## Phase 4 — Verification and convergence
 
-- [ ] T009 Run targeted 2D, operation-record, parameter-visibility and end-to-end tests in CI.
-- [ ] T010 Run the full pytest suite, CodeQL and Windows portable build/startup/archive checks.
-- [ ] T011 Complete requirement-to-evidence convergence review with exact commit, workflow and artifact IDs.
+- [x] T009 Run targeted 2D, operation-record, parameter-visibility and end-to-end tests in CI; included in Linux full-suite run 52490043432 (779 passed).
+- [x] T010 Run the full pytest suite, CodeQL and Windows portable build/startup/archive checks; Linux 52490043432, CodeQL 52490043485 and Windows Portable 52490043430 passed on commit 03cc17b.
+- [x] T011 Complete requirement-to-evidence convergence review with exact commit, workflow and artifact IDs; see implementation-review.md.
 
 ## Definition of Done
 

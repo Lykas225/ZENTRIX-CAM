@@ -1,7 +1,7 @@
 # Feature Specification: 2D Circular Contour Milling
 
 **Feature ID:** 004  
-**Status:** Implemented; automated verification pending  
+**Status:** Implemented; Linux, CodeQL and Windows portable CI verified on 2026-12-29  
 **Created:** 2026-12-29
 
 ## Problem and User Value

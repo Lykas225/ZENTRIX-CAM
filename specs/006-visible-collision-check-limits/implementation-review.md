@@ -4,13 +4,13 @@
 
 | Requirement | Implementation | Evidence |
 |---|---|---|
-| Visible warnings for a clear report | Limitations block appended to result text | Passed in UI regression test |
-| Visible warnings for issue-found report | Limitations block appended after issue list | Passed in UI regression test |
-| Neutral clear-state style | Green style removed | Passed in UI regression test |
-| Red collision state preserved | Existing red style retained | Code review |
-| Full warnings tooltip preserved | Tooltip assignment retained | Code review |
-| No change to collision geometry or NC gate | No changes to collision_validation or post code | Diff review |
-| UI tests | Clear and issue-found Qt tests added | Pending CI |
+| Visible warnings for a clear report | Limitations block appended to result text | Passed in UI regression tests in Linux full run 52490043432 (779 passed). |
+| Visible warnings for issue-found report | Limitations block appended after issue list | Passed in UI regression tests in Linux full run 52490043432. |
+| Neutral clear-state style | Green style removed | Passed in UI regression tests in Linux full run 52490043432. |
+| Red collision state preserved | Existing red style retained | Code review; regression suite passed. |
+| Full warnings tooltip preserved | Tooltip assignment retained | Code review; regression suite passed. |
+| No change to collision geometry or NC gate | No changes to collision_validation or post code | Diff review; full regression suite passed. |
+| UI tests | Clear and issue-found Qt tests added | Passed in Linux full run 52490043432. |
 
 ## Known limitations
 
@@ -18,10 +18,10 @@ No improvement to the underlying collision model is claimed. Turning collision c
 
 ## CI evidence
 
-- Verified main commit: 654b9a649bf919c4a8307d6c0fa55248eb49c312.
-- Linux: 757 passed in 7.63 s — https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52488478195
-- CodeQL: passed — https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52488477909
-- Windows Portable: passed, including CAM core tests, GUI startup probes, PyInstaller, ZIP verification and packaged EXE smoke-test — https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52488477923
-- Artifact: ZENTRIX_CAM_Windows11_Portable, ID 18130402683, size 195543118 bytes, SHA-256 282d4c1a863ccfc43db1f92cdc9d4b73da43e396e862d44939f81c29f2f3023d.
+- Verified main commit: `03cc17b87f39377a90175bb027669f870c228e84`.
+- Linux: 779 passed — [run 52490043432](https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52490043432).
+- CodeQL: passed — [run 52490043485](https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52490043485).
+- Windows Portable: passed CAM core tests, GUI startup probes, PyInstaller, ZIP verification and packaged EXE smoke-test — [run 52490043430](https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52490043430).
+- Artifact: `ZENTRIX_CAM_Windows11_Portable`, ID `18132385905`, size 195,552,963 bytes, retained until 2027-01-28.
 
 CI validates application code and packaging only; no machine-specific collision model is certified.
