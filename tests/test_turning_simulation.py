@@ -7,12 +7,23 @@ import pytest
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
+from zentrix_cam.turning_operations import generate_od_threading_preview
 
 
 def cylindrical_stock():
     model = SimpleNamespace(
         n_points=8,
         bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 20.0),
+    )
+    return create_stock(model, kind="cylinder", allowance=2.0)
+
+
+def threading_stock():
+    model = SimpleNamespace(
+        n_points=4,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 20.0),
+        points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
+                (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
     )
     return create_stock(model, kind="cylinder", allowance=2.0)
 
@@ -201,3 +212,80 @@ def test_grooving_simulation_rejects_invalid_axial_band(parameters):
             cylindrical_stock(), [(path, "turning_grooving", parameters)],
         )
 
+
+
+
+def test_multi_groove_simulation_removes_material_only_in_each_axial_band():
+    stock = cylindrical_stock()
+    stock_radius = stock.dimensions[0] / 2.0
+    target_radius = stock_radius - 1.0
+    groove_width = 2.0
+    start = 2.0
+    pitch = 5.0
+    count = 3
+    centres = tuple(
+        stock.model_bounds[4] + start + index * pitch + groove_width / 2.0
+        for index in range(count)
+    )
+    path = toolpath(*[
+        ToolpathMove(
+            (stock.center[0] + stock_radius, 0.0, centre),
+            (stock.center[0] + target_radius, 0.0, centre),
+            "cut",
+            180.0,
+        )
+        for centre in centres
+    ])
+
+    result = simulate_turning_stock_sequence(
+        stock,
+        [(path, "turning_grooving", {
+            "groove_start_from_front_mm": start,
+            "groove_width_mm": groove_width,
+            "groove_count": count,
+            "groove_pitch_mm": pitch,
+        })],
+        resolution_mm=0.25,
+    )
+
+    expected_bands = [
+        (stock.model_bounds[4] + start + index * pitch,
+         stock.model_bounds[4] + start + index * pitch + groove_width)
+        for index in range(count)
+    ]
+    removed_mask = np.zeros_like(result.z_values_mm, dtype=bool)
+    for low, high in expected_bands:
+        band = (
+            (result.z_values_mm >= low - 1e-9)
+            & (result.z_values_mm <= high + 1e-9)
+        )
+        removed_mask |= band
+        assert np.min(result.outer_radius_mm[band]) == pytest.approx(target_radius)
+    assert np.min(result.outer_radius_mm[~removed_mask]) == pytest.approx(stock_radius)
+    assert result.removed_volume_mm3 > 0
+
+
+def test_threading_simulation_uses_root_diameter_for_the_configured_axial_band():
+    stock = threading_stock()
+    path = generate_od_threading_preview(
+        stock, major_diameter_mm=20.0, thread_pitch_mm=1.0, thread_length_mm=10.0,
+        radial_depth_per_pass_mm=0.5, thread_min_cut_depth_mm=0.05, finishing_passes=2,
+        feed_rate_mm_min=180.0, rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    result = simulate_turning_stock_sequence(
+        stock,
+        [(path, "turning_threading", {
+            "target_diameter_mm": 20.0, "thread_pitch_mm": 1.0,
+            "thread_length_mm": 10.0, "safe_clearance_mm": 5.0,
+        })],
+        resolution_mm=0.25,
+    )
+    root_radius = 10.0 - 0.613435
+    threaded = (result.z_values_mm >= -1e-9) & (result.z_values_mm <= 10.0 + 1e-9)
+    outside = ~threaded
+    assert np.min(result.outer_radius_mm[threaded]) == pytest.approx(root_radius)
+    assert np.min(result.outer_radius_mm[outside]) == pytest.approx(12.0)
+    assert result.removed_volume_mm3 > 0
+    assert result.mesh.n_cells > 0
+    assert any("винтовая поверхность" in warning for warning in result.warnings)

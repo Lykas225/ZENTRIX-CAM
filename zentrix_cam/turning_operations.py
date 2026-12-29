@@ -391,13 +391,16 @@ def generate_od_grooving_preview(
     max_feed_mm_min: float,
     spindle_rpm: int,
     max_spindle_rpm: int,
+    groove_count: int = 1,
+    groove_pitch_mm: float = 8.0,
     minimum_skin_mm: float = 0.5,
 ) -> ToolpathResult:
-    """Create a radial OD plunge-groove preview with a manually defined width.
+    """Create one or more radial OD plunge-groove previews.
 
-    The toolpath is a centreline at the groove centre. The stock simulator
-    applies the entered width as an axisymmetric band. Insert/holder geometry
-    and machine kinematics are not modelled.
+    groove_start_from_front_mm locates the first groove's front edge.
+    groove_pitch_mm is the centre-to-centre distance for subsequent grooves.
+    Each axial position is approached and retracted at an outside-stock radius.
+    Insert/holder geometry and machine kinematics are not modelled.
     """
     if stock is None or stock.kind != "cylinder":
         raise ValueError("Для наружной канавки нужна цилиндрическая заготовка.")
@@ -405,7 +408,7 @@ def generate_od_grooving_preview(
     values = (
         target_diameter_mm, groove_start_from_front_mm, groove_width_mm,
         radial_depth_per_pass_mm, feed_rate_mm_min, rapid_rate_mm_min,
-        safe_clearance_mm, max_feed_mm_min, minimum_skin_mm,
+        safe_clearance_mm, max_feed_mm_min, groove_pitch_mm, minimum_skin_mm,
     )
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
         raise ValueError("Параметры канавки должны быть числовыми значениями.")
@@ -415,10 +418,25 @@ def generate_od_grooving_preview(
         raise ValueError("Параметры канавки должны быть конечными числами.") from None
     if not all(math.isfinite(value) for value in finite_values):
         raise ValueError("Параметры канавки должны быть конечными числами.")
+    if (
+        isinstance(groove_count, bool)
+        or not isinstance(groove_count, int)
+        or not 1 <= groove_count <= 50
+    ):
+        raise ValueError("Количество канавок должно быть целым числом от 1 до 50.")
     if target_diameter_mm <= 0 or radial_depth_per_pass_mm <= 0:
         raise ValueError("Диаметр дна и глубина резания за проход должны быть больше нуля.")
-    if groove_start_from_front_mm < 0 or groove_width_mm <= 0:
-        raise ValueError("Отступ от переднего торца не может быть отрицательным; ширина канавки должна быть положительной.")
+    if groove_start_from_front_mm < 0:
+        raise ValueError("Отступ канавки не может быть отрицательным.")
+    if groove_width_mm <= 0:
+        raise ValueError("ширина канавки должна быть положительной.")
+    if groove_pitch_mm <= 0:
+        raise ValueError("Шаг между центрами канавок должен быть положительным.")
+    if groove_count > 1 and groove_pitch_mm <= groove_width_mm + 1e-6:
+        raise ValueError(
+            "Шаг между центрами канавок должен быть больше ширины канавки, "
+            "чтобы оставить перемычку между канавками."
+        )
     if min(feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min) <= 0:
         raise ValueError("Подача, быстрый ход и безопасный зазор должны быть больше нуля.")
     if minimum_skin_mm < 0:
@@ -447,10 +465,20 @@ def generate_od_grooving_preview(
         raise ValueError("Геометрия цилиндрической заготовки некорректна.")
 
     model_length = model_zmax - model_zmin
-    groove_end_from_front = groove_start_from_front_mm + groove_width_mm
-    if groove_end_from_front > model_length + 1e-9:
-        raise ValueError(f"Канавка выходит за длину CAD-модели ({model_length:.3f} мм).")
-    groove_center_z = model_zmin + groove_start_from_front_mm + groove_width_mm / 2.0
+    final_groove_end = (
+        groove_start_from_front_mm
+        + groove_width_mm
+        + (groove_count - 1) * groove_pitch_mm
+    )
+    if final_groove_end > model_length + 1e-9:
+        raise ValueError(
+            f"Последняя канавка выходит за длину CAD-модели ({model_length:.3f} мм)."
+        )
+    groove_centers_z = tuple(
+        model_zmin + groove_start_from_front_mm
+        + index * groove_pitch_mm + groove_width_mm / 2.0
+        for index in range(groove_count)
+    )
 
     protected_radius = stock_radius - allowance + minimum_skin_mm
     target_radius = float(target_diameter_mm) / 2.0
@@ -483,11 +511,12 @@ def generate_od_grooving_preview(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
 
-    add((center_x + clearance_radius, center_y, groove_center_z), "rapid")
-    for radius in radii:
-        add((center_x + stock_radius, center_y, groove_center_z), "rapid")
-        add((center_x + radius, center_y, groove_center_z), "cut", feed_rate_mm_min)
+    for groove_center_z in groove_centers_z:
         add((center_x + clearance_radius, center_y, groove_center_z), "rapid")
+        for radius in radii:
+            add((center_x + stock_radius, center_y, groove_center_z), "rapid")
+            add((center_x + radius, center_y, groove_center_z), "cut", feed_rate_mm_min)
+            add((center_x + clearance_radius, center_y, groove_center_z), "rapid")
     add((center_x + clearance_radius, center_y, approach_z), "rapid")
 
     cut_length = sum(math.dist(move.start, move.end) for move in moves if move.motion == "cut")
@@ -497,18 +526,135 @@ def generate_od_grooving_preview(
         + rapid_length / rapid_rate_mm_min * 60.0
     )
     return ToolpathResult(
-        name="Наружная радиальная канавка — геометрический preview",
+        name=(
+            "Наружные радиальные канавки — геометрический preview"
+            if groove_count > 1
+            else "Наружная радиальная канавка — геометрический preview"
+        ),
         moves=tuple(moves),
         pass_levels_mm=radii,
-        lane_count=len(radii),
+        lane_count=len(radii) * groove_count,
         stepover_mm=radial_depth / pass_count,
         estimated_time_seconds=estimated,
         warnings=(
-            "Это ограниченный preview радиального plunge-резания одной наружной канавки.",
+            (
+                f"Рассчитано канавок: {groove_count}; межцентровый шаг {groove_pitch_mm:.3f} мм."
+                if groove_count > 1
+                else "Это ограниченный preview радиального plunge-резания одной наружной канавки."
+            ),
             "Ширина канавки задаётся вручную и должна совпадать с режущей шириной отдельной GROOVING-пластины; её фактическая форма не моделируется.",
             "Не моделируются радиус вершины, державка, револьвер, патрон, кулачки и кинематика станка.",
-            "Ограниченный FANUC preview может вывести одну наружную канавку циклом G75; это не универсальный пост для всех FANUC и Doosan.",
+            (
+                "Ограниченный FANUC preview может вывести одну наружную канавку циклом G75."
+                if groove_count == 1
+                else f"Ограниченный FANUC preview может вывести отдельный цикл G75 на каждой из {groove_count} позиций."
+            ),
+            "В G75 preview адреса Z/Q не задаются; машинная совместимость не подтверждена.",
             "Это визуализация снятия материала, а не проверка столкновений или безопасный машинный симулятор.",
         ),
     )
 
+
+def generate_od_threading_preview(
+    stock, *, major_diameter_mm: float, thread_pitch_mm: float,
+    thread_length_mm: float, radial_depth_per_pass_mm: float,
+    thread_min_cut_depth_mm: float, finishing_passes: int,
+    feed_rate_mm_min: float, rapid_rate_mm_min: float,
+    safe_clearance_mm: float, max_feed_mm_min: float,
+    spindle_rpm: int, max_spindle_rpm: int,
+) -> ToolpathResult:
+    """Create an axial pass-envelope preview for an external ISO metric 60° thread.
+
+    Basic external radial thread depth is approximated as 0.613435 × pitch.
+    This is not a phase-locked helical toolpath or a verified thread profile.
+    """
+    if stock is None or stock.kind != "cylinder":
+        raise ValueError("Для наружной резьбы нужна цилиндрическая заготовка.")
+    values = (major_diameter_mm, thread_pitch_mm, thread_length_mm,
+              radial_depth_per_pass_mm, thread_min_cut_depth_mm,
+              feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min)
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
+        raise ValueError("Параметры резьбы должны быть числовыми значениями.")
+    try:
+        numeric = tuple(float(v) for v in values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Параметры резьбы должны быть конечными числами.") from None
+    if not all(math.isfinite(v) for v in numeric):
+        raise ValueError("Параметры резьбы должны быть конечными числами.")
+    if min(numeric) <= 0:
+        raise ValueError("Диаметр, шаг, длина, глубины и подачи резьбы должны быть больше нуля.")
+    if isinstance(finishing_passes, bool) or not isinstance(finishing_passes, int) or not 0 <= finishing_passes <= 9:
+        raise ValueError("Количество чистовых проходов резьбы должно быть целым числом от 0 до 9.")
+    if isinstance(spindle_rpm, bool) or not isinstance(spindle_rpm, int):
+        raise ValueError("Обороты должны быть целым числом.")
+    if isinstance(max_spindle_rpm, bool) or not isinstance(max_spindle_rpm, int):
+        raise ValueError("Предел оборотов должен быть целым числом.")
+    if not 1 <= spindle_rpm <= max_spindle_rpm:
+        raise ValueError(f"Обороты превышают ограничение станка ({max_spindle_rpm} об/мин).")
+    try:
+        stock_radius = float(stock.dimensions[0]) / 2.0
+        center_x, center_y = float(stock.center[0]), float(stock.center[1])
+        zmin, zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
+        allowance = float(stock.allowance)
+    except (OverflowError, TypeError, ValueError, IndexError):
+        raise ValueError("Геометрия цилиндрической заготовки повреждена.") from None
+    if not all(math.isfinite(v) for v in (stock_radius, center_x, center_y, zmin, zmax, allowance)):
+        raise ValueError("Геометрия заготовки содержит некорректные значения.")
+    if stock_radius <= 0 or zmax <= zmin or allowance < 0:
+        raise ValueError("Геометрия цилиндрической заготовки некорректна.")
+    major_radius = major_diameter_mm / 2.0
+    if abs(major_radius - (stock_radius - allowance)) > 0.001:
+        raise ValueError(f"Номинальный диаметр резьбы должен совпадать с наружным диаметром CAD-модели ({2*(stock_radius-allowance):.3f} мм).")
+    if thread_length_mm > zmax - zmin + 1e-9:
+        raise ValueError("Длина резьбы выходит за осевую длину CAD-модели.")
+    depth = 0.613435 * thread_pitch_mm
+    root_radius = major_radius - depth
+    if root_radius <= 0:
+        raise ValueError("Шаг резьбы слишком велик для заданного номинального диаметра.")
+    thread_feed = thread_pitch_mm * spindle_rpm
+    if feed_rate_mm_min > max_feed_mm_min or thread_feed > max_feed_mm_min:
+        raise ValueError(f"Подача резьбы {thread_feed:.1f} мм/мин превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
+    first_cut_depth = min(radial_depth_per_pass_mm, depth)
+    if thread_min_cut_depth_mm > first_cut_depth + 1e-9:
+        raise ValueError("Минимальная глубина резания G76 не может превышать первый проход.")
+    pass_count = max(1, int(math.ceil(depth / radial_depth_per_pass_mm)))
+    if pass_count > 10000:
+        raise ValueError("Слишком много проходов резьбы: увеличьте глубину за проход.")
+    thread_radii = tuple(major_radius - min(depth, (index + 1) * radial_depth_per_pass_mm) for index in range(pass_count))
+    safe_z = zmin - safe_clearance_mm
+    end_z = zmin + thread_length_mm
+    clearance_radius = stock_radius + safe_clearance_mm
+    current = (center_x + clearance_radius, center_y, safe_z)
+    moves: list[ToolpathMove] = []
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(v) for v in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+    # Prepare the nominal OD before cutting the thread flanks/root.
+    add((center_x + major_radius, center_y, safe_z), "rapid")
+    add((center_x + major_radius, center_y, end_z), "cut", feed_rate_mm_min)
+    add((center_x + clearance_radius, center_y, end_z), "rapid")
+    add((center_x + clearance_radius, center_y, safe_z), "rapid")
+    for radius in thread_radii:
+        add((center_x + radius, center_y, safe_z), "rapid")
+        add((center_x + radius, center_y, end_z), "cut", thread_feed)
+        add((center_x + clearance_radius, center_y, end_z), "rapid")
+        add((center_x + clearance_radius, center_y, safe_z), "rapid")
+    cut_time = sum(math.dist(m.start, m.end) / m.feed_rate_mm_min * 60.0 for m in moves if m.motion == "cut")
+    rapid_length = sum(math.dist(m.start, m.end) for m in moves if m.motion == "rapid")
+    estimated = cut_time + rapid_length / rapid_rate_mm_min * 60.0
+    return ToolpathResult(
+        name="Наружная метрическая резьба ISO 60° — геометрический preview",
+        moves=tuple(moves), pass_levels_mm=(major_radius, *thread_radii),
+        lane_count=1 + pass_count, stepover_mm=float(first_cut_depth),
+        estimated_time_seconds=estimated,
+        warnings=(
+            "Базовая радиальная глубина наружной метрической резьбы приближённо равна 0.613435 × P; допуски и усечение вершин не рассчитываются.",
+            f"Номинальный диаметр {major_diameter_mm:.3f} мм; базовый диаметр впадин {2*root_radius:.3f} мм; шаг {thread_pitch_mm:.3f} мм.",
+            "Траектория содержит осевые линии проходов, а не синхронизированную винтовую траекторию с фазой шпинделя.",
+            "Не моделируются заходная фаска, сбег, радиус вершины, профиль конкретной пластины и стружкодробление.",
+            "Ограниченный FANUC preview может вывести общий двухстрочный цикл G76; формат и единицы P/Q требуют сверки с руководством конкретного ЧПУ.",
+            "Это визуализация материала, а не проверка столкновений или безопасный машинный симулятор.",
+        ),
+    )

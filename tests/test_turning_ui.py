@@ -30,6 +30,12 @@ def make_lathe_controls():
         "turning_bore_depth": 20.0,
         "turning_groove_start": 10.0,
         "turning_groove_width": 3.0,
+        "turning_groove_count": 1.0,
+        "turning_groove_pitch": 8.0,
+        "turning_thread_pitch": 1.5,
+        "turning_thread_length": 20.0,
+        "turning_thread_min_depth": 0.05,
+        "turning_thread_finishing_passes": 2.0,
         "turning_feed": 180.0,
         "turning_rpm": 900.0,
         "turning_clearance": 5.0,
@@ -44,9 +50,16 @@ def make_lathe_controls():
     strategy.addItem("OD", "turning_od")
     strategy.addItem("Facing", "turning_facing")
     strategy.addItem("Grooving", "turning_grooving")
+    strategy.addItem("Threading", "turning_threading")
     face = QComboBox()
     face.addItem("Front", "front")
     face.addItem("Back", "back")
+    g76_increment = QComboBox()
+    g76_increment.addItem("Unset", None)
+    g76_increment.addItem("0.001", 0.001)
+    g76_increment.addItem("0.0001", 0.0001)
+    g76_increment.setCurrentIndex(1)
+    controls["turning_g76_input_increment"] = g76_increment
     controls["turning_strategy_combo"] = strategy
     controls["turning_face_combo"] = face
     return machine, controls
@@ -888,6 +901,20 @@ def test_turning_tool_dialog_uses_scrollable_content(qapp):
     assert scroll.verticalScrollBarPolicy().name == "ScrollBarAsNeeded"
 
 
+def test_turning_tool_dialog_persists_thread_insert_pitch(qapp):
+    dialog = TurningToolDialog()
+    assert dialog.thread_pitch.isHidden()
+
+    dialog.shape.setCurrentIndex(dialog.shape.findData("THREADING"))
+    assert not dialog.thread_pitch.isHidden()
+    dialog.thread_pitch.setValue(2.0)
+    dialog.accept()
+
+    assert dialog.result_tool is not None
+    assert dialog.result_tool.insert_shape == "THREADING"
+    assert dialog.result_tool.thread_pitch_mm == pytest.approx(2.0)
+
+
 def test_switching_machine_mode_keeps_separate_operation_histories(qapp):
     from PySide6.QtWidgets import QComboBox
     from zentrix_cam.cam_operations import make_operation_record
@@ -1245,6 +1272,8 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
     )
     controls["turning_groove_start"].setValue(5.0)
     controls["turning_groove_width"].setValue(3.0)
+    controls["turning_groove_count"].setValue(3.0)
+    controls["turning_groove_pitch"].setValue(10.0)
     increment_combo = QComboBox()
     increment_combo.addItem("Не задан", None)
     increment_combo.addItem("0.001 мм", 0.001)
@@ -1289,12 +1318,14 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
     operation = instance.operation_records[0]
     assert operation["operation_type"] == "turning_grooving"
     assert operation["parameters"]["groove_width_mm"] == pytest.approx(3.0)
+    assert operation["parameters"]["groove_count"] == 3
+    assert operation["parameters"]["groove_pitch_mm"] == pytest.approx(10.0)
     assert operation["parameters"]["g75_input_increment_mm"] == pytest.approx(0.001)
     assert operation["parameters"]["g75_return_mm"] == pytest.approx(0.75)
     assert operation["id"] in instance.operation_toolpaths
     assert instance.turning_simulation_result is not None
     assert instance.turning_simulation_result.removed_volume_mm3 > 0
-    assert "канавка" in summary.text().lower()
+    assert "канавки" in summary.text().lower()
     assert "NC-код не сформирован" in status.text()
 
 
@@ -1313,6 +1344,8 @@ def test_apply_turning_grooving_parameters_restores_strategy_and_axial_band(qapp
             "radial_depth_per_pass_mm": 0.5,
             "groove_start_from_front_mm": 7.0,
             "groove_width_mm": 4.0,
+            "groove_count": 3,
+            "groove_pitch_mm": 9.0,
             "g75_input_increment_mm": 0.0001,
             "g75_return_mm": 0.75,
             "feed_rate_mm_min": 180.0,
@@ -1331,5 +1364,32 @@ def test_apply_turning_grooving_parameters_restores_strategy_and_axial_band(qapp
     assert instance.turning_strategy_combo.currentData() == "turning_grooving"
     assert instance.turning_groove_start.value() == pytest.approx(7.0)
     assert instance.turning_groove_width.value() == pytest.approx(4.0)
+    assert instance.turning_groove_count.value() == pytest.approx(3.0)
+    assert instance.turning_groove_pitch.value() == pytest.approx(9.0)
     assert instance.turning_g75_input_increment.currentData() == pytest.approx(0.0001)
     assert instance.turning_g75_return.value() == pytest.approx(0.75)
+
+
+def test_threading_operation_parameters_are_captured_and_restored(qapp):
+    machine, controls = make_lathe_controls()
+    strategy = controls["turning_strategy_combo"]
+    strategy.setCurrentIndex(strategy.findData("turning_threading"))
+    instance = SimpleNamespace(machine_type=machine, **controls)
+
+    captured = MainWindow.capture_operation_parameters(instance)
+    assert captured["turning_strategy"] == "turning_threading"
+    assert captured["thread_pitch_mm"] == pytest.approx(1.5)
+    assert captured["thread_length_mm"] == pytest.approx(20.0)
+    assert captured["thread_min_cut_depth_mm"] == pytest.approx(0.05)
+    assert captured["thread_finishing_passes"] == 2
+    assert captured["g76_input_increment_mm"] == pytest.approx(0.001)
+
+    operation = make_operation_record(
+        "turning_threading", captured, "custom_metric_thread",
+        "ISO M20x1.5", "thread-ui-restore",
+    )
+    MainWindow.apply_operation_parameters(instance, operation)
+    assert strategy.currentData() == "turning_threading"
+    assert instance.turning_thread_pitch.value() == pytest.approx(1.5)
+    assert instance.turning_thread_length.value() == pytest.approx(20.0)
+    assert instance.turning_g76_input_increment.currentData() == pytest.approx(0.001)

@@ -1,4 +1,4 @@
-"""Restricted FANUC 2-axis turning NC preview for OD, facing, ID and G75 grooving."""
+"""Restricted FANUC 2-axis turning NC preview for OD, facing, ID, G75 and generic G76 threading."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,9 +16,17 @@ class FanucTurningPostConfig:
     initial_bore_diameter_mm: float | None = None
     groove_start_from_front_mm: float | None = None
     groove_width_mm: float | None = None
+    groove_count: int = 1
+    groove_pitch_mm: float | None = None
     grooving_insert_width_mm: float | None = None
     g75_input_increment_mm: float | None = None
     g75_return_mm: float = 0.5
+    thread_major_diameter_mm: float | None = None
+    thread_pitch_mm: float | None = None
+    thread_length_mm: float | None = None
+    thread_min_cut_depth_mm: float = 0.05
+    g76_input_increment_mm: float | None = None
+    thread_finishing_passes: int = 2
 
 
 def _fmt(value: float) -> str:
@@ -47,6 +55,132 @@ def _finite_point(point, label: str) -> tuple[float, float, float]:
     return values
 
 
+
+def _generate_fanuc_threading_preview(toolpath, machine, stock, wcs_origin, config) -> str:
+    """Emit a constrained generic two-block G76 preview for an external ISO thread."""
+    if getattr(machine, "machine_id", None) != "lathe" or getattr(stock, "kind", None) != "cylinder":
+        raise ValueError("Для G76 нужны токарный станок и цилиндрическая заготовка.")
+    if not getattr(toolpath, "moves", None):
+        raise ValueError("Траектория наружной резьбы пуста.")
+    if not 1 <= config.program_number <= 9999 or not 1 <= config.tool_number <= 99 or not 1 <= config.geometry_offset_number <= 99:
+        raise ValueError("Номер программы, инструмента или корректора вне диапазона.")
+    if not isinstance(config.spindle_rpm, int) or isinstance(config.spindle_rpm, bool) or not 1 <= config.spindle_rpm <= machine.max_spindle_rpm:
+        raise ValueError("Обороты G76 превышают ограничение токарного станка.")
+    if config.work_offset != "G54":
+        raise ValueError("Текущая конфигурация токарного поста поддерживает только G54.")
+    raw = (config.thread_major_diameter_mm, config.thread_pitch_mm,
+           config.thread_length_mm, config.thread_min_cut_depth_mm,
+           config.g76_input_increment_mm)
+    if any(v is None or isinstance(v, bool) or not isinstance(v, (int, float)) for v in raw):
+        raise ValueError("Для G76 задайте диаметр, шаг, длину, минимальную глубину и шаг ввода CNC.")
+    try:
+        major, pitch, length, min_depth, increment = (float(v) for v in raw)
+        stock_radius = float(stock.dimensions[0]) / 2.0
+        center_x, center_y = float(stock.center[0]), float(stock.center[1])
+        allowance = float(stock.allowance)
+        zmin, zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
+        origin = _finite_point(wcs_origin, "WCS")
+    except (OverflowError, TypeError, ValueError, IndexError):
+        raise ValueError("Не удалось прочитать параметры G76 или геометрию заготовки.") from None
+    if not all(math.isfinite(v) for v in (major, pitch, length, min_depth, increment, stock_radius, center_x, center_y, allowance, zmin, zmax)):
+        raise ValueError("Параметры G76 должны быть конечными числами.")
+    if min(major, pitch, length, min_depth, increment) <= 0 or allowance < 0 or zmax <= zmin:
+        raise ValueError("Размеры G76 должны быть положительными.")
+    if increment not in (0.001, 0.0001, 0.01):
+        raise ValueError("Для G76 выберите шаг ввода CNC: 0.001, 0.0001 или 0.01 мм.")
+    if isinstance(config.thread_finishing_passes, bool) or not isinstance(config.thread_finishing_passes, int) or not 0 <= config.thread_finishing_passes <= 9:
+        raise ValueError("Число чистовых проходов G76 должно быть целым числом от 0 до 9.")
+    if abs(major / 2.0 - (stock_radius - allowance)) > 0.001:
+        raise ValueError("Номинальный диаметр резьбы должен совпадать с наружным диаметром CAD-модели.")
+    if length > zmax - zmin + 1e-9:
+        raise ValueError("Длина G76 выходит за осевую длину CAD-модели.")
+    if abs(origin[0] - center_x) > 1e-6 or abs(origin[1] - center_y) > 1e-6:
+        raise ValueError("Для G76 X0/Y0 WCS должны совпадать с осью шпинделя.")
+    try:
+        first_depth = float(toolpath.stepover_mm)
+    except (AttributeError, OverflowError, TypeError, ValueError):
+        raise ValueError("Не удалось определить первый радиальный проход G76.") from None
+    total_depth = 0.613435 * pitch
+    root_diameter = major - 2.0 * total_depth
+    if root_diameter <= 0 or not math.isfinite(first_depth) or first_depth <= 0 or first_depth > total_depth + 1e-9:
+        raise ValueError("Глубина резьбы или первый проход G76 некорректны.")
+    if min_depth > first_depth + 1e-9:
+        raise ValueError("Минимальная глубина G76 не может превышать первый проход.")
+    thread_feed = pitch * config.spindle_rpm
+    if thread_feed > machine.max_feed_mm_min:
+        raise ValueError("Подача резьбы pitch × RPM превышает ограничение токарного станка.")
+    p_value, q_min, q_first = (round(v / increment) for v in (total_depth, min_depth, first_depth))
+    if min(p_value, q_min, q_first) < 1 or max(p_value, q_min, q_first) > 999999999:
+        raise ValueError("Глубины P/Q G76 не представимы в выбранном шаге ввода CNC.")
+    if any(abs(v - q * increment) > increment / 2.0 + 1e-9
+           for v, q in ((total_depth, p_value), (min_depth, q_min), (first_depth, q_first))):
+        raise ValueError("Глубины G76 не представимы в выбранном шаге ввода CNC.")
+    moves = list(toolpath.moves)
+    for previous, current in zip(moves, moves[1:]):
+        if math.dist(_finite_point(previous.end, "Конец движения"), _finite_point(current.start, "Начало движения")) > 1e-6:
+            raise ValueError("Траектория G76 содержит разрыв.")
+    cut_moves = [m for m in moves if m.motion == "cut"]
+    if len(cut_moves) < 2:
+        raise ValueError("В траектории G76 отсутствует предварительный проход или резьбовые проходы.")
+    safe_z = float(cut_moves[0].start[2])
+    expected_end = zmin + length
+    if safe_z >= zmin or any(
+        abs(float(m.start[1]) - center_y) > 1e-6
+        or abs(float(m.end[1]) - center_y) > 1e-6
+        or abs(float(m.start[2]) - safe_z) > 1e-5
+        or abs(float(m.end[2]) - expected_end) > 1e-5
+        or abs(float(m.start[0]) - float(m.end[0])) > 1e-6
+        or float(m.end[2]) <= float(m.start[2])
+        for m in cut_moves
+    ):
+        raise ValueError("Проходы G76 должны быть осевыми и совпадать с заданной длиной резьбы.")
+    major_radius = major / 2.0
+    if abs(float(cut_moves[0].start[0]) - center_x - major_radius) > 0.001:
+        raise ValueError("Первый проход должен подготовить номинальный наружный диаметр резьбы.")
+    radii = [float(m.start[0]) - center_x for m in cut_moves]
+    if any(radii[i] >= radii[i-1] - 1e-6 for i in range(1, len(radii))):
+        raise ValueError("Радиальные уровни резьбы должны последовательно уменьшаться.")
+    if abs(radii[-1] - (major_radius - total_depth)) > 0.001:
+        raise ValueError("Последний проход траектории не достигает расчётного диаметра впадин.")
+    if any(
+        not math.isfinite(float(move.feed_rate_mm_min))
+        or float(move.feed_rate_mm_min) <= 0
+        or float(move.feed_rate_mm_min) > machine.max_feed_mm_min
+        for move in cut_moves
+    ):
+        raise ValueError("Подача прохода резьбы превышает ограничение токарного станка.")
+    if any(abs(float(move.feed_rate_mm_min) - thread_feed) > 1e-6 for move in cut_moves[1:]):
+        raise ValueError("Осевые проходы резьбы должны использовать подачу pitch × RPM.")
+    for m in moves:
+        start, end = _finite_point(m.start, "Начало движения"), _finite_point(m.end, "Конец движения")
+        if sum(abs(start[i] - end[i]) > 1e-6 for i in range(3)) > 1:
+            raise ValueError("Траектория G76 содержит диагональное движение.")
+    clearance_diameter = 2.0 * (stock_radius + 5.0)
+    entry_z, end_z = safe_z - origin[2], expected_end - origin[2]
+    lines = [
+        "%", f"O{config.program_number:04d}",
+        "(ZENTRIX CAM - GENERIC FANUC TWO-BLOCK G76 THREADING PREVIEW)",
+        "(ISO METRIC EXTERNAL THREAD 60 DEG - NOT MACHINE VERIFIED)",
+        "(P/Q ASSUME RADIAL INCREMENTS IN THE EXPLICITLY SELECTED INPUT UNIT)",
+        "(CHECK G76 FORMAT, P/Q UNITS, LEAD-IN, PULL-OUT AND TOOL ORIENTATION)",
+        "G21 G18 G90 G40 G80 G98", config.work_offset,
+        f"G50 S{int(machine.max_spindle_rpm)}",
+        f"T{config.tool_number:02d}{config.geometry_offset_number:02d}",
+        "(VERIFY THREADING INSERT AND GEOMETRY OFFSET BEFORE CONTINUING)",
+        "M00", f"G97 S{config.spindle_rpm} M03",
+        f"G00 X{_fmt(clearance_diameter)}", f"G00 Z{_fmt(entry_z)}",
+        f"G00 X{_fmt(major)}",
+        f"G01 Z{_fmt(end_z)} F{_fmt(float(cut_moves[0].feed_rate_mm_min))}",
+        f"G00 X{_fmt(clearance_diameter)}", f"G00 Z{_fmt(entry_z)}",
+        f"G00 X{_fmt(major)}",
+        f"(G76 INPUT UNIT {_fmt(increment)} MM; RADIAL P/Q ASSUMPTION)",
+        f"G76 P{config.thread_finishing_passes:02d}0060 Q{q_min} R0",
+        f"G76 X{_fmt(root_diameter)} Z{_fmt(end_z)} R0 P{p_value} Q{q_first} F{_fmt(pitch)}",
+        f"G00 X{_fmt(clearance_diameter)}", "M05", "M30", "%",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def generate_fanuc_turning_program(
     toolpath,
     machine,
@@ -59,6 +193,8 @@ def generate_fanuc_turning_program(
     The neutral preview stores X as radius from the spindle centreline. The post
     converts X to diameter. Only axis-aligned X/Z moves are accepted.
     """
+    if getattr(config, "operation_mode", None) == "turning_threading":
+        return _generate_fanuc_threading_preview(toolpath, machine, stock, wcs_origin, config)
     if getattr(machine, "machine_id", None) != "lathe":
         raise ValueError("Токарный FANUC preview требует профиль токарного станка.")
     if getattr(stock, "kind", None) != "cylinder":
@@ -70,11 +206,14 @@ def generate_fanuc_turning_program(
     }:
         raise ValueError(
             "Токарный пост поддерживает OD, торцевание, ограниченное ID-растачивание "
-            "и одну наружную канавку циклом G75."
+            "и наружные канавки циклом G75."
         )
     initial_bore_radius = None
-    groove_center_z = None
+    groove_centers_z = ()
+    groove_count = 1
+    groove_pitch = None
     g75_p_value = None
+    g75_cut_groups = ()
     if config.operation_mode == "turning_grooving":
         groove_values = (
             config.groove_start_from_front_mm,
@@ -115,6 +254,29 @@ def generate_fanuc_turning_program(
             )
         if not 0 < g75_return <= 10.0:
             raise ValueError("Отвод G75 R(e) должен быть в диапазоне 0–10 мм.")
+        groove_count = config.groove_count
+        if (
+            isinstance(groove_count, bool)
+            or not isinstance(groove_count, int)
+            or not 1 <= groove_count <= 50
+        ):
+            raise ValueError("Количество позиций G75 должно быть целым числом от 1 до 50.")
+        raw_pitch = config.groove_pitch_mm
+        if raw_pitch is None:
+            if groove_count > 1:
+                raise ValueError("Для нескольких позиций G75 задайте межцентровый шаг.")
+            groove_pitch = groove_width
+        else:
+            if isinstance(raw_pitch, bool) or not isinstance(raw_pitch, (int, float)):
+                raise ValueError("Межцентровый шаг G75 должен быть конечным числом.")
+            try:
+                groove_pitch = float(raw_pitch)
+            except (OverflowError, TypeError, ValueError):
+                raise ValueError("Межцентровый шаг G75 должен быть конечным числом.") from None
+            if not math.isfinite(groove_pitch) or groove_pitch <= 0:
+                raise ValueError("Межцентровый шаг G75 должен быть положительным конечным числом.")
+        if groove_count > 1 and groove_pitch <= groove_width + 1e-6:
+            raise ValueError("Межцентровый шаг G75 должен быть больше ширины канавки.")
     if config.operation_mode == "turning_id":
         bore_diameter = config.initial_bore_diameter_mm
         if isinstance(bore_diameter, bool) or not isinstance(bore_diameter, (int, float)):
@@ -172,10 +334,17 @@ def generate_fanuc_turning_program(
             raise ValueError("CAD-границы для G75 содержат некорректные значения.")
         if model_zmax <= model_zmin or allowance < 0:
             raise ValueError("CAD-границы для G75 некорректны.")
-        if config.groove_start_from_front_mm + config.groove_width_mm > model_zmax - model_zmin + 1e-9:
-            raise ValueError("Полоса канавки G75 выходит за осевую длину CAD-модели.")
-        groove_center_z = (
-            model_zmin + config.groove_start_from_front_mm + config.groove_width_mm / 2.0
+        final_groove_end = (
+            config.groove_start_from_front_mm
+            + config.groove_width_mm
+            + (groove_count - 1) * groove_pitch
+        )
+        if final_groove_end > model_zmax - model_zmin + 1e-9:
+            raise ValueError("Одна из полос G75 выходит за осевую длину CAD-модели.")
+        groove_centers_z = tuple(
+            model_zmin + config.groove_start_from_front_mm
+            + index * groove_pitch + config.groove_width_mm / 2.0
+            for index in range(groove_count)
         )
 
     moves = list(toolpath.moves)
@@ -219,12 +388,15 @@ def generate_fanuc_turning_program(
                         and math.dist(_finite_point(previous_move.end, "Конец предыдущего прохода"), start) <= 1e-6
                         and end_radius > start_radius
                         and end_radius >= stock_radius - 1e-6
-                        and abs(start[2] - groove_center_z) <= 1e-6
-                        and abs(end[2] - groove_center_z) <= 1e-6
+                        and any(
+                            abs(start[2] - groove_z) <= 1e-6
+                            and abs(end[2] - groove_z) <= 1e-6
+                            for groove_z in groove_centers_z
+                        )
                     )
                     approaches_stock_surface = (
                         min(start_radius, end_radius) >= stock_radius - 1e-6
-                        and abs(start[2] - groove_center_z) <= 1e-6
+                        and any(abs(start[2] - groove_z) <= 1e-6 for groove_z in groove_centers_z)
                     )
                     if not (retracts_after_cut or approaches_stock_surface):
                         raise ValueError(
@@ -264,7 +436,11 @@ def generate_fanuc_turning_program(
             elif config.operation_mode == "turning_grooving":
                 if dx <= 1e-6 or dz > 1e-6 or end[0] >= start[0]:
                     raise ValueError("G75 должен выполнять только радиальное врезание при постоянном Z.")
-                if abs(start[2] - groove_center_z) > 1e-6 or abs(end[2] - groove_center_z) > 1e-6:
+                if not any(
+                    abs(start[2] - groove_z) <= 1e-6
+                    and abs(end[2] - groove_z) <= 1e-6
+                    for groove_z in groove_centers_z
+                ):
                     raise ValueError("Резание G75 выходит за центральную плоскость заданной канавки.")
                 if abs(start_radius - stock_radius) > 1e-6:
                     raise ValueError("Каждый проход G75 должен начинаться на наружном диаметре заготовки.")
@@ -303,25 +479,21 @@ def generate_fanuc_turning_program(
         cut_moves = [move for move in moves if move.motion == "cut"]
         if not cut_moves:
             raise ValueError("В траектории G75 отсутствуют проходы резания.")
-        previous_end_radius = stock_radius
-        incremental_depths = []
-        cut_feed = None
-        for index, move in enumerate(cut_moves, start=1):
-            start_radius = float(move.start[0]) - center_x
-            end_radius = float(move.end[0]) - center_x
-            # Each preview plunge starts at the original OD, but G75 P is the
-            # incremental increase in groove depth between successive pecks.
-            if abs(start_radius - stock_radius) > 1e-6:
-                raise ValueError("Каждый проход G75 должен начинаться на наружном радиусе заготовки.")
-            incremental_depth = previous_end_radius - end_radius
-            if incremental_depth <= 0:
-                raise ValueError("Радиальные уровни G75 должны последовательно углубляться.")
-            incremental_depths.append(incremental_depth)
-            if cut_feed is None:
-                cut_feed = float(move.feed_rate_mm_min)
-            elif not math.isclose(float(move.feed_rate_mm_min), cut_feed, rel_tol=0.0, abs_tol=1e-6):
-                raise ValueError("Один цикл G75 поддерживает только одну общую подачу.")
-            previous_end_radius = end_radius
+
+        groups = []
+        for move in cut_moves:
+            groove_z = (float(move.start[2]) + float(move.end[2])) / 2.0
+            if not groups or abs(groups[-1][0] - groove_z) > 1e-6:
+                groups.append([groove_z, []])
+            groups[-1][1].append(move)
+        if len(groups) != groove_count:
+            raise ValueError(
+                "Число осевых групп проходов G75 не совпадает с заданным количеством канавок."
+            )
+        for expected_z, (actual_z, _group) in zip(groove_centers_z, groups):
+            if abs(actual_z - expected_z) > 1e-6:
+                raise ValueError("Осевые позиции проходов G75 не совпадают с шаблоном канавок.")
+
         try:
             radial_step = float(toolpath.stepover_mm)
             input_increment = float(config.g75_input_increment_mm)
@@ -329,11 +501,45 @@ def generate_fanuc_turning_program(
             raise ValueError("Для G75 не удалось определить глубину прохода или шаг ввода P.") from None
         if not math.isfinite(radial_step) or radial_step <= 0:
             raise ValueError("Глубина прохода G75 должна быть положительным конечным числом.")
-        if any(
-            not math.isclose(depth, radial_step, rel_tol=0.0, abs_tol=1e-6)
-            for depth in incremental_depths
-        ):
-            raise ValueError("Радиальные приращения G75 не соответствуют единой глубине P.")
+
+        reference_depths = None
+        cut_feed = None
+        for groove_index, (_groove_z, group) in enumerate(groups, start=1):
+            previous_end_radius = stock_radius
+            incremental_depths = []
+            for move_index, move in enumerate(group, start=1):
+                start_radius = float(move.start[0]) - center_x
+                end_radius = float(move.end[0]) - center_x
+                if abs(start_radius - stock_radius) > 1e-6:
+                    raise ValueError(
+                        f"Канавка {groove_index}, проход {move_index}: "
+                        "каждый проход G75 должен начинаться на наружном радиусе заготовки."
+                    )
+                incremental_depth = previous_end_radius - end_radius
+                if incremental_depth <= 0:
+                    raise ValueError("Радиальные уровни G75 должны последовательно углубляться внутри каждой канавки.")
+                incremental_depths.append(incremental_depth)
+                if cut_feed is None:
+                    cut_feed = float(move.feed_rate_mm_min)
+                elif not math.isclose(
+                    float(move.feed_rate_mm_min), cut_feed, rel_tol=0.0, abs_tol=1e-6
+                ):
+                    raise ValueError("Все циклы G75 одной операции должны использовать одинаковую подачу.")
+                previous_end_radius = end_radius
+
+            if any(
+                not math.isclose(depth, radial_step, rel_tol=0.0, abs_tol=1e-6)
+                for depth in incremental_depths
+            ):
+                raise ValueError("Радиальные приращения G75 не соответствуют единой глубине P.")
+            if reference_depths is None:
+                reference_depths = tuple(incremental_depths)
+            elif len(incremental_depths) != len(reference_depths) or any(
+                not math.isclose(left, right, rel_tol=0.0, abs_tol=1e-6)
+                for left, right in zip(incremental_depths, reference_depths)
+            ):
+                raise ValueError("Все канавки G75 должны иметь одинаковые радиальные уровни.")
+
         p_exact = radial_step / input_increment
         p_rounded = round(p_exact)
         if p_rounded < 1 or p_rounded > 999999999 or not math.isclose(
@@ -344,6 +550,7 @@ def generate_fanuc_turning_program(
                 "Измените глубину за проход или выберите правильный шаг ввода."
             )
         g75_p_value = int(p_rounded)
+        g75_cut_groups = tuple(tuple(group) for _z, group in groups)
 
     first = _finite_point(moves[0].start, "Начальная точка")
     last = _finite_point(moves[-1].end, "Конечная точка")
@@ -396,9 +603,13 @@ def generate_fanuc_turning_program(
         "(VERIFY CHUCK, JAWS, TOOL HAND, T/OFFSET AND SPINDLE DIRECTION)",
         *(
             [
-                "(SINGLE-POSITION OD GROOVING WITH FANUC G75)",
+                (
+                    "(MULTI-POSITION OD GROOVING - SEPARATE FANUC G75 CYCLES)"
+                    if groove_count > 1
+                    else "(SINGLE-POSITION OD GROOVING WITH FANUC G75)"
+                ),
                 f"(G75 P RADIAL INCREMENT; SELECTED INPUT UNIT { _fmt(config.g75_input_increment_mm) } MM)",
-                "(Z AND Q OMITTED FOR ONE GROOVE AT CURRENT Z)",
+                "(A SEPARATE G75 CYCLE IS EMITTED AT EACH CONFIGURED Z POSITION; Z/Q OMITTED)",
             ] if config.operation_mode == "turning_grooving" else []
         ),
         "G21 G18 G90 G40 G80 G98",
@@ -413,20 +624,19 @@ def generate_fanuc_turning_program(
     ]
 
     if config.operation_mode == "turning_grooving":
-        cut_moves = [move for move in moves if move.motion == "cut"]
-        groove_z = float(cut_moves[0].start[2])
-        final_diameter = x_diameter(cut_moves[-1].end)
         clearance_diameter = 2.0 * (first[0] - center_x)
         stock_diameter = 2.0 * stock_radius
-        feed = float(cut_moves[0].feed_rate_mm_min)
-        lines.extend([
-            f"G00 Z{_fmt(z_work((center_x + stock_radius, center_y, groove_z)))}",
-            f"G00 X{_fmt(stock_diameter)}",
-            f"G75 R{_fmt(config.g75_return_mm)}",
-            f"G75 X{_fmt(final_diameter)} P{g75_p_value} F{_fmt(feed)}",
-            f"G00 X{_fmt(clearance_diameter)}",
-            f"G00 Z{_fmt(z_work(last))}",
-        ])
+        feed = float(g75_cut_groups[0][0].feed_rate_mm_min)
+        for groove_z, group in zip(groove_centers_z, g75_cut_groups):
+            final_diameter = x_diameter(group[-1].end)
+            lines.extend([
+                f"G00 Z{_fmt(z_work((center_x + stock_radius, center_y, groove_z)))}",
+                f"G00 X{_fmt(stock_diameter)}",
+                f"G75 R{_fmt(config.g75_return_mm)}",
+                f"G75 X{_fmt(final_diameter)} P{g75_p_value} F{_fmt(feed)}",
+                f"G00 X{_fmt(clearance_diameter)}",
+            ])
+        lines.append(f"G00 Z{_fmt(z_work(last))}")
     else:
         for move in moves:
             start = _finite_point(move.start, "Начало движения")
@@ -467,6 +677,12 @@ def generate_fanuc_turning_sequence_program(
     sequence = list(steps)
     if not sequence:
         raise ValueError("Для токарной последовательности нужна хотя бы одна операция.")
+    if any(getattr(step[1], "operation_mode", None) == "turning_threading"
+           for step in sequence if isinstance(step, (tuple, list)) and len(step) == 2):
+        if len(sequence) != 1:
+            raise ValueError("Операцию G76 следует экспортировать отдельно от остальных токарных циклов.")
+        path, config = sequence[0]
+        return generate_fanuc_turning_program(path, machine, stock, wcs_origin, config)
 
     configs = []
     validated_programs = []

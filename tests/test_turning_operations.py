@@ -8,6 +8,7 @@ from zentrix_cam.turning_operations import (
     generate_facing_turning_preview,
     generate_od_roughing_preview,
     generate_id_boring_preview,
+    generate_od_threading_preview,
 )
 
 
@@ -15,6 +16,16 @@ def cylindrical_stock():
     model = SimpleNamespace(
         n_points=8,
         bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+    )
+    return create_stock(model, kind="cylinder", allowance=2.0)
+
+
+def threading_stock():
+    model = SimpleNamespace(
+        n_points=4,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+        points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
+                (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
     )
     return create_stock(model, kind="cylinder", allowance=2.0)
 
@@ -395,3 +406,80 @@ def test_od_grooving_preview_rejects_invalid_or_unsafe_parameters(field, value, 
     with pytest.raises(ValueError, match=message):
         make_od_groove(**{field: value})
 
+
+
+
+def test_od_grooving_preview_generates_multiple_separate_axial_positions():
+    stock = cylindrical_stock()
+    result = make_od_groove(groove_count=3, groove_pitch_mm=9.0)
+
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    expected_centres = (
+        stock.model_bounds[4] + 6.5,
+        stock.model_bounds[4] + 15.5,
+        stock.model_bounds[4] + 24.5,
+    )
+    assert result.name.startswith("Наружные радиальные канавки")
+    assert result.lane_count == 6
+    assert len(cuts) == 6
+    assert sorted({round(move.start[2], 6) for move in cuts}) == pytest.approx(expected_centres)
+    assert all(previous.end == pytest.approx(current.start)
+               for previous, current in zip(result.moves, result.moves[1:]))
+    assert any("канавок: 3" in warning for warning in result.warnings)
+
+
+def test_od_grooving_preview_rejects_overlapping_or_out_of_length_patterns():
+    with pytest.raises(ValueError, match="между центрами канавок"):
+        make_od_groove(groove_count=3, groove_pitch_mm=3.0)
+    with pytest.raises(ValueError, match="Последняя канавка выходит"):
+        make_od_groove(groove_start_from_front_mm=35.0, groove_count=2, groove_pitch_mm=5.0)
+    with pytest.raises(ValueError, match="Количество канавок"):
+        make_od_groove(groove_count=51)
+
+
+def test_external_metric_thread_preview_creates_axial_passes_and_validates_geometry():
+    stock = threading_stock()
+    result = generate_od_threading_preview(
+        stock, major_diameter_mm=20.0, thread_pitch_mm=1.5, thread_length_mm=20.0,
+        radial_depth_per_pass_mm=0.5, thread_min_cut_depth_mm=0.05, finishing_passes=2,
+        feed_rate_mm_min=180.0, rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    expected_root = 10.0 - 0.613435 * 1.5
+    assert result.name.startswith("Наружная метрическая резьба")
+    assert result.lane_count == len(cuts) == 3
+    assert cuts[0].start[0] == pytest.approx(10.0)
+    assert cuts[1].start[0] == pytest.approx(9.5)
+    assert cuts[-1].start[0] == pytest.approx(expected_root)
+    assert cuts[0].feed_rate_mm_min == pytest.approx(180.0)
+    assert all(move.feed_rate_mm_min == pytest.approx(1350.0) for move in cuts[1:])
+    assert result.estimated_time_seconds > 0
+    assert any("0.613435" in warning for warning in result.warnings)
+    assert any("винтовую траекторию" in warning for warning in result.warnings)
+    for before, after in zip(result.moves, result.moves[1:]):
+        assert before.end == pytest.approx(after.start)
+    for move in result.moves:
+        assert sum(abs(move.end[i] - move.start[i]) > 1e-9 for i in range(3)) <= 1
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("major_diameter_mm", 21.0, "совпадать с наружным диаметром CAD"),
+        ("thread_pitch_mm", 20.0, "слишком велик"),
+        ("thread_length_mm", 41.0, "выходит за осевую длину"),
+        ("thread_min_cut_depth_mm", 0.6, "не может превышать первый проход"),
+        ("thread_pitch_mm", 4.0, "Подача резьбы"),
+    ],
+)
+def test_external_metric_thread_preview_rejects_invalid_dimensions_and_feeds(field, value, message):
+    options = dict(
+        major_diameter_mm=20.0, thread_pitch_mm=1.5, thread_length_mm=20.0,
+        radial_depth_per_pass_mm=0.5, thread_min_cut_depth_mm=0.05, finishing_passes=2,
+        feed_rate_mm_min=180.0, rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    options[field] = value
+    with pytest.raises(ValueError, match=message):
+        generate_od_threading_preview(threading_stock(), **options)
