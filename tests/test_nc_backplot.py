@@ -577,7 +577,7 @@ def test_g76_backplot_round_trips_fine_0001_input_increment():
 
 def test_turning_backplot_rejects_g76_without_zentrix_input_unit_marker():
     program, *_ = make_g76_program()
-    marker = "(G76 INPUT UNIT 0.001 MM; RADIAL P/Q ASSUMPTION)\\n"
+    marker = "(G76 INPUT UNIT 0.001 MM; RADIAL P/Q ASSUMPTION)\n"
     with pytest.raises(NCBackplotError, match="требуется комментарий ZENTRIX"):
         parse_zentrix_fanuc_turning_nc(program.replace(marker, "", 1))
 
@@ -586,7 +586,7 @@ def test_turning_backplot_rejects_incomplete_g76_pair():
     program, *_ = make_g76_program()
     second = next(line for line in program.splitlines() if line.startswith("G76 X"))
     with pytest.raises(NCBackplotError, match="после первого блока G76 ожидается второй блок"):
-        parse_zentrix_fanuc_turning_nc(program.replace(second + "\\n", "", 1))
+        parse_zentrix_fanuc_turning_nc(program.replace(second + "\n", "", 1))
 
 
 @pytest.mark.parametrize(
