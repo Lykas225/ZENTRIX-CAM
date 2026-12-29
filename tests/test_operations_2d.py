@@ -529,7 +529,7 @@ def test_circular_contour_rejects_profile_outside_stock_and_internal_profile_sma
         ({"diameter_mm": True}, "конечными числами"),
         ({"chord_tolerance_mm": 0.0}, "Допуск"),
         ({"max_segments_per_circle": True}, "целым числом"),
-        ({"chord_tolerance_mm": 0.001, "max_segments_per_circle": 24, "diameter_mm": 30.0}, "требуется"),
+        ({"chord_tolerance_mm": 0.001, "max_segments_per_circle": 24, "diameter_mm": 10.0}, "требуется"),
     ],
 )
 def test_circular_contour_rejects_invalid_parameters_and_excessive_linearization(kwargs, message):

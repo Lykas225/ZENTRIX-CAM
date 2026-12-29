@@ -268,7 +268,8 @@ def test_pcd_mode_shows_circle_fields_and_hides_rectangular_fields(qapp):
     names = (
         "stepover", "facing_entry_mode", "depth_per_pass",
         "feature_center_x", "feature_center_y", "pocket_width", "pocket_height",
-        "circular_pocket_diameter", "contour_mode", "contour_corner_radius",
+        "circular_pocket_diameter", "circular_contour_diameter",
+        "circular_contour_chord_tolerance", "contour_mode", "contour_corner_radius",
         "slot_start_x", "slot_start_y", "slot_end_x", "slot_end_y",
         "drill_start_x", "drill_start_y", "drill_columns", "drill_rows",
         "drill_spacing_x", "drill_spacing_y", "drill_circle_center_x",
@@ -285,6 +286,10 @@ def test_pcd_mode_shows_circle_fields_and_hides_rectangular_fields(qapp):
     pattern.addItem("Прямоугольный", "rectangular")
     pattern.addItem("PCD", "circular")
     pattern.setCurrentIndex(1)
+    circular_contour_mode = QComboBox()
+    circular_contour_mode.addItem("Внешний круг", "external")
+    circular_contour_mode.addItem("Внутренний круг", "internal")
+    form.addRow("Режим кругового контура", circular_contour_mode)
     form.addRow("Схема отверстий", pattern)
     peck = QComboBox()
     peck.addItem("Прямое", False)
@@ -294,6 +299,7 @@ def test_pcd_mode_shows_circle_fields_and_hides_rectangular_fields(qapp):
         operation_form=form,
         drill_pattern_mode=pattern,
         drill_peck_mode=peck,
+        circular_contour_mode=circular_contour_mode,
         **controls,
     )
     MainWindow.update_operation_parameter_visibility(instance)
@@ -326,10 +332,13 @@ def test_restoring_saved_circular_drilling_parameters(qapp):
     tool.addItem("Сверло Ø8", "drill8")
     combo_values = {
         "contour_mode": QComboBox(),
+        "circular_contour_mode": QComboBox(),
         "drill_peck_mode": QComboBox(),
         "drill_pattern_mode": QComboBox(),
     }
     combo_values["contour_mode"].addItem("Внешний", "external")
+    combo_values["circular_contour_mode"].addItem("Внешний круг", "external")
+    combo_values["circular_contour_mode"].addItem("Внутренний круг", "internal")
     combo_values["drill_peck_mode"].addItem("Прямое", False)
     combo_values["drill_peck_mode"].addItem("Peck", True)
     combo_values["drill_pattern_mode"].addItem("Прямоугольный", "rectangular")
@@ -339,7 +348,10 @@ def test_restoring_saved_circular_drilling_parameters(qapp):
         "feed_rate": 500.0, "spindle_rpm": 1000.0, "safe_clearance": 5.0,
         "feature_center_x": 0.0, "feature_center_y": 0.0,
         "pocket_width": 30.0, "pocket_height": 20.0,
-        "circular_pocket_diameter": 20.0, "contour_corner_radius": 3.0,
+        "circular_pocket_diameter": 20.0,
+        "circular_contour_diameter": 30.0,
+        "circular_contour_chord_tolerance": 0.05,
+        "contour_corner_radius": 3.0,
         "slot_start_x": -5.0, "slot_start_y": 0.0,
         "slot_end_x": 5.0, "slot_end_y": 0.0,
         "drill_start_x": -5.0, "drill_start_y": 0.0,
@@ -356,6 +368,7 @@ def test_restoring_saved_circular_drilling_parameters(qapp):
         operation_strategy=strategy,
         tool_combo=tool,
         contour_mode=combo_values["contour_mode"],
+        circular_contour_mode=combo_values["circular_contour_mode"],
         drill_peck_mode=combo_values["drill_peck_mode"],
         drill_pattern_mode=combo_values["drill_pattern_mode"],
         **controls,
