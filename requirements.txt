@@ -4,5 +4,5 @@ pyvistaqt==0.11.2
 cadquery-ocp==7.8.1.1
 numpy<2.3
 pyinstaller==6.11.1
-pywin32>=306
+pywin32>=306; sys_platform == "win32"
 pytest>=8.0
