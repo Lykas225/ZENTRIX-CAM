@@ -93,8 +93,10 @@ metric G0/G1 and G81/G83 with G98) and a separate two-axis FANUC turning dialect
 (G00/G01 in G21/G18/G90/G98/G54; X is interpreted as diameter and displayed as
 one radial side X/2). It rejects arcs, incremental coordinates, inch mode,
 unknown addresses and unsupported cycles instead of guessing. Milling G83 is
-expanded into an idealized full-retract-to-R visualization. Turning G75/G76 and
-other canned cycles are deliberately not expanded yet. Tool-length H offsets,
+expanded into an idealized full-retract-to-R visualization. The generated
+two-block G75 variant is shown as one radial envelope at each programmed Z;
+the P peck increments and R retract movements are not reconstructed. G76 and
+other turning canned cycles remain unsupported. Tool-length H offsets,
 tool nose compensation, machine kinematics, fixtures and collisions are not
 modelled. For visual alignment with the CAD part, select the same WCS origin
 that was used when the NC file was exported. This is a text-path visualization,

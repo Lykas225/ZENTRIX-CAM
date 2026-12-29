@@ -4148,10 +4148,16 @@ class MainWindow(QMainWindow):
             self.nc_backplot_file = Path(filename)
             self.refresh_scene(reset_camera=False)
             if result.dialect == "turning":
+                has_g75 = any("G75:" in warning for warning in result.toolpath.warnings)
+                cycle_note = (
+                    "G75 показан радиальной огибающей; P-peck и R-отвод не моделируются."
+                    if has_g75
+                    else "G76 и другие неподдерживаемые токарные циклы не моделируются."
+                )
                 self.file_label.setText(
                     f"Токарный FANUC backplot O{result.program_number:04d}: "
                     f"{self.nc_backplot_file.name}; X отображён как радиус X/2, "
-                    f"движений {len(result.toolpath.moves)}. G75/G76 не моделируются. "
+                    f"движений {len(result.toolpath.moves)}. {cycle_note} "
                     "Это ограниченный preview, не симуляция станка."
                 )
             else:

@@ -15,7 +15,7 @@ Allow ZENTRIX's existing two-axis generic FANUC turning NC preview to be loaded 
 - **FR-003:** Parse only G00/G01 X/Z moves with positive feed on G01 and valid program/tool/end markers.
 - **FR-004:** Interpret FANUC turning X as diameter and map to radius X/2 for viewport display; map Y to the spindle centreline and preserve Z relative to G54.
 - **FR-005:** Reject diagonal G00 X/Z, negative diameter values, unsupported axes, unknown modes and malformed blocks.
-- **FR-006:** Explicitly reject G75/G76 and other canned turning cycles until their expansion is implemented and independently validated.
+- **FR-006:** G75 is handled only through the generated two-block ZENTRIX variant as a radial envelope; G76 and other turning canned cycles remain unsupported. The G75 peck and retract sequence is not expanded.
 - **FR-007:** Apply the selected WCS origin before drawing the parsed turning path over CAD geometry.
 - **FR-008:** Clearly label the loaded file as a turning backplot and list its limitations.
 
@@ -23,7 +23,7 @@ Allow ZENTRIX's existing two-axis generic FANUC turning NC preview to be loaded 
 
 1. A generated OD turning G0/G1 program parses with connected moves and X diameter is converted to radial coordinates.
 2. A milling NC file still dispatches to the existing parser and preserves existing G81/G83 behavior.
-3. G75/G76 are rejected with a clear message; unsupported modes such as G99 do not get silently accepted.
+3. The generated two-block G75 variant is visualized only as a radial envelope, while G76 is rejected; unsupported modes such as G99 do not get silently accepted.
 4. Diagonal G00 and invalid diameter moves are rejected.
 5. The GUI backplot loads a turning NC file, applies WCS translation and shows a turning-specific label.
 6. Existing milling backplot tests continue to pass.
@@ -31,7 +31,7 @@ Allow ZENTRIX's existing two-axis generic FANUC turning NC preview to be loaded 
 
 ## Safety boundary
 
-The turning backplot is a text-path visualization only. It does not interpret G75/G76, verify a particular FANUC model, model tool nose radius or offsets, simulate the chuck/jaws/turret, or prove that rapid moves are clear of workholding. It is not a controller simulator or NC safety approval.
+The turning backplot is a text-path visualization only. Its G75 envelope does not simulate P peck increments or R retracts, and G76 is rejected. It does not verify a particular FANUC model, model tool nose radius or offsets, simulate the chuck/jaws/turret, or prove that rapid moves are clear of workholding. It is not a controller simulator or NC safety approval.
 
 ## Verification
 

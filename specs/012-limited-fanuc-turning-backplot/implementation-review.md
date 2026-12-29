@@ -14,7 +14,7 @@
 | FR-003 G00/G01 X/Z only | Passed | Strict two-axis parser validates feed and program/tool/end markers. |
 | FR-004 diameter X-to-radius conversion and WCS | Passed | X is divided by two; GUI test compares translated moves to raw G54 parser coordinates plus selected WCS. |
 | FR-005 diagonal rapid and invalid block rejection | Passed | Parser rejects simultaneous X/Z G00, negative diameter and unsupported axes/modes. |
-| FR-006 canned turning cycles | Passed | G75/G76 are rejected; P is accepted by the scanner for the turning G76 block and explicitly rejected by the milling parser. |
+| FR-006 canned turning cycles | Extended by Feature 014 | The original backplot rejected both cycles; Feature 014 adds only the limited G75 radial-envelope view while G76 remains blocked. |
 | FR-007 WCS translation | Passed | Qt regression test checks exact XYZ translation. |
 | FR-008 turning-specific UI label and limitations | Passed | Backplot label and explanatory note distinguish turning from milling. |
 
@@ -27,6 +27,6 @@
 
 ## Residual limitations
 
-The parser handles only the limited generated two-axis G00/G01 turning subset. It intentionally does not expand G75, G76 or other canned cycles and does not model tool nose compensation, tool offsets, holders, chuck/jaws, turret, tailstock or machine kinematics. It is a visual text backplot, not a machine simulator or NC safety approval.
+The parser handles the limited generated two-axis G00/G01 subset plus the separate Feature 014 G75 radial-envelope preview. It does not expand P peck increments or R retracts, and continues to reject G76 and other canned cycles. It does not model tool nose compensation, tool offsets, holders, chuck/jaws, turret, tailstock or machine kinematics. It is a visual text backplot, not a machine simulator or NC safety approval.
 
 **Convergence:** Complete.

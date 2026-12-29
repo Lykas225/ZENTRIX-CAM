@@ -473,12 +473,12 @@ _TURNING_ALLOWED_M_CODES = frozenset({0, 3, 5, 30})
 
 
 def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
-    """Parse the limited two-axis FANUC turning G00/G01 dialect emitted by ZENTRIX.
+    """Parse the limited ZENTRIX FANUC turning subset.
 
-    X addresses are programmed in diameter mode and are divided by two for the
-    radial display coordinate. Z remains relative to G54. G75/G76 and other
-    canned cycles are deliberately rejected until their controller-specific
-    expansion can be validated independently.
+    X addresses are programmed in diameter mode and divided by two for radial
+    display. The generated two-block G75 variant is shown as one radial
+    envelope at the current Z; peck increments and R retracts are not expanded.
+    G76 and the other turning canned cycles remain unsupported.
     """
     if not isinstance(source, str):
         raise NCBackplotError("Содержимое NC-файла должно быть текстом.")
@@ -501,6 +501,9 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
     spindle_limit_seen = False
     current_x_diameter: float | None = None
     current_z: float | None = None
+    pending_g75_return: float | None = None
+    pending_g75_start_x: float | None = None
+    g75_cycle_count = 0
     moves: list[ToolpathMove] = []
     program_number = None
     saw_program_start = False
@@ -538,13 +541,18 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
         if len(g_codes) != len(set(g_codes)) or len(m_codes) != len(set(m_codes)):
             raise NCBackplotError(f"Строка {line_number}: повторяющийся G- или M-код.")
 
-        unsupported_cycles = set(g_codes).intersection({71, 72, 73, 74, 75, 76})
+        if pending_g75_return is not None and 75 not in g_codes:
+            raise NCBackplotError(
+                f"Строка {line_number}: после G75 R ожидается второй блок G75 X/P/F; "
+                "между частями цикла не допускаются другие команды."
+            )
+        unsupported_cycles = set(g_codes).intersection({71, 72, 73, 74, 76})
         if unsupported_cycles:
             codes = ", ".join(f"G{code}" for code in sorted(unsupported_cycles))
             raise NCBackplotError(
-                f"Строка {line_number}: циклы G75/G76 и другие токарные циклы ({codes}) пока не поддерживаются "
-                "backplot-парсером; загрузите программу без этих циклов или используйте "
-                "отдельную проверку цикла на целевом ЧПУ."
+                f"Строка {line_number}: циклы G71/G72/G73/G74/G76 ({codes}) пока не поддерживаются "
+                "токарным backplot-парсером; загрузите программу без этих циклов или "
+                "используйте отдельную проверку цикла на целевом ЧПУ."
             )
 
         unsupported_g = set(g_codes) - _TURNING_ALLOWED_G_CODES
@@ -604,6 +612,81 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
                 constant_rpm_mode = True
             elif code == 98:
                 feed_per_minute = True
+
+        if 75 in g_codes:
+            if len(g_codes) != 1 or m_codes:
+                raise NCBackplotError(
+                    f"Строка {line_number}: блок G75 должен содержать только один G75 без M-кодов."
+                )
+            require_motion_header(line_number)
+            if current_x_diameter is None or current_z is None:
+                raise NCBackplotError(
+                    f"Строка {line_number}: перед G75 задайте исходные координаты X и Z через G00."
+                )
+
+            if "R" in words:
+                if pending_g75_return is not None:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: предыдущий цикл G75 не завершён."
+                    )
+                if set(words) - {"N", "G", "R"}:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: первый блок G75 должен иметь только адрес R и необязательный N."
+                    )
+                retract_mm = words["R"][0]
+                if not 0.0 < retract_mm <= 10.0:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: отвод G75 R должен находиться в диапазоне (0; 10] мм."
+                    )
+                pending_g75_return = retract_mm
+                pending_g75_start_x = current_x_diameter
+                continue
+
+            if "X" in words:
+                if pending_g75_return is None or pending_g75_start_x is None:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: второй блок G75 X/P/F не имеет предшествующего G75 R."
+                    )
+                if set(words) - {"N", "G", "X", "P", "F"}:
+                    names = ", ".join(sorted(set(words) - {"N", "G", "X", "P", "F"}))
+                    raise NCBackplotError(
+                        f"Строка {line_number}: адреса {names} не поддерживаются во втором блоке G75."
+                    )
+                if "P" not in words or "F" not in words:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: второй блок G75 требует целый P и положительную подачу F."
+                    )
+                peck_increment = _integer_word(words["P"][0], "P", line_number)
+                if not 1 <= peck_increment <= 999_999_999:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: адрес P G75 должен быть целым числом от 1 до 999999999."
+                    )
+                feed = words["F"][0]
+                if feed <= 0.0:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: подача F во втором блоке G75 должна быть положительной."
+                    )
+                final_x_diameter = words["X"][0]
+                if final_x_diameter < -_TOL:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: конечный диаметр X в G75 не может быть отрицательным."
+                    )
+                if final_x_diameter >= pending_g75_start_x - _TOL:
+                    raise NCBackplotError(
+                        f"Строка {line_number}: G75 должен уменьшать диаметр X относительно исходного положения."
+                    )
+                start = (pending_g75_start_x / 2.0, 0.0, current_z)
+                end = (final_x_diameter / 2.0, 0.0, current_z)
+                moves.append(ToolpathMove(start, end, "cut", feed))
+                current_x_diameter = final_x_diameter
+                pending_g75_return = None
+                pending_g75_start_x = None
+                g75_cycle_count += 1
+                continue
+
+            raise NCBackplotError(
+                f"Строка {line_number}: поддерживается только пара блоков G75 R... затем G75 X... P... F...."
+            )
 
         if 30 in m_codes:
             if any(letter in words for letter in ("X", "Z", "R", "Q", "P", "F")):
@@ -680,6 +763,10 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
         current_x_diameter = candidate_x
         current_z = candidate_z
 
+    if pending_g75_return is not None:
+        raise NCBackplotError(
+            "Цикл G75 не завершён: после первого блока G75 R отсутствует второй блок G75 X/P/F."
+        )
     if not saw_program_start or program_number is None:
         raise NCBackplotError("Не найден заголовок программы O####.")
     if not saw_program_end:
@@ -689,11 +776,17 @@ def parse_zentrix_fanuc_turning_nc(source: str) -> NCBackplotResult:
     if not moves or not any(move.motion == "cut" for move in moves):
         raise NCBackplotError("В токарном NC-файле не найдены движения для backplot.")
 
+    g75_warning = (
+        f"G75: {g75_cycle_count} цикл(а) показаны одной радиальной огибающей на фиксированном Z; "
+        "P-peck и R-отвод не раскрываются и не моделируются."
+        if g75_cycle_count
+        else "G75 не найден; его peck-ходы и R-отводы не моделируются. G76 и другие токарные циклы не поддерживаются."
+    )
     warnings = (
-        "Токарный backplot читает ограниченный диалект FANUC G00/G01 в режимах G21/G18/G90/G98/G54.",
+        "Токарный backplot читает ограниченный диалект FANUC G00/G01 и отдельный двухблочный G75 в режимах G21/G18/G90/G98/G54.",
         "Адрес X задан как диаметр и отображается как радиус X/2 на одной стороне оси шпинделя.",
-        "G75/G76, компенсация вершины пластины, инструмент/державка и кинематика станка не моделируются.",
-        "G00 проверяется только на отсутствие диагонального перемещения X/Z; зазор до патрона, кулачков и оснастки не рассчитывается.",
+        g75_warning,
+        "Компенсация вершины пластины, инструмент/державка, полная огибающая G75, кинематика станка и зазоры до патрона/кулачков не моделируются.",
         "Это визуализация ограниченного текстового пути, а не симулятор конкретного FANUC и не подтверждение безопасности NC.",
     )
     toolpath = ToolpathResult(

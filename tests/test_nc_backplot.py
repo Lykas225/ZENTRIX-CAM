@@ -406,12 +406,85 @@ def test_backplot_dispatches_turning_and_milling_programs_by_explicit_header():
     assert parse_zentrix_fanuc_program(milling_program).dialect == "milling"
 
 
-@pytest.mark.parametrize("cycle", ["G75 R0.5", "G76 P020060 Q50 R0"])
-def test_turning_backplot_rejects_g75_and_g76_instead_of_guessing(cycle):
-    program, *_ = make_turning_program()
-    program = program.replace("G97 S1000 M03", f"G97 S1000 M03\n{cycle}", 1)
+def make_g75_program():
+    return """%
+O1300
+(ZENTRIX CAM - GENERIC FANUC TURNING PREVIEW)
+G21 G18 G90 G40 G80 G98
+G54
+G50 S4000
+T0202
+M00
+G97 S900 M03
+G00 X40
+G00 Z5
+G00 X50
+G75 R0.5
+G75 X30 P500 F180
+G00 X60
+G00 Z3
+G00 X50
+G75 R0.5
+G75 X28 P250 F160
+G00 X60
+G00 Z10
+M05
+M30
+%
+"""
 
-    with pytest.raises(NCBackplotError, match="циклы G75/G76"):
+
+def test_turning_backplot_displays_two_block_g75_as_radial_envelopes():
+    result = parse_zentrix_fanuc_turning_nc(make_g75_program())
+    cuts = [
+        move for move in result.toolpath.moves
+        if move.motion == "cut"
+    ]
+    assert len(cuts) == 2
+    assert cuts[0].start == pytest.approx((25.0, 0.0, 5.0))
+    assert cuts[0].end == pytest.approx((15.0, 0.0, 5.0))
+    assert cuts[0].feed_rate_mm_min == pytest.approx(180.0)
+    assert cuts[1].start == pytest.approx((25.0, 0.0, 3.0))
+    assert cuts[1].end == pytest.approx((14.0, 0.0, 3.0))
+    assert cuts[1].feed_rate_mm_min == pytest.approx(160.0)
+    assert any("G75: 2 цикл" in warning for warning in result.toolpath.warnings)
+    assert any("P-peck" in warning and "R-отвод" in warning for warning in result.toolpath.warnings)
+    assert result.dialect == "turning"
+
+
+def test_turning_backplot_rejects_g75_without_preceding_r_block():
+    program = make_g75_program().replace("G75 R0.5\n", "", 1)
+    with pytest.raises(NCBackplotError, match="не имеет предшествующего G75 R"):
+        parse_zentrix_fanuc_turning_nc(program)
+
+
+def test_turning_backplot_rejects_incomplete_g75_pair():
+    program = make_g75_program().replace("G75 X30 P500 F180\n", "", 1)
+    with pytest.raises(NCBackplotError, match="ожидается второй блок G75 X/P/F"):
+        parse_zentrix_fanuc_turning_nc(program)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("G75 R0.5", "G75 R0", "R должен находиться"),
+        ("G75 X30 P500 F180", "G75 X30 P1.5 F180", "адрес P должен быть целым"),
+        ("G75 X30 P500 F180", "G75 X30 P500 F0", "подача F во втором блоке G75"),
+        ("G75 X30 P500 F180", "G75 X52 P500 F180", "должен уменьшать диаметр X"),
+        ("G75 X30 P500 F180", "G75 X-2 P500 F180", "не может быть отрицательным"),
+    ],
+)
+def test_turning_backplot_rejects_invalid_g75_parameters(old, new, message):
+    program = make_g75_program().replace(old, new, 1)
+    with pytest.raises(NCBackplotError, match=message):
+        parse_zentrix_fanuc_turning_nc(program)
+
+
+def test_turning_backplot_keeps_g76_unsupported():
+    program = make_g75_program().replace(
+        "G75 R0.5", "G76 P020060 Q50 R0", 1
+    )
+    with pytest.raises(NCBackplotError, match="G71/G72/G73/G74/G76"):
         parse_zentrix_fanuc_turning_nc(program)
 
 
@@ -423,6 +496,28 @@ def test_turning_backplot_rejects_diagonal_rapid_and_unknown_feed_mode():
     wrong_feed_mode = program.replace("G98", "G99", 1)
     with pytest.raises(NCBackplotError, match="команды G99"):
         parse_zentrix_fanuc_turning_nc(wrong_feed_mode)
+
+
+def test_main_window_labels_g75_envelope_not_cycle_simulation(qapp, tmp_path, monkeypatch):
+    source = tmp_path / "turning-g75.nc"
+    source.write_text(make_g75_program(), encoding="ascii")
+    fake = SimpleNamespace(
+        nc_backplot_result=None,
+        nc_backplot_file=None,
+        wcs_origin=(0.0, 0.0, 0.0),
+        file_label=QLabel(),
+        refresh_scene=lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *_args, **_kwargs: (str(source), "NC files (*.nc)"),
+    )
+
+    MainWindow.load_nc_backplot(fake)
+
+    assert "G75 показан радиальной огибающей" in fake.file_label.text()
+    assert "P-peck и R-отвод не моделируются" in fake.file_label.text()
 
 
 def test_main_window_loads_turning_nc_backplot_and_applies_wcs(qapp, tmp_path, monkeypatch):
