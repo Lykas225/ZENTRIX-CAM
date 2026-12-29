@@ -136,6 +136,9 @@ def generate_od_roughing_preview(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
 
+    is_tapered = not math.isclose(
+        target_front_radius, target_rear_radius, rel_tol=0.0, abs_tol=1e-9
+    )
     for index, (front_radius, rear_radius) in enumerate(pass_radius_pairs):
         feed = (
             finish_feed if finish_pass_required and index == len(pass_radius_pairs) - 1
@@ -164,9 +167,6 @@ def generate_od_roughing_preview(
         math.dist(move.start, move.end) for move in moves if move.motion == "rapid"
     )
     estimated = cut_time + rapid_length / rapid_rate_mm_min * 60.0
-    is_tapered = not math.isclose(
-        target_front_radius, target_rear_radius, rel_tol=0.0, abs_tol=1e-9
-    )
     pass_levels = tuple(
         (front_radius + rear_radius) / 2.0
         for front_radius, rear_radius in pass_radius_pairs
