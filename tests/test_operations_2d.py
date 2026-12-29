@@ -539,5 +539,5 @@ def test_circular_contour_rejects_invalid_parameters_and_excessive_linearization
 
 def test_circular_contour_rejects_tool_without_confirmed_axial_cutting():
     tool = replace(TOOL_LIBRARY["em6"], center_cutting=False)
-    with pytest.raises(ValueError, match="осевым врезанием"):
+    with pytest.raises(ValueError, match="осевой режущей способностью"):
         generate_circular_contour_toolpath(stock(), tool)
