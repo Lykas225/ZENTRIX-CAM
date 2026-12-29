@@ -529,7 +529,7 @@ def test_od_parting_preview_generates_radial_passes_to_centreline():
     ("field", "value", "message"),
     [
         ("parting_start_from_front_mm", -0.1, "не может быть отрицательным"),
-        ("parting_width_mm", 0.0, "ширина отрезного инструмента"),
+        ("parting_width_mm", 0.0, "(?i)ширина отрезного инструмента"),
         ("parting_start_from_front_mm", 39.0, "выходит за длину CAD-модели"),
         ("radial_depth_per_pass_mm", 0.0, "должны быть больше нуля"),
         ("feed_rate_mm_min", 3001.0, "превышает ограничение станка"),
