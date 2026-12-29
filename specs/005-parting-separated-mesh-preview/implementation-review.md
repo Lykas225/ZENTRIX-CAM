@@ -4,12 +4,12 @@
 
 | Requirement | Implementation | Evidence status |
 |---|---|---|
-| Exact axial gap boundaries | `numpy.nextafter` samples immediately before/after exact band edges | Pending CI |
-| No numerical bridge | Full outer/inner cross-section zeroed throughout cutoff band | Pending CI |
-| Disconnected mesh components | One structured surface mesh per contiguous non-gap interval; merged without point merging | Pending CI |
-| Multiple cutoff bands | Overlapping/touching bands are normalized; distinct bands split additional components | Pending CI |
-| Sample-budget safety | Exact gap samples are reserved inside `max_z_samples`; too-small budgets fail closed | Pending CI |
-| UI transparency | Displays number of remaining connected mesh shells and says this is not B-rep | Pending CI |
+| Exact axial gap boundaries | `numpy.nextafter` samples immediately before/after exact band edges | Verified by exact-boundary regression test |
+| No numerical bridge | Full outer/inner cross-section zeroed throughout cutoff band | Verified by one-gap and multi-gap tests |
+| Disconnected mesh components | One welded surface mesh per contiguous non-gap interval; merged without point merging between intervals | Verified: connected-component counts match remaining axial intervals |
+| Multiple cutoff bands | Overlapping/touching bands are normalized; distinct bands split additional components | Verified by two-cut, three-component regression test |
+| Sample-budget safety | Exact gap samples are reserved inside `max_z_samples`; too-small budgets fail closed | Verified by sample-budget rejection test |
+| UI transparency | Displays number of remaining connected mesh shells and says this is not B-rep | Reported in simulation warnings and surfaced in the lathe stock summary |
 | CNC safety gate | Parting remains outside the FANUC turning exporter whitelist | Existing regression gate retained |
 
 ## Known limitations
@@ -18,4 +18,17 @@ Connected surface mesh components are not independent B-rep solids or a physical
 
 ## CI evidence
 
-Pending final main-branch Linux tests, CodeQL, Windows GUI startup probes, portable build, ZIP verification and packaged EXE smoke test.
+- Linux: **753 passed in 7.83 s** — https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52486582081
+- Windows CAM core tests: **753 passed in 19.11 s**.
+- Windows GUI startup probes: passed.
+- PyInstaller portable build: passed.
+- Portable ZIP verification: passed.
+- Packaged EXE smoke test: passed.
+- Windows Portable workflow and artifact: https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52486582017
+- CodeQL Python and Actions: passed — https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52486582051
+- Artifact name: `ZENTRIX_CAM_Windows11_Portable`
+- Artifact ID: `18129807595`
+- Artifact size: `195542851` bytes
+- Artifact SHA-256: `bb0b2a640f087c97dd866e96345d2aea5f1a5210aaa7021ca3c3a5f0e4334090`
+
+CI verifies code, tests, packaging and startup. It does not validate any particular machine, cutoff insert/holder setup, workholding strategy, kinematics or real-machine NC program.
