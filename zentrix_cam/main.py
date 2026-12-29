@@ -2308,6 +2308,7 @@ class MainWindow(QMainWindow):
         strategy = self.operation_strategy.currentData()
         visibility = {
             self.stepover: strategy in {"facing", "pocket", "circular_pocket"},
+            self.facing_entry_mode: strategy == "facing",
             self.depth_per_pass: strategy != "drilling",
             self.feature_center_x: strategy in {"pocket", "circular_pocket", "contour"},
             self.feature_center_y: strategy in {"pocket", "circular_pocket", "contour"},
