@@ -188,7 +188,10 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
 
     # Validate all values that the GUI would otherwise parse after it has
     # already cleared the currently loaded project.
-    from zentrix_cam.cam_operations import normalize_operation_records
+    from zentrix_cam.cam_operations import (
+        TURNING_OPERATION_TYPES,
+        normalize_operation_records,
+    )
     from zentrix_cam.cam_library import (
         MATERIAL_LIBRARY,
         TOOL_LIBRARY,
@@ -262,7 +265,7 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
             f"Для станка {machine_type!r} требуется заготовка типа {expected_stock_kind!r}."
         )
 
-    turning_types = {"turning_od", "turning_facing", "turning_id"}
+    turning_types = set(TURNING_OPERATION_TYPES)
 
     def validate_mode_operations(records, selected_mode, section_name):
         normalized = normalize_operation_records(records)

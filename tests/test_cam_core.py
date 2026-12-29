@@ -139,6 +139,20 @@ def test_cam_project_round_trips_machine_specific_operation_histories(tmp_path):
         "turning_od", {"target_diameter_mm": 28.0, "feed_rate_mm_min": 180.0},
         "turn_cnmg_right", "Токарное продольное точение", "lathe-history-1",
     )
+    parting = make_operation_record(
+        "turning_parting",
+        {
+            "parting_start_from_front_mm": 4.0,
+            "parting_width_mm": 2.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+            "turning_strategy": "turning_parting",
+            "turning_tool_id": "turn_parting_2mm",
+        },
+        "turn_parting_2mm", "Отрезка 2 мм", "lathe-history-parting-1",
+    )
     destination = tmp_path / "mode-histories.zcam"
     save_cam_project(destination, {
         "part": {"path": "part.step", "source_units": "mm"},
@@ -148,7 +162,7 @@ def test_cam_project_round_trips_machine_specific_operation_histories(tmp_path):
         "operations": [milling],
         "operation_histories": {
             "mill": [milling],
-            "lathe": [turning],
+            "lathe": [turning, parting],
         },
     })
 
@@ -159,19 +173,30 @@ def test_cam_project_round_trips_machine_specific_operation_histories(tmp_path):
         "mill-history-1"
     ]
     assert [item["id"] for item in loaded["operation_histories"]["lathe"]] == [
-        "lathe-history-1"
+        "lathe-history-1", "lathe-history-parting-1"
     ]
+    assert loaded["operation_histories"]["lathe"][1]["operation_type"] == "turning_parting"
+    assert loaded["operation_histories"]["lathe"][1]["tool_id"] == "turn_parting_2mm"
 
 
-def test_cam_project_rejects_operation_in_wrong_mode_history(tmp_path):
+def test_cam_project_rejects_parting_operation_in_wrong_mode_history(tmp_path):
     import json
     from zentrix_cam.cam_operations import make_operation_record
 
-    turning = make_operation_record(
-        "turning_od", {"target_diameter_mm": 28.0, "feed_rate_mm_min": 180.0},
-        "turn_cnmg_right", "Токарная операция", "wrong-mode-1",
+    parting = make_operation_record(
+        "turning_parting",
+        {
+            "parting_start_from_front_mm": 4.0,
+            "parting_width_mm": 2.0,
+            "radial_depth_per_pass_mm": 0.5,
+            "feed_rate_mm_min": 180.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+            "turning_strategy": "turning_parting",
+        },
+        "turn_parting_2mm", "Отрезка 2 мм", "wrong-mode-parting-1",
     )
-    destination = tmp_path / "wrong-mode-history.zcam"
+    destination = tmp_path / "wrong-mode-parting-history.zcam"
     destination.write_text(json.dumps({
         "schema_version": 1,
         "part": {"path": "", "source_units": "mm"},
@@ -179,7 +204,7 @@ def test_cam_project_rejects_operation_in_wrong_mode_history(tmp_path):
         "stock": {"kind": "block"},
         "tool": {"tool_id": "em10"},
         "operations": [],
-        "operation_histories": {"mill": [turning]},
+        "operation_histories": {"mill": [parting]},
     }), encoding="utf-8")
 
     with pytest.raises(ValueError, match="токарная стратегия"):
