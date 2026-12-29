@@ -427,6 +427,10 @@ def test_turning_backplot_rejects_diagonal_rapid_and_unknown_feed_mode():
 
 def test_main_window_loads_turning_nc_backplot_and_applies_wcs(qapp, tmp_path, monkeypatch):
     program, *_ = make_turning_program()
+    raw_result = parse_zentrix_fanuc_turning_nc(program)
+    raw_cut = next(
+        move for move in raw_result.toolpath.moves if move.motion == "cut"
+    )
     source = tmp_path / "turning-backplot.nc"
     source.write_text(program, encoding="ascii")
     refreshed = []
@@ -453,6 +457,10 @@ def test_main_window_loads_turning_nc_backplot_and_applies_wcs(qapp, tmp_path, m
         move for move in fake.nc_backplot_result.toolpath.moves
         if move.motion == "cut"
     )
-    assert cut.start[0] >= 10.0
-    assert cut.start[1] == pytest.approx(20.0)
-    assert cut.start[2] >= 30.0
+    offset = (10.0, 20.0, 30.0)
+    assert cut.start == pytest.approx(tuple(
+        raw_cut.start[axis] + offset[axis] for axis in range(3)
+    ))
+    assert cut.end == pytest.approx(tuple(
+        raw_cut.end[axis] + offset[axis] for axis in range(3)
+    ))
