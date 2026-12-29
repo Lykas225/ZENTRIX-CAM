@@ -1,7 +1,7 @@
 # Feature Specification: Limited FANUC G75 Turning Backplot
 
 **Feature ID:** 014  
-**Status:** Implemented; automated verification pending  
+**Status:** Implemented and verified  
 **Created:** 2026-12-29
 
 ## Goal
