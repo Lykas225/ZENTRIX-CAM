@@ -2,6 +2,7 @@ import pytest
 
 from zentrix_cam.cam_operations import (
     duplicate_operation_record,
+    is_tapered_od_operation_record,
     make_operation_record,
     move_operation_record,
 )
@@ -13,6 +14,29 @@ def make_records():
         make_operation_record("pocket", {"depth": 2.0}, "em6", "Карман", "op-2"),
         make_operation_record("slot", {"depth": 3.0}, "em8", "Паз", "op-3"),
     ]
+
+
+def test_tapered_od_record_classifier_preserves_legacy_and_fails_closed():
+    legacy = make_operation_record(
+        "turning_od",
+        {"target_diameter_mm": 25.0},
+        "turn_cnmg_right",
+    )
+    tapered = make_operation_record(
+        "turning_od",
+        {"target_diameter_mm": 25.0, "target_diameter_rear_mm": 24.5},
+        "turn_cnmg_right",
+    )
+    assert is_tapered_od_operation_record(legacy) is False
+    assert is_tapered_od_operation_record(tapered) is True
+    assert is_tapered_od_operation_record(
+        {"operation_type": "turning_od", "parameters": {}}
+    ) is True
+    assert is_tapered_od_operation_record(
+        {"operation_type": "turning_id", "parameters": {}}
+    ) is False
+
+
 
 
 def test_move_operation_record_reorders_without_mutating_source():

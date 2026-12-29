@@ -54,6 +54,7 @@ from zentrix_cam.cam_project import (
 from zentrix_cam.cam_operations import (
     TURNING_PREVIEW_TOOL_ID,
     duplicate_operation_record,
+    is_tapered_od_operation_record,
     make_operation_record,
     move_operation_record,
     normalize_operation_records,
@@ -3523,6 +3524,8 @@ class MainWindow(QMainWindow):
                 f"{result.name}\n"
                 f"Проходы: {result.lane_count}\n"
                 + (
+                    f"Конус OD (Z− → Z+): {self.turning_target_diameter.value():.3f} → {self.turning_target_diameter_rear.value():.3f} мм\n"
+                    if operation_type == "turning_od" and is_tapered_od_operation_record(record) else
                     f"Диаметр: {self.turning_target_diameter.value():.3f} мм\n"
                     if operation_type == "turning_od" else
                     f"Диаметр отверстия: {self.turning_target_diameter.value():.3f} мм\nИсходное отверстие: {self.turning_initial_bore.value():.3f} мм\n"
@@ -3819,6 +3822,13 @@ class MainWindow(QMainWindow):
             and len({item.get("tool_id") for item in self.operation_records}) == 1
         )
         sequence_records = self.operation_records if all_same_tool else [record]
+        if any(is_tapered_od_operation_record(item) for item in sequence_records):
+            QMessageBox.warning(
+                self,
+                "Коническое точение — NC недоступен",
+                "Траектория содержит диагональные XZ-проходы. Текущий общий FANUC turning post поддерживает только отдельные осевые перемещения X или Z; экспорт конуса заблокирован до появления и независимой проверки отдельного постпроцессора.",
+            )
+            return
 
         try:
             available_tools = self.available_turning_tools()

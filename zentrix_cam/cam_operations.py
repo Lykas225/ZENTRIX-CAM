@@ -223,6 +223,30 @@ def validate_operation_parameters(
             raise ValueError("ID токарного инструмента в параметрах операции должен быть строкой.")
 
 
+def is_tapered_od_operation_record(operation: dict[str, Any]) -> bool:
+    """Return whether an OD record requires a taper-capable post.
+
+    Legacy OD records without a rear diameter remain cylindrical. Malformed
+    OD parameters fail closed so unknown geometry cannot reach NC export.
+    """
+    if not isinstance(operation, dict) or operation.get("operation_type") != "turning_od":
+        return False
+    parameters = operation.get("parameters", {})
+    if not isinstance(parameters, dict):
+        return True
+    front = parameters.get("target_diameter_mm")
+    rear = parameters.get("target_diameter_rear_mm", front)
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in (front, rear)):
+        return True
+    try:
+        front_value, rear_value = float(front), float(rear)
+    except (OverflowError, TypeError, ValueError):
+        return True
+    if not math.isfinite(front_value) or not math.isfinite(rear_value):
+        return True
+    return not math.isclose(front_value, rear_value, rel_tol=0.0, abs_tol=1e-9)
+
+
 def make_operation_record(
     operation_type: str,
     parameters: dict[str, Any],

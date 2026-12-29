@@ -108,6 +108,7 @@ def test_calculate_turning_od_preview_persists_a_separate_finish_pass(qapp):
     target_diameter = stock.dimensions[0] - 2.0 * stock.allowance + 1.01
     controls["turning_target_diameter"].setDecimals(3)
     controls["turning_target_diameter"].setValue(target_diameter)
+    controls["turning_target_diameter_rear"].setValue(target_diameter)
     controls["turning_finish_allowance"].setValue(0.3)
     controls["turning_finish_feed"].setValue(90.0)
     summary, status = QLabel(), QLabel()
@@ -1751,6 +1752,7 @@ def test_tapered_od_preview_persists_rear_diameter_and_builds_axisymmetric_profi
     cuts = [move for move in instance.toolpath_result.moves if move.motion == "cut"]
     assert record["operation_type"] == "turning_od"
     assert record["parameters"]["target_diameter_rear_mm"] == pytest.approx(31.0)
+    assert "Конус OD (Z− → Z+)" in summary.text()
     assert all(move.end[0] > move.start[0] for move in cuts)
     assert instance.turning_simulation_result is not None
     sim = instance.turning_simulation_result
