@@ -52,9 +52,9 @@
   Paths: docs/DOOSAN_POST_PROFILES.md, docs/CAM_ARCHITECTURE.md.  
   Verify: docs match actual code and do not claim a production-ready post.
 
-- [ ] **T011** Run the full test suite and portable Windows build workflow.  
+- [x] **T011** Run the full test suite and portable Windows build workflow.  
   Verify: pytest, startup probes, archive verification, and packaged startup smoke test all pass.  
-  Evidence before the persistence-adapter follow-up: Linux test suite and CodeQL passed at `f0de6de`; the Windows portable build was still running. The follow-up commit adds four project snapshot/restore tests and must receive its own full CI run before T011 can be checked.
+  Evidence: commit `f221d99`; Linux pytest `672 passed`; CodeQL Actions and Python analyses succeeded; Windows workflow `52477385100` passed CAM tests, GUI startup probes, PyInstaller build, ZIP verification and packaged EXE smoke-test. Artifact `18125883513` (`ZENTRIX_CAM_Windows11_Portable`, 195,490,974 bytes) uploaded successfully.
 
 - [x] **T012** Perform a requirement-to-evidence convergence review.  
   Path: specs/001-doosan-mill-turn-foundation/implementation-review.md.  

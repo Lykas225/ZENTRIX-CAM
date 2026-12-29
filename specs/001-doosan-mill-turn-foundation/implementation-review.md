@@ -37,15 +37,15 @@ No physical Doosan machine definition, approved machine reference NC, or validat
 | AC-004 migrate v1 fixture while preserving old information | Implemented | `tests/test_cam_project_migrations.py`. |
 | AC-005 save/reopen preserves all machine fields/readiness | Implemented in code; adapter tests added | Project v2 round-trip plus snapshot/restore adapter tests. Full manual desktop save/reopen on Windows has not been reported. |
 | AC-006 Mill/Turn export produces no file and never starts Autodesk Post Engine | Implemented | Direct Autodesk and FANUC UI-entry tests in `tests/test_autodesk_post_ui.py`. |
-| AC-007 VMC, profile, serialization and FANUC regressions pass | Software CI passed before persistence-adapter follow-up | Linux full test run `52473815724` passed on commit `f0de6de`; the follow-up commit must rerun the suite. |
-| AC-008 full pytest and portable Windows workflow pass | Pending final commit | CodeQL passed on `f0de6de`; Windows portable run `52473815674` was still in progress at review time. Do not treat an earlier branch build as final-main verification. |
+| AC-007 VMC, profile, serialization and FANUC regressions pass | Software CI passed on the final configuration-foundation commit | Linux full test run `52477385002` passed with 672 tests on commit `f221d99`; CodeQL Actions and Python analyses succeeded. |
+| AC-008 full pytest and portable Windows workflow pass | Implemented and CI-verified | Windows portable run `52477385100` passed tests, GUI startup probes, PyInstaller, archive verification and packaged EXE smoke-test on `f221d99`. Artifact `18125883513` uploaded successfully. |
 
 ## Non-functional requirements
 
 - **NFR-001–NFR-003:** pinned Python/PySide6 environment; model and migration logic are testable without a machine or Autodesk engine; automated model and project tests exist.
-- **NFR-004:** the Windows portable workflow remains the delivery path; its latest-main result is pending.
+- **NFR-004:** the Windows portable workflow remains the delivery path; latest-main portable artifact `18125883513` was verified on `f221d99`.
 - **NFR-005:** no secrets or proprietary machine files were added.
-- **NFR-006:** latest-main portable startup and archive smoke checks are pending completion.
+- **NFR-006:** latest-main portable startup and archive smoke checks passed on `f221d99`.
 
 ## Safety boundary and unresolved inputs
 
@@ -55,4 +55,4 @@ No physical Doosan machine definition, approved machine reference NC, or validat
 4. No approved reference NC program or machine-specific simulator result is available.
 5. The Autodesk Doosan Mill/Turn catalog entry remains metadata only in ZENTRIX. A profile name or a complete data-entry form is not post validation.
 
-**Conclusion:** Feature 001's software configuration foundation is implemented. Its final Windows portable CI gate remains open, and machine-specific Mill/Turn NC generation must remain disabled.
+**Conclusion:** Feature 001's software configuration foundation is implemented and its Linux, CodeQL and Windows portable CI gates passed on `f221d99`. Machine-specific Mill/Turn NC generation must remain disabled until the exact physical machine, control options, reference NC and post are independently validated.

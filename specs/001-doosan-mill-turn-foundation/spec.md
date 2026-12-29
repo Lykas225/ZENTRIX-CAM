@@ -1,7 +1,7 @@
 # Feature Specification: Doosan Mill/Turn Machine Configuration Foundation
 
 **Feature ID:** 001  
-**Status:** Configuration foundation implemented; final Windows portable CI pending. Exact machine-specific validation target remains unresolved.  
+**Status:** Configuration foundation implemented; Linux, CodeQL and Windows portable CI passed on 2026-12-29. Exact machine-specific validation target remains unresolved.  
 **Created:** 2026-12-29
 
 ## Problem and User Value
