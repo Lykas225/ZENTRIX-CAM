@@ -2264,8 +2264,14 @@ class MainWindow(QMainWindow):
             label.setText("Используется только в режиме Mill/Turn.")
             return
         if self.machine_configuration is None:
-            label.setText("Не заполнена. Конфигурация станка и NC-экспорт не подтверждены.")
-            label.setToolTip("Настройте модель, ЧПУ, оси, шпиндели и револьверы.")
+            label.setText(
+                "Статус поста: только каталог. Конфигурация станка не заполнена; NC заблокирован."
+            )
+            label.setToolTip(
+                "Профиль Doosan Mill/Turn содержит справочные метаданные, но не является "
+                "исполняемым или одобренным постом. Укажите точную модель, ЧПУ, оси, "
+                "шпиндели, револьверы и установленные опции."
+            )
             return
         readiness = self.machine_configuration.evaluate_readiness()
         if readiness.status == "incomplete":

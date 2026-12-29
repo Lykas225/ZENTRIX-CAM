@@ -1,5 +1,7 @@
+from types import SimpleNamespace
+
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton
 
 from zentrix_cam.machine_configuration import (
     AxisDefinition,
@@ -8,6 +10,7 @@ from zentrix_cam.machine_configuration import (
     TurretDefinition,
 )
 from zentrix_cam.machine_configuration_dialog import MachineConfigurationDialog
+from zentrix_cam.main import MainWindow
 
 
 @pytest.fixture(scope="module")
@@ -37,6 +40,8 @@ def complete_configuration():
         spindles=(
             SpindleDefinition("main", "main", True, (0.0, 0.0, 1.0),
                               50, 3500, True),
+            SpindleDefinition("milling", "milling", True, (0.0, 1.0, 0.0),
+                              50, 8000, None),
         ),
         turrets=(
             TurretDefinition("upper", "BMT", True, 12,
@@ -106,3 +111,43 @@ def test_dialog_does_not_infer_axes_from_machine_family(qapp):
     )
 
     dialog.close()
+
+def _machine_status_instance(configuration):
+    machine_type = QComboBox()
+    machine_type.addItem("Токарно-фрезерный", "mill_turn")
+    return SimpleNamespace(
+        machine_type=machine_type,
+        machine_configuration=configuration,
+        machine_configuration_button=QPushButton(),
+        machine_configuration_status=QLabel(),
+    )
+
+
+def test_main_window_shows_catalog_only_status_before_configuration(qapp):
+    instance = _machine_status_instance(None)
+
+    MainWindow.update_machine_configuration_status(instance)
+
+    text = instance.machine_configuration_status.text().lower()
+    assert "только каталог" in text
+    assert "nc заблокирован" in text
+
+
+def test_main_window_distinguishes_incomplete_and_configured_not_verified(qapp):
+    incomplete = _machine_status_instance(
+        MachineConfiguration(machine_id="doosan-unconfigured")
+    )
+    MainWindow.update_machine_configuration_status(incomplete)
+
+    incomplete_text = incomplete.machine_configuration_status.text().lower()
+    assert "неполная" in incomplete_text
+    assert "nc заблокирован" in incomplete_text
+    assert incomplete.machine_configuration_status.toolTip()
+
+    configured = _machine_status_instance(complete_configuration())
+    MainWindow.update_machine_configuration_status(configured)
+
+    configured_text = configured.machine_configuration_status.text().lower()
+    assert "не проверена" in configured_text
+    assert "nc заблокирован" in configured_text
+

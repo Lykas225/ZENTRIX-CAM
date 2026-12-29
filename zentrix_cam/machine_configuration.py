@@ -330,6 +330,18 @@ class MachineConfiguration:
             spindle for spindle in self.spindles
             if spindle.role == "sub" and spindle.present is True
         ]
+        driven_tool_turrets = [
+            turret for turret in self.turrets
+            if turret.present is True and turret.driven_tool_supported is True
+        ]
+        milling_spindles = [
+            spindle for spindle in self.spindles
+            if spindle.role == "milling" and spindle.present is True
+        ]
+        if driven_tool_turrets and not milling_spindles:
+            blockers.append(
+                "Не описан установленный шпиндель приводного инструмента."
+            )
         if not main_spindles:
             blockers.append("Не описан главный шпиндель.")
         for spindle in self.spindles:

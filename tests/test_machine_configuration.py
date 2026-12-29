@@ -31,6 +31,8 @@ def make_configuration(**overrides):
         "spindles": (
             SpindleDefinition("main", "main", True, (0.0, 0.0, 1.0),
                               50, 3500, True),
+            SpindleDefinition("milling", "milling", True, (0.0, 1.0, 0.0),
+                              50, 8000, None),
         ),
         "turrets": (
             TurretDefinition("upper", "BMT", True, 12,
@@ -255,3 +257,33 @@ def test_numeric_overflow_is_reported_as_validation_error():
         AxisDefinition(
             "axis-x", "X", "linear", (1.0, 0.0, 0.0), -(10 ** 400), 1.0
         ).validate()
+
+def test_driven_tool_turret_requires_present_milling_spindle():
+    missing_milling_spindle = make_configuration(
+        spindles=(
+            SpindleDefinition("main", "main", True, (0.0, 0.0, 1.0),
+                              50, 3500, True),
+        )
+    )
+    readiness = missing_milling_spindle.evaluate_readiness()
+
+    assert readiness.status == "incomplete"
+    assert any(
+        "шпиндель приводного инструмента" in reason
+        for reason in readiness.blocking_reasons
+    )
+
+    unknown_milling_orientation = make_configuration(
+        spindles=(
+            SpindleDefinition("main", "main", True, (0.0, 0.0, 1.0),
+                              50, 3500, True),
+            SpindleDefinition("milling", "milling", True, None, 50, 8000, None),
+        )
+    )
+    readiness = unknown_milling_orientation.evaluate_readiness()
+
+    assert readiness.status == "incomplete"
+    assert any(
+        "направление шпинделя milling" in reason
+        for reason in readiness.blocking_reasons
+    )

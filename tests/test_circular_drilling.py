@@ -116,7 +116,7 @@ def test_pcd_generator_rejects_tool_envelope_outside_stock():
         generate_circular_drilling_pattern_toolpath(
             make_stock(),
             TOOL_LIBRARY["drill8"],
-            circle_diameter_mm=20.0,
+            circle_diameter_mm=28.0,
             hole_count=4,
             total_depth_mm=1.0,
         )

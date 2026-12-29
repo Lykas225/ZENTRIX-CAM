@@ -145,3 +145,60 @@ def test_local_autodesk_bridge_rejects_compact_or_alternate_turning_metadata(
 
     assert MainWindow.update_autodesk_post_availability(instance) is False
     assert not instance.autodesk_post_button.isEnabled()
+
+def test_mill_turn_autodesk_route_never_opens_save_dialog_or_launches_engine(
+    qapp, tmp_path, monkeypatch
+):
+    instance = make_instance(
+        tmp_path,
+        profile="doosan_mill_turn_fanuc",
+        machine="mill_turn",
+        name="Doosan Mill Turn FANUC",
+        description="DN Solutions Doosan Mill Turn FANUC",
+    )
+    save_dialog_calls = []
+    engine_calls = []
+    output = tmp_path / "must_not_be_created.nc"
+
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *_args, **_kwargs: None
+    )
+    monkeypatch.setattr(
+        "zentrix_cam.main.QFileDialog.getSaveFileName",
+        lambda *_args, **_kwargs: (
+            save_dialog_calls.append(True) or (str(output), "NC files (*.nc)")
+        ),
+    )
+    monkeypatch.setattr(
+        "zentrix_cam.main.run_autodesk_post_engine",
+        lambda *args, **kwargs: engine_calls.append((args, kwargs)),
+    )
+
+    MainWindow.run_autodesk_post(instance)
+
+    assert save_dialog_calls == []
+    assert engine_calls == []
+    assert not output.exists()
+
+
+def test_mill_turn_fanuc_export_stops_before_save_dialog(qapp, tmp_path, monkeypatch):
+    machine_type = QComboBox()
+    machine_type.addItem("Токарно-фрезерный", "mill_turn")
+    instance = SimpleNamespace(machine_type=machine_type)
+    save_dialog_calls = []
+    output = tmp_path / "must_not_be_created_fanuc.nc"
+
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *_args, **_kwargs: None
+    )
+    monkeypatch.setattr(
+        "zentrix_cam.main.QFileDialog.getSaveFileName",
+        lambda *_args, **_kwargs: (
+            save_dialog_calls.append(True) or (str(output), "NC files (*.nc)")
+        ),
+    )
+
+    MainWindow.export_fanuc_nc(instance)
+
+    assert save_dialog_calls == []
+    assert not output.exists()
