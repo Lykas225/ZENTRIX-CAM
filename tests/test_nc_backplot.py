@@ -133,7 +133,7 @@ def test_backplot_round_trips_circular_helix_xyz_g1_moves():
     tool = TOOL_LIBRARY["em6"]
     path = generate_circular_pocket_toolpath(
         stock, tool, diameter_mm=20,
-        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        total_depth_mm=0.5, depth_per_pass_mm=0.25,
         feed_rate_mm_min=400, safe_clearance_mm=5,
         entry_mode="helix", chord_tolerance_mm=0.05,
     )

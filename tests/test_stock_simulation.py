@@ -185,7 +185,7 @@ def test_circular_helical_entry_runs_through_heightfield_simulation():
     tool = TOOL_LIBRARY["em6"]
     path = generate_circular_pocket_toolpath(
         stock, tool, diameter_mm=12,
-        total_depth_mm=0.5, depth_per_pass_mm=0.5,
+        total_depth_mm=0.5, depth_per_pass_mm=0.25,
         entry_mode="helix", chord_tolerance_mm=0.05,
     )
 
