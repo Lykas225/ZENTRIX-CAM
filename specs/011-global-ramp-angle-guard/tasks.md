@@ -6,8 +6,15 @@
 - [x] T004 Correct helical move-budget accounting.
 - [x] T005 Add validator and circular-pocket safe/unsafe regression tests.
 - [x] T006 Update the circular-pocket UI label and CAM documentation.
-- [ ] T007 Run targeted and full Linux pytest, CodeQL and Windows portable build.
-- [ ] T008 Complete requirement-to-evidence convergence review.
+- [x] T007 Run targeted and full Linux pytest, CodeQL and Windows portable build.
+- [x] T008 Complete requirement-to-evidence convergence review.
+
+## Verified CI evidence
+
+- Linux tests run #77: 801 passed in 5.41 seconds on `c9446bcd5c62cd7a0e47ea7c1589b6bce7773245`.
+- CodeQL run #254: Python and Actions analyses successful.
+- Windows Portable Build #446: CAM core tests, Qt/VTK startup checks, PyInstaller, ZIP verification and packaged EXE smoke-test all successful.
+- Windows artifact ID: `18138830132`.
 
 ## Definition of Done
 

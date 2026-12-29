@@ -7,5 +7,16 @@
 - [x] T005 Apply WCS translation and add a turning-specific UI label/note.
 - [x] T006 Add parser, dispatch, unsupported-cycle and Qt overlay regression tests.
 - [x] T007 Document the supported turning backplot subset and limitations.
-- [ ] T008 Run targeted tests, full pytest, CodeQL and Windows portable CI on main.
-- [ ] T009 Record exact evidence and close convergence.
+- [x] T008 Run targeted tests, full pytest, CodeQL and Windows portable CI on main.
+- [x] T009 Record exact evidence and close convergence.
+
+## Verified CI evidence
+
+- Linux tests run #77: 801 passed in 5.41 seconds on `c9446bcd5c62cd7a0e47ea7c1589b6bce7773245`.
+- CodeQL run #254: Python and Actions analyses successful.
+- Windows Portable Build #446: CAM core tests, Qt/VTK startup checks, PyInstaller, ZIP verification and packaged EXE smoke-test all successful.
+- Windows artifact ID: `18138830132`.
+
+## Supported turning dialect and limitations
+
+Backplot reads the restricted metric, absolute two-axis FANUC turning G00/G01 subset. X diameter is displayed as radial X/2 on one side of the spindle centerline; Z is translated using the selected G54 WCS. G75/G76 and other turning canned cycles remain rejected, and this preview is not a controller simulator or a safety approval.

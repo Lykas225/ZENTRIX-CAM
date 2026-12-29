@@ -1,7 +1,7 @@
 # Feature Specification: Limited FANUC Turning NC Backplot
 
 **Feature ID:** 012  
-**Status:** Implemented; automated verification pending  
+**Status:** Implemented and verified  
 **Created:** 2026-12-29
 
 ## Goal
@@ -32,3 +32,10 @@ Allow ZENTRIX's existing two-axis generic FANUC turning NC preview to be loaded 
 ## Safety boundary
 
 The turning backplot is a text-path visualization only. It does not interpret G75/G76, verify a particular FANUC model, model tool nose radius or offsets, simulate the chuck/jaws/turret, or prove that rapid moves are clear of workholding. It is not a controller simulator or NC safety approval.
+
+## Verification
+
+- Linux run #77: 801 tests passed in 5.41 seconds.
+- CodeQL run #254: Python and Actions analyses passed.
+- Windows Portable Build #446: all build, archive and application startup checks passed.
+- Portable artifact: `18138830132`.
