@@ -159,6 +159,7 @@ def test_turning_tool_limit_validation_rejects_feed_overflow():
         ("holder_height_mm", True),
         ("holder_length_mm", True),
         ("max_feed_mm_min", "3000"),
+        ("thread_pitch_mm", True),
     ],
 )
 def test_turning_tool_record_rejects_coerced_numeric_values(field, value):
@@ -171,8 +172,18 @@ def test_turning_tool_record_rejects_coerced_numeric_values(field, value):
 def test_builtin_external_threading_insert_is_available_and_type_checked():
     tool = TURNING_TOOL_LIBRARY["turn_thread_16er_1p5"]
     tool.validate()
-    validate_threading_tool(tool)
+    validate_threading_tool(tool, thread_pitch_mm=1.5)
     assert tool.insert_shape == "THREADING"
+    assert tool.thread_pitch_mm == pytest.approx(1.5)
+    with pytest.raises(ValueError, match="не совпадает"):
+        validate_threading_tool(tool, thread_pitch_mm=2.0)
     assert INSERT_SHAPES["THREADING"]
     with pytest.raises(ValueError, match="THREADING"):
         validate_threading_tool(TURNING_TOOL_LIBRARY["turn_cnmg_right"])
+    from dataclasses import replace
+    legacy_thread_tool = replace(tool, thread_pitch_mm=0.0)
+    legacy_record = turning_tool_to_record(legacy_thread_tool)
+    legacy_record.pop("thread_pitch_mm")
+    restored_legacy = turning_tool_from_record(legacy_record)
+    with pytest.raises(ValueError, match="номинальный шаг"):
+        validate_threading_tool(restored_legacy, thread_pitch_mm=1.5)

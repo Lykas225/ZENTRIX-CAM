@@ -901,6 +901,20 @@ def test_turning_tool_dialog_uses_scrollable_content(qapp):
     assert scroll.verticalScrollBarPolicy().name == "ScrollBarAsNeeded"
 
 
+def test_turning_tool_dialog_persists_thread_insert_pitch(qapp):
+    dialog = TurningToolDialog()
+    assert dialog.thread_pitch.isHidden()
+
+    dialog.shape.setCurrentIndex(dialog.shape.findData("THREADING"))
+    assert not dialog.thread_pitch.isHidden()
+    dialog.thread_pitch.setValue(2.0)
+    dialog.accept()
+
+    assert dialog.result_tool is not None
+    assert dialog.result_tool.insert_shape == "THREADING"
+    assert dialog.result_tool.thread_pitch_mm == pytest.approx(2.0)
+
+
 def test_switching_machine_mode_keeps_separate_operation_histories(qapp):
     from PySide6.QtWidgets import QComboBox
     from zentrix_cam.cam_operations import make_operation_record

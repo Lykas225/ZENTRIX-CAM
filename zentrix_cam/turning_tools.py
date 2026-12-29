@@ -44,6 +44,7 @@ class TurningToolDefinition:
     max_feed_mm_min: float
     holder_model: str = ""
     cutting_width_mm: float = 0.0
+    thread_pitch_mm: float = 0.0
 
     def validate(self) -> None:
         for field in ("tool_id", "name", "insert_code", "insert_shape"):
@@ -63,6 +64,7 @@ class TurningToolDefinition:
             self.holder_length_mm,
             self.max_feed_mm_min,
             self.cutting_width_mm,
+            self.thread_pitch_mm,
         )
         if any(
             isinstance(value, bool) or not isinstance(value, (int, float))
@@ -89,10 +91,14 @@ class TurningToolDefinition:
             raise ValueError("Габариты державки должны быть больше нуля.")
         if self.cutting_width_mm < 0:
             raise ValueError("Ширина режущей части не может быть отрицательной.")
+        if self.thread_pitch_mm < 0:
+            raise ValueError("Шаг резьбовой пластины не может быть отрицательным.")
         if self.insert_shape == "GROOVING" and self.cutting_width_mm <= 0:
             raise ValueError("Для канавочной пластины укажите положительную режущую ширину.")
         if self.insert_shape != "GROOVING" and self.cutting_width_mm > 0:
             raise ValueError("Режущая ширина допускается только для канавочной пластины GROOVING.")
+        if self.insert_shape != "THREADING" and self.thread_pitch_mm > 0:
+            raise ValueError("Шаг резьбы допускается только для пластины THREADING.")
         if not isinstance(self.orientation_code, int) or isinstance(self.orientation_code, bool):
             raise ValueError("Код ориентации резца должен быть целым числом.")
         if not 1 <= self.orientation_code <= 9:
@@ -151,9 +157,10 @@ def turning_tool_from_record(record: dict) -> TurningToolDefinition:
         "holder_length_mm",
         "max_feed_mm_min",
         "cutting_width_mm",
+        "thread_pitch_mm",
     )
     for field in numeric_fields:
-        value = record.get(field, 0.0) if field == "cutting_width_mm" else record[field]
+        value = record.get(field, 0.0) if field in {"cutting_width_mm", "thread_pitch_mm"} else record[field]
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(
                 f"Поле токарного инструмента {field} должно быть числовым значением."
@@ -178,6 +185,7 @@ def turning_tool_from_record(record: dict) -> TurningToolDefinition:
             max_feed_mm_min=float(record["max_feed_mm_min"]),
             holder_model=record.get("holder_model", ""),
             cutting_width_mm=float(record.get("cutting_width_mm", 0.0)),
+            thread_pitch_mm=float(record.get("thread_pitch_mm", 0.0)),
         )
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"Некорректная запись токарного инструмента: {exc}") from exc
@@ -257,6 +265,7 @@ TURNING_TOOL_LIBRARY = {
         max_rpm=3000,
         max_feed_mm_min=2500.0,
         holder_model="SER 1616H16 · generic",
+        thread_pitch_mm=1.5,
     ),
 }
 
@@ -327,11 +336,31 @@ def validate_grooving_tool(
         )
 
 
-def validate_threading_tool(tool: TurningToolDefinition) -> None:
-    """Require a dedicated 60-degree metric threading insert."""
+def validate_threading_tool(
+    tool: TurningToolDefinition,
+    *,
+    thread_pitch_mm: float | None = None,
+) -> None:
+    """Require a dedicated metric threading insert with a matching pitch."""
     tool.validate()
     if tool.insert_shape != "THREADING":
         raise ValueError("Для наружной резьбы выберите отдельную резьбовую пластину THREADING.")
+    if tool.thread_pitch_mm <= 0:
+        raise ValueError("Для резьбовой пластины задайте её номинальный шаг в библиотеке инструментов.")
+    if thread_pitch_mm is not None:
+        if isinstance(thread_pitch_mm, bool) or not isinstance(thread_pitch_mm, (int, float)):
+            raise ValueError("Шаг резьбы должен быть конечным положительным числом.")
+        try:
+            requested = float(thread_pitch_mm)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError("Шаг резьбы должен быть конечным положительным числом.") from None
+        if not math.isfinite(requested) or requested <= 0:
+            raise ValueError("Шаг резьбы должен быть конечным положительным числом.")
+        if not math.isclose(tool.thread_pitch_mm, requested, rel_tol=0.0, abs_tol=0.001):
+            raise ValueError(
+                f"Шаг резьбовой пластины ({tool.thread_pitch_mm:.3f} мм) "
+                f"не совпадает с шагом операции ({requested:.3f} мм)."
+            )
 
 
 def validate_turning_tool_limits(

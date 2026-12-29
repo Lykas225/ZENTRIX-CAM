@@ -57,17 +57,22 @@ class TurningToolDialog(QDialog):
 
         geometry = QGroupBox("ГЕОМЕТРИЯ ПЛАСТИНЫ")
         gf = QFormLayout(geometry)
+        self._geometry_form = gf
         self.nose_radius = self._spin(0.001, 10.0, self._value("nose_radius_mm", 0.8), 3, " мм")
         self.inscribed_circle = self._spin(0.1, 100.0, self._value("inscribed_circle_mm", 12.7), 2, " мм")
         self.thickness = self._spin(0.1, 30.0, self._value("insert_thickness_mm", 4.76), 2, " мм")
         self.cutting_width = self._spin(0.0, 30.0, self._value("cutting_width_mm", 0.0), 3, " мм")
+        self.thread_pitch = self._spin(0.0, 100.0, self._value("thread_pitch_mm", 0.0), 3, " мм")
         self.clearance = self._spin(0.0, 44.9, self._value("clearance_angle_deg", 0.0), 2, "°")
         gf.addRow("Радиус вершины:", self.nose_radius)
         gf.addRow("Вписанная окружность:", self.inscribed_circle)
         gf.addRow("Толщина пластины:", self.thickness)
         gf.addRow("Режущая ширина (только GROOVING):", self.cutting_width)
+        gf.addRow("Шаг пластины (только THREADING):", self.thread_pitch)
         gf.addRow("Задний угол:", self.clearance)
         content_layout.addWidget(geometry)
+        self.shape.currentIndexChanged.connect(self._update_shape_fields)
+        self._update_shape_fields()
 
         holder = QGroupBox("ДЕРЖАВКА И ОГРАНИЧЕНИЯ")
         hf = QFormLayout(holder)
@@ -91,7 +96,7 @@ class TurningToolDialog(QDialog):
             hf.addRow(label, widget)
         content_layout.addWidget(holder)
 
-        note = QLabel("Для наружной канавки выберите форму GROOVING и задайте режущую ширину, равную ширине операции. Для остальных резцов оставьте 0 мм. Компенсация радиуса вершины, преобразование ориентации под револьвер и 3D-проверка державки пока не выполняются.")
+        note = QLabel("Для GROOVING задайте режущую ширину, равную ширине канавки. Для THREADING укажите шаг пластины: он должен совпадать с шагом операции. Запись старой THREADING-пластины без шага не допускается к расчёту до заполнения этого поля. Компенсация радиуса вершины и 3D-проверка державки пока не выполняются.")
         note.setWordWrap(True)
         content_layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
@@ -100,6 +105,13 @@ class TurningToolDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
+
+    def _update_shape_fields(self, *_args):
+        is_threading = self.shape.currentData() == "THREADING"
+        self.thread_pitch.setVisible(is_threading)
+        label = self._geometry_form.labelForField(self.thread_pitch)
+        if label is not None:
+            label.setVisible(is_threading)
 
     def _value(self, key, default):
         return self._existing.get(key, default)
@@ -125,6 +137,7 @@ class TurningToolDialog(QDialog):
                 orientation_code=self.orientation.value(), max_rpm=self.max_rpm.value(),
                 max_feed_mm_min=self.max_feed.value(), holder_model=self.holder_model.text().strip(),
                 cutting_width_mm=self.cutting_width.value(),
+                thread_pitch_mm=(self.thread_pitch.value() if self.shape.currentData() == "THREADING" else 0.0),
             )
             validate_custom_turning_tool_name(tool, self._existing_tools, exclude_tool_id=self._existing.get("tool_id"))
             self.result_tool = tool

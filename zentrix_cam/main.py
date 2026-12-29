@@ -2810,7 +2810,7 @@ class MainWindow(QMainWindow):
             if operation_type == "turning_grooving":
                 validate_grooving_tool(turning_tool, groove_width_mm=self.turning_groove_width.value())
             elif operation_type == "turning_threading":
-                validate_threading_tool(turning_tool)
+                validate_threading_tool(turning_tool, thread_pitch_mm=self.turning_thread_pitch.value())
                 validate_turning_tool_limits(
                     turning_tool, spindle_rpm=turning_rpm,
                     feed_rate_mm_min=self.turning_thread_pitch.value() * turning_rpm,
@@ -3239,7 +3239,10 @@ class MainWindow(QMainWindow):
                 if operation_type == "turning_grooving":
                     validate_grooving_tool(operation_tool, groove_width_mm=float(operation_parameters["groove_width_mm"]))
                 elif operation_type == "turning_threading":
-                    validate_threading_tool(operation_tool)
+                    validate_threading_tool(
+                        operation_tool,
+                        thread_pitch_mm=float(operation_parameters["thread_pitch_mm"]),
+                    )
                 config = FanucTurningPostConfig(
                     operation_mode=operation_type,
                     program_number=int(self.nc_program_number.value()),
