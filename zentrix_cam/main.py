@@ -778,6 +778,9 @@ class MainWindow(QMainWindow):
         self.circular_contour_mode = QComboBox()
         self.circular_contour_mode.addItem("Внешний круговой профиль", "external")
         self.circular_contour_mode.addItem("Внутренний круговой профиль", "internal")
+        self.circular_contour_entry_mode = QComboBox()
+        self.circular_contour_entry_mode.addItem("Вертикальный", "vertical")
+        self.circular_contour_entry_mode.addItem("Спиральный · 1 оборот/проход ≤3°", "helix")
         self.contour_corner_radius = self.make_spin(0, 100000, 3, 0.5, 3, " мм")
         self.contour_mode = QComboBox()
         self.contour_mode.addItem("Внешний контур", "external")
@@ -822,6 +825,7 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Диаметр круглого кармана:", self.circular_pocket_diameter)
         operation_form.addRow("Диаметр кругового контура:", self.circular_contour_diameter)
         operation_form.addRow("Режим кругового контура:", self.circular_contour_mode)
+        operation_form.addRow("Заход кругового контура:", self.circular_contour_entry_mode)
         operation_form.addRow("Допуск хорды окружности:", self.circular_contour_chord_tolerance)
         operation_form.addRow("Заход при торцевании:", self.facing_entry_mode)
         operation_form.addRow("Тип контура:", self.contour_mode)
@@ -2812,6 +2816,7 @@ class MainWindow(QMainWindow):
             "circular_contour_diameter",
             "circular_contour_mode",
             "circular_contour_chord_tolerance",
+            "circular_contour_entry_mode",
         ):
             widget = getattr(self, attribute, None)
             if widget is not None:
@@ -3543,6 +3548,7 @@ class MainWindow(QMainWindow):
                     diameter_mm=self.circular_contour_diameter.value(),
                     contour_mode=self.circular_contour_mode.currentData(),
                     chord_tolerance_mm=self.circular_contour_chord_tolerance.value(),
+                    entry_mode=self.circular_contour_entry_mode.currentData(),
                     **common,
                 )
             elif strategy == "slot":
@@ -4314,12 +4320,15 @@ class MainWindow(QMainWindow):
         circular_contour_diameter = getattr(self, "circular_contour_diameter", None)
         circular_contour_mode = getattr(self, "circular_contour_mode", None)
         circular_contour_chord = getattr(self, "circular_contour_chord_tolerance", None)
+        circular_contour_entry = getattr(self, "circular_contour_entry_mode", None)
         if circular_contour_diameter is not None:
             parameters["circular_contour_diameter_mm"] = circular_contour_diameter.value()
         if circular_contour_mode is not None:
             parameters["circular_contour_mode"] = circular_contour_mode.currentData()
         if circular_contour_chord is not None:
             parameters["circular_contour_chord_tolerance_mm"] = circular_contour_chord.value()
+        if circular_contour_entry is not None:
+            parameters["circular_contour_entry_mode"] = circular_contour_entry.currentData()
         if self.operation_strategy.currentData() == "drilling":
             parameters["drill_point_angle_deg"] = self.drill_point_angle.value()
         if self.operation_strategy.currentData() == "roughing_3d":
@@ -4517,6 +4526,13 @@ class MainWindow(QMainWindow):
             )
             if circular_contour_index >= 0:
                 circular_contour_mode.setCurrentIndex(circular_contour_index)
+        circular_contour_entry_mode = getattr(self, "circular_contour_entry_mode", None)
+        if circular_contour_entry_mode is not None:
+            circular_entry_index = circular_contour_entry_mode.findData(
+                parameters.get("circular_contour_entry_mode", "vertical")
+            )
+            if circular_entry_index >= 0:
+                circular_contour_entry_mode.setCurrentIndex(circular_entry_index)
         pocket_entry_mode = getattr(self, "pocket_entry_mode", None)
         if pocket_entry_mode is not None:
             entry_index = pocket_entry_mode.findData(

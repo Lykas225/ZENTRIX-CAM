@@ -691,6 +691,9 @@ def test_circular_contour_ui_toolpath_nc_and_project_roundtrip(qapp, tmp_path, m
         external_index = window.circular_contour_mode.findData("external")
         assert external_index >= 0
         window.circular_contour_mode.setCurrentIndex(external_index)
+        helix_index = window.circular_contour_entry_mode.findData("helix")
+        assert helix_index >= 0
+        window.circular_contour_entry_mode.setCurrentIndex(helix_index)
         window.total_depth.setValue(0.5)
         window.depth_per_pass.setValue(0.5)
         window.calculate_toolpath()
@@ -699,6 +702,7 @@ def test_circular_contour_ui_toolpath_nc_and_project_roundtrip(qapp, tmp_path, m
         assert window.operation_records[-1]["operation_type"] == "circular_contour"
         record = window.operation_records[-1]
         assert record["parameters"]["circular_contour_mode"] == "external"
+        assert record["parameters"]["circular_contour_entry_mode"] == "helix"
         assert record["parameters"]["circular_contour_diameter_mm"] == pytest.approx(8.0)
 
         program = generate_fanuc_sequence_program(
@@ -732,6 +736,7 @@ def test_circular_contour_ui_toolpath_nc_and_project_roundtrip(qapp, tmp_path, m
         assert reopened.operation_records[0]["operation_type"] == "circular_contour"
         assert reopened.toolpath_result is not None
         assert reopened.circular_contour_mode.currentData() == "external"
+        assert reopened.circular_contour_entry_mode.currentData() == "helix"
     finally:
         if reopened is not None:
             reopened.close()

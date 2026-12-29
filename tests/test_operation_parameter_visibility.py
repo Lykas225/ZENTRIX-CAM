@@ -19,7 +19,7 @@ def qapp():
         ("facing", {"stepover", "depth_per_pass", "facing_entry_mode"}),
         ("pocket", {"stepover", "depth_per_pass", "feature_center_x", "feature_center_y", "pocket_width", "pocket_height"}),
         ("circular_pocket", {"stepover", "depth_per_pass", "feature_center_x", "feature_center_y", "circular_pocket_diameter"}),
-        ("circular_contour", {"depth_per_pass", "feature_center_x", "feature_center_y", "circular_contour_diameter", "circular_contour_mode", "circular_contour_chord_tolerance"}),
+        ("circular_contour", {"depth_per_pass", "feature_center_x", "feature_center_y", "circular_contour_diameter", "circular_contour_mode", "circular_contour_chord_tolerance", "circular_contour_entry_mode"}),
         ("contour", {"depth_per_pass", "feature_center_x", "feature_center_y", "pocket_width", "pocket_height", "contour_mode", "contour_corner_radius"}),
         ("slot", {"depth_per_pass", "slot_start_x", "slot_start_y", "slot_end_x", "slot_end_y"}),
         ("drilling", {"drill_pattern_mode", "drill_start_x", "drill_start_y", "drill_peck_mode", "drill_columns", "drill_rows", "drill_spacing_x", "drill_spacing_y", "drill_peck_depth", "drill_point_angle"}),
@@ -33,7 +33,7 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
     names = (
         "stepover", "depth_per_pass", "facing_entry_mode", "feature_center_x", "feature_center_y",
         "pocket_width", "pocket_height", "circular_pocket_diameter",
-        "circular_contour_diameter", "circular_contour_mode", "circular_contour_chord_tolerance",
+        "circular_contour_diameter", "circular_contour_mode", "circular_contour_chord_tolerance", "circular_contour_entry_mode",
         "contour_mode", "contour_corner_radius", "slot_start_x", "slot_start_y",
         "slot_end_x", "slot_end_y", "drill_columns", "drill_rows",
         "roughing_resolution", "roughing_stock_to_leave",
@@ -79,7 +79,7 @@ def test_peck_depth_is_hidden_when_direct_drilling_is_selected(qapp):
     names = (
         "stepover", "depth_per_pass", "facing_entry_mode", "feature_center_x", "feature_center_y",
         "pocket_width", "pocket_height", "circular_pocket_diameter",
-        "circular_contour_diameter", "circular_contour_mode", "circular_contour_chord_tolerance",
+        "circular_contour_diameter", "circular_contour_mode", "circular_contour_chord_tolerance", "circular_contour_entry_mode",
         "contour_mode", "contour_corner_radius", "slot_start_x", "slot_start_y",
         "slot_end_x", "slot_end_y", "drill_start_x", "drill_start_y",
         "drill_columns", "drill_rows", "drill_spacing_x", "drill_spacing_y",
@@ -284,6 +284,10 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
     circular_contour.addItem("Внешний круговой профиль", "external")
     circular_contour.addItem("Внутренний круговой профиль", "internal")
     circular_contour.setCurrentIndex(1)
+    circular_contour_entry = QComboBox()
+    circular_contour_entry.addItem("Вертикальный", "vertical")
+    circular_contour_entry.addItem("Спиральный", "helix")
+    circular_contour_entry.setCurrentIndex(1)
 
     values = {
         "stepover": (QDoubleSpinBox(), 40.0, 70.0),
@@ -335,6 +339,7 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
         tool_combo=tool,
         contour_mode=contour,
         circular_contour_mode=circular_contour,
+        circular_contour_entry_mode=circular_contour_entry,
         drill_peck_mode=peck_mode,
         drill_pattern_mode=pattern_mode,
         **{
@@ -386,6 +391,7 @@ def test_restoring_partial_milling_record_resets_missing_controls_to_defaults(qa
         assert control.value() == pytest.approx(expected)
     assert contour.currentData() == "external"
     assert circular_contour.currentData() == "external"
+    assert circular_contour_entry.currentData() == "vertical"
     assert peck_mode.currentData() is False
     assert pattern_mode.currentData() == "rectangular"
 
