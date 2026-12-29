@@ -5,6 +5,7 @@ import numpy as np
 import pyvista as pv
 
 from zentrix_cam.inventor_bridge import convert_inventor_to_step
+from zentrix_cam.freecad_bridge import convert_ipt_to_step_with_freecad
 
 
 CAD_FORMATS_WITH_EMBEDDED_UNITS = frozenset({
@@ -150,7 +151,12 @@ def _shape_to_mesh(shape):
     return _validate_surface_mesh(mesh, "CAD-модели")
 
 
-def load_cad(filename: str) -> pv.PolyData:
+def load_cad(
+    filename: str,
+    *,
+    freecad_executable: str | Path | None = None,
+    inventor_loader_dir: str | Path | None = None,
+) -> pv.PolyData:
     path = Path(filename)
     suffix = path.suffix.lower()
 
@@ -162,11 +168,22 @@ def load_cad(filename: str) -> pv.PolyData:
     elif suffix in (".iges", ".igs"):
         shape = _read_ocp_shape(path, "iges")
     elif suffix in {".ipt", ".iam"}:
-        # Export a part or assembly through the local Inventor API to a
-        # temporary STEP file; the directory is deleted after geometry import.
+        # FreeCAD InventorLoader is an optional IPT-only route. IAM assemblies
+        # remain on the existing Autodesk Inventor COM path.
         with TemporaryDirectory(prefix="zentrix_inventor_") as temp_dir:
             step_path = Path(temp_dir) / f"{path.stem}.step"
-            convert_inventor_to_step(path, step_path)
+            if suffix == ".ipt" and (freecad_executable or inventor_loader_dir):
+                if not freecad_executable or not inventor_loader_dir:
+                    raise ValueError(
+                        "Для импорта IPT через FreeCAD укажите и FreeCAD.exe, и каталог InventorLoader."
+                    )
+                convert_ipt_to_step_with_freecad(
+                    path, step_path,
+                    freecad_executable=freecad_executable,
+                    inventor_loader_dir=inventor_loader_dir,
+                )
+            else:
+                convert_inventor_to_step(path, step_path)
             shape = _read_ocp_shape(step_path, "step")
             return _shape_to_mesh(shape)
     else:

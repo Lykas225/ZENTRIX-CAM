@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 
 import pyvista as pv
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSettings
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
@@ -71,6 +71,7 @@ from zentrix_cam.cad_import import (
     cad_units_are_embedded,
     load_cad,
 )
+from zentrix_cam.freecad_bridge import validate_freecad_bridge_configuration
 from zentrix_cam.post_library import (
     evaluate_post_engine_compatibility,
     inspect_cps_file,
@@ -211,6 +212,9 @@ class MainWindow(QMainWindow):
         import_tools_action = QAction("Импорт библиотеки инструментов (.ztlib)…", self)
         import_tools_action.triggered.connect(self.import_tool_library)
         file_menu.addAction(import_tools_action)
+        freecad_ipt_action = QAction("Настроить FreeCAD Portable для импорта IPT…", self)
+        freecad_ipt_action.triggered.connect(self.configure_freecad_ipt_import)
+        file_menu.addAction(freecad_ipt_action)
         file_menu.addSeparator()
         exit_action = QAction("Выход", self)
         exit_action.setShortcut("Alt+F4")
@@ -1861,7 +1865,7 @@ class MainWindow(QMainWindow):
                 return
             source_units = "inch" if units.startswith("Дюймы") else "mm"
         try:
-            geometry = load_cad(filename)
+            geometry = load_cad(filename, **self.freecad_ipt_import_options())
             scale = cad_scale_to_mm(filename, source_units)
             obstacle_id = f"mesh-obstacle-{len(self.mesh_obstacles) + 1:02d}"
             while any(item.obstacle_id == obstacle_id for item in self.mesh_obstacles):
@@ -2865,6 +2869,67 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.cutting_estimate.setText(f"Нет оценки: {exc}")
 
+    def freecad_ipt_import_options(self):
+        """Return user-local FreeCAD bridge paths; these paths are not stored in .zcam."""
+        settings = QSettings("ZENTRIX CAM", "ZENTRIX CAM")
+        executable = str(settings.value("cad/freecad_executable", "") or "").strip()
+        addon = str(settings.value("cad/inventor_loader_dir", "") or "").strip()
+        if not executable and not addon:
+            return {}
+        return {
+            "freecad_executable": executable or None,
+            "inventor_loader_dir": addon or None,
+        }
+
+    def configure_freecad_ipt_import(self):
+        """Configure an optional external FreeCAD Portable + user-installed InventorLoader."""
+        settings = QSettings("ZENTRIX CAM", "ZENTRIX CAM")
+        current_executable = str(settings.value("cad/freecad_executable", "") or "")
+        current_addon = str(settings.value("cad/inventor_loader_dir", "") or "")
+        executable, _ = QFileDialog.getOpenFileName(
+            self,
+            "Выберите FreeCAD.exe",
+            current_executable or str(Path.home()),
+            "FreeCAD GUI (FreeCAD.exe)",
+        )
+        if not executable:
+            return
+        addon = QFileDialog.getExistingDirectory(
+            self,
+            "Выберите папку установленного InventorLoader",
+            current_addon or str(Path.home()),
+        )
+        if not addon:
+            return
+        try:
+            executable_path, addon_path = validate_freecad_bridge_configuration(executable, addon)
+        except Exception as exc:
+            QMessageBox.warning(self, "Настройка FreeCAD Portable", str(exc))
+            return
+        consent = QMessageBox.question(
+            self,
+            "Экспериментальный импорт IPT",
+            "ZENTRIX CAM будет запускать выбранный FreeCAD.exe и внешний модуль "
+            "InventorLoader из указанной папки. Этот модуль не входит в ZENTRIX "
+            "и распространяется отдельно под GPL-2.0; совместимость его версии "
+            "с вашим FreeCAD не гарантируется. Поддерживаются только детали IPT, "
+            "не IAM-сборки. Продолжить и сохранить эти локальные пути?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if consent != QMessageBox.Yes:
+            return
+        settings.setValue("cad/freecad_executable", str(executable_path))
+        settings.setValue("cad/inventor_loader_dir", str(addon_path))
+        settings.sync()
+        QMessageBox.information(
+            self,
+            "FreeCAD Portable настроен",
+            "Для .ipt будет использоваться отдельный FreeCAD-процесс и InventorLoader. "
+            "Сначала проверьте импорт на копии детали: версия InventorLoader старая, "
+            "а реальная совместимость определяется конкретной сборкой FreeCAD.",
+        )
+
     def open_model(self):
         self.source_units.setEnabled(True)
         filename, _ = QFileDialog.getOpenFileName(
@@ -2879,11 +2944,23 @@ class MainWindow(QMainWindow):
         self.import_model_path(filename)
 
     @staticmethod
-    def prepare_cad_import(filename, source_units):
+    def prepare_cad_import(
+        filename,
+        source_units,
+        *,
+        freecad_executable=None,
+        inventor_loader_dir=None,
+    ):
         """Load and validate candidate CAD geometry without mutating the active project."""
         if not isinstance(source_units, str) or source_units not in UNIT_TO_MM:
             raise ValueError("Неизвестные единицы CAD-модели.")
-        mesh = load_cad(filename)
+        import_options = {}
+        if freecad_executable or inventor_loader_dir:
+            import_options = {
+                "freecad_executable": freecad_executable,
+                "inventor_loader_dir": inventor_loader_dir,
+            }
+        mesh = load_cad(filename, **import_options)
         if mesh is None or mesh.n_points == 0:
             raise RuntimeError("В выбранном файле не найдена геометрия.")
 
@@ -2941,7 +3018,9 @@ class MainWindow(QMainWindow):
         try:
             if prepared_cad is None:
                 prepared_cad = self.prepare_cad_import(
-                    filename, self.source_units.currentData()
+                    filename,
+                    self.source_units.currentData(),
+                    **self.freecad_ipt_import_options(),
                 )
             mesh, bounds = prepared_cad
 
@@ -4716,6 +4795,7 @@ class MainWindow(QMainWindow):
                 prepared_cad = MainWindow.prepare_cad_import(
                     candidate_path,
                     part_candidate.get("source_units", "mm"),
+                    **self.freecad_ipt_import_options(),
                 )
             self.mesh = None
             self.part_path = None
@@ -4821,7 +4901,10 @@ class MainWindow(QMainWindow):
                 if not obstacle_path.is_file():
                     continue
                 try:
-                    obstacle_geometry = load_cad(str(obstacle_path))
+                    obstacle_geometry = load_cad(
+                        str(obstacle_path),
+                        **self.freecad_ipt_import_options(),
+                    )
                     scale = float(item.get("scale_to_mm", 1.0))
                     if cad_units_are_embedded(obstacle_path):
                         # Older projects may have stored an extra 25.4 multiplier

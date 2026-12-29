@@ -157,3 +157,78 @@ def test_iges_reader_normalizes_inch_source_to_millimeters(tmp_path):
         mesh.bounds[5] - mesh.bounds[4],
     )
     assert extents == pytest.approx((25.4, 50.8, 76.2), abs=0.01)
+
+
+
+def test_freecad_bridge_is_used_only_for_configured_ipt(monkeypatch, tmp_path):
+    source = tmp_path / "part.ipt"
+    source.write_bytes(b"Inventor source placeholder")
+    executable = tmp_path / "FreeCAD.exe"
+    executable.write_bytes(b"exe")
+    addon = tmp_path / "InventorLoader"
+    addon.mkdir()
+    for name in ("importerIL.py", "Import_IPT.py", "importerUtils.py"):
+        (addon / name).write_text("# test addon", encoding="utf-8")
+
+    expected_mesh = pv.Cube().triangulate()
+    observed = {}
+
+    def fake_freecad_convert(source_path, target_path, **options):
+        observed["source"] = source_path
+        observed["options"] = options
+        target_path.write_text("temporary STEP", encoding="utf-8")
+        return target_path
+
+    def fake_read_ocp_shape(step_path, kind):
+        assert kind == "step"
+        assert step_path.read_text(encoding="utf-8") == "temporary STEP"
+        return object()
+
+    monkeypatch.setattr(
+        "zentrix_cam.cad_import.convert_ipt_to_step_with_freecad", fake_freecad_convert
+    )
+    monkeypatch.setattr("zentrix_cam.cad_import._read_ocp_shape", fake_read_ocp_shape)
+    monkeypatch.setattr(
+        "zentrix_cam.cad_import._shape_to_mesh", lambda _shape: expected_mesh
+    )
+
+    result = load_cad(
+        str(source),
+        freecad_executable=executable,
+        inventor_loader_dir=addon,
+    )
+
+    assert result is expected_mesh
+    assert observed["source"] == source
+    assert observed["options"] == {
+        "freecad_executable": executable,
+        "inventor_loader_dir": addon,
+    }
+
+
+def test_freecad_bridge_rejects_partial_configuration_for_ipt(tmp_path):
+    source = tmp_path / "part.ipt"
+    source.write_bytes(b"Inventor source placeholder")
+    with pytest.raises(ValueError, match="FreeCAD.exe"):
+        load_cad(str(source), freecad_executable=tmp_path / "FreeCAD.exe")
+
+
+def test_freecad_bridge_configuration_requires_external_addon_files(tmp_path):
+    from zentrix_cam.freecad_bridge import validate_freecad_bridge_configuration
+
+    executable = tmp_path / "FreeCAD.exe"
+    executable.write_bytes(b"exe")
+    addon = tmp_path / "InventorLoader"
+    addon.mkdir()
+    with pytest.raises(ValueError, match="InventorLoader"):
+        validate_freecad_bridge_configuration(executable, addon)
+
+
+def test_freecad_bridge_macro_uses_step_strategy_without_bundling_addon_source():
+    from zentrix_cam.freecad_bridge import _macro_source
+
+    macro = _macro_source()
+    assert "importerUtils.STRATEGY_STEP" in macro
+    assert "Import_IPT.chooseImportStrategy" in macro
+    assert "importerIL.open" in macro
+    assert "Part.export" in macro

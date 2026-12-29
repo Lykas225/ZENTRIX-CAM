@@ -6,7 +6,7 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 
 - PySide6 desktop interface with a Fusion-inspired project browser, 3D model viewport, operation history and parameter panel.
 - Import of STL, STEP/STP and IGES/IGS geometry.
-- Experimental Inventor IPT part and IAM assembly import through Autodesk Inventor automation installed and activated on the same Windows PC. The original file is not modified; a temporary STEP copy is triangulated and removed after import. An already-open Inventor document is reused and left open. IAM is flattened to one mesh and is preview-only; its stock/toolpath/NC actions are blocked.
+- Experimental Inventor IPT part and IAM assembly import through Autodesk Inventor automation installed and activated on the same Windows PC. An optional external FreeCAD Portable + user-installed InventorLoader route is also available for IPT parts only; the GPL-2.0 add-on is not bundled, its FreeCAD-version compatibility is not guaranteed, and IAM still needs the Inventor COM bridge. Both routes convert through a temporary STEP copy; IAM is flattened to one mesh and is preview-only; its stock/toolpath/NC actions are blocked.
 - Rectangular and cylindrical stock envelopes, basic WCS/G54 origin placement.
 - Tool, material and machine preset catalogues with estimated cutting data.
 - 3-axis facing preview.
@@ -31,20 +31,28 @@ only for STL, because STL does not carry a reliable unit declaration. Older
 saved projects that applied an extra inch multiplier to STEP/IGES/Inventor
 obstacles are corrected to the normalized millimeter scale when reopened.
 
-Inventor IPT part and IAM assembly import is an optional Windows bridge:
-Autodesk Inventor must already be installed, activated and registered with
-Windows COM on the same PC. ZENTRIX does not bundle or install Inventor. It
-asks Inventor's STEP translator to create a temporary STEP copy, reads that
-copy, and removes the temporary folder. The original IPT/IAM file is never
-written by the importer. When the source document is already open in Inventor,
-the importer reuses it and does not close it. IAM geometry is flattened into
-one triangulated mesh: component hierarchy, mates/constraints and per-component
-CAM setups are not preserved. The top-level IAM is preview-only: stock and
-toolpath calculation, FANUC export and Autodesk Post Engine execution are
-blocked for the assembly; load the individual component to machine it. If
-Inventor or its STEP translator is unavailable,
-Inventor import fails with a clear error; STEP/STL/IGES import remains
-independent of Inventor.
+Inventor IPT part and IAM assembly import can use Autodesk Inventor automation
+installed and activated on the same Windows PC. The original file is not
+modified; a temporary STEP copy is triangulated and removed. An already-open
+Inventor document is reused and left open.
+
+For individual IPT parts only, the File menu can also configure an optional
+FreeCAD Portable executable and a separately installed InventorLoader add-on.
+ZENTRIX does not bundle FreeCAD or the GPL-2.0 add-on, and does not copy its
+source. InventorLoader is an older third-party add-on; compatibility with a
+particular FreeCAD release must be checked by the user. It supports IPT parts,
+not IAM assemblies, and does not export back to IPT. The bridge invokes its
+STEP-conversion route in a separate FreeCAD GUI process and converts that
+temporary STEP through Open CASCADE. Only configure an add-on copy you trust.
+A failed or timed-out conversion is reported; ZENTRIX does not silently switch
+to another route.
+
+IAM remains on the Autodesk Inventor COM bridge. Its geometry is flattened
+into one triangulated mesh: component hierarchy, mates/constraints and
+per-component CAM setups are not preserved. The top-level IAM is preview-only:
+stock and toolpath calculation, FANUC export and Autodesk Post Engine execution
+are blocked for the assembly; load the individual component to machine it.
+STEP/STL/IGES import remains independent of both external Inventor paths.
 
 ## Important limits
 
