@@ -178,3 +178,16 @@ def test_circular_pocket_entry_mode_round_trips_and_rejects_unknown_value():
             {"circular_pocket_entry_mode": "ramp"},
             "em6",
         )
+
+def test_facing_entry_mode_round_trips_and_rejects_unknown_value():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    record = make_operation_record(
+        "facing", {"facing_entry_mode": "ramp"}, "em10", "Торцевание", "face-ramp-1"
+    )
+    restored = normalize_operation_records([record])[0]
+    assert restored["parameters"]["facing_entry_mode"] == "ramp"
+
+    with pytest.raises(ValueError, match="facing_entry_mode"):
+        make_operation_record("facing", {"facing_entry_mode": "helix"}, "em10")
+

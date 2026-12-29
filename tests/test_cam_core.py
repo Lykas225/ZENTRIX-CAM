@@ -223,6 +223,52 @@ def test_face_path_rejects_non_center_cutting_face_mill():
         generate_facing_toolpath(sample_stock(), tool)
 
 
+def test_face_path_ramp_entry_is_continuous_and_supports_non_center_cutting_tools():
+    tool = replace(TOOL_LIBRARY["em10"], center_cutting=False)
+    result = generate_facing_toolpath(
+        sample_stock(), tool, total_depth_mm=0.6, depth_per_pass_mm=0.3,
+        feed_rate_mm_min=600, entry_mode="ramp",
+    )
+    ramp_moves = [
+        move for move in result.moves
+        if move.motion == "cut" and abs(move.start[2] - move.end[2]) > 1e-9
+    ]
+    assert len(ramp_moves) == result.lane_count * len(result.pass_levels_mm)
+    assert all(
+        math.degrees(math.atan2(abs(move.end[2] - move.start[2]),
+                                abs(move.end[0] - move.start[0]))) <= 3.0 + 1e-8
+        for move in ramp_moves
+    )
+    assert all(move.feed_rate_mm_min == pytest.approx(150.0) for move in ramp_moves)
+    assert all(
+        move.start[:2] == pytest.approx(move.end[:2])
+        for move in result.moves
+        if move.motion == "rapid" and abs(move.start[2] - move.end[2]) > 1e-9
+    )
+    assert all(
+        previous.end == pytest.approx(current.start)
+        for previous, current in zip(result.moves, result.moves[1:])
+    )
+    assert any("Рамповый заход" in warning for warning in result.warnings)
+
+
+def test_face_path_ramp_entry_rejects_insufficient_lane_length():
+    narrow_model = SimpleNamespace(
+        n_points=8, bounds=(-7.5, 7.5, -8.0, 8.0, 0.0, 20.0)
+    )
+    narrow_stock = create_stock(narrow_model, kind="block", allowance=2.0)
+    with pytest.raises(ValueError, match="недостаточна длина прохода"):
+        generate_facing_toolpath(
+            narrow_stock, TOOL_LIBRARY["em10"],
+            total_depth_mm=0.5, depth_per_pass_mm=0.5, entry_mode="ramp",
+        )
+
+
+def test_face_path_rejects_unknown_entry_mode():
+    with pytest.raises(ValueError, match="vertical или ramp"):
+        generate_facing_toolpath(sample_stock(), TOOL_LIBRARY["em10"], entry_mode="helix")
+
+
 def test_post_library_reads_cps_metadata_without_execution(tmp_path):
     from zentrix_cam.post_library import inspect_cps_file
 
