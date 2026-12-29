@@ -2,7 +2,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QMessageBox
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QMessageBox, QSpinBox
 
 from zentrix_cam.main import MainWindow
 
@@ -15,7 +15,8 @@ def qapp():
 
 def make_instance(tmp_path, *, profile="doosan_vmc_fanuc", machine="mill",
                   name="Doosan VMC FANUC", description="DN Solutions Doosan VMC FANUC",
-                  extension="nc", engine=True, toolpath=True, wcs=True):
+                  extension="nc", engine=True, toolpath=True, wcs=True,
+                  engine_revision=45917, cps_minimum_revision=45917):
     machine_combo = QComboBox()
     machine_combo.addItem(machine, machine)
     profile_combo = QComboBox()
@@ -43,13 +44,14 @@ def make_instance(tmp_path, *, profile="doosan_vmc_fanuc", machine="mill",
         vendor="Autodesk",
         extension=extension,
         sha256="test-hash",
-        minimum_revision=45917,
+        minimum_revision=cps_minimum_revision,
     )
     return SimpleNamespace(
         machine_type=machine_combo,
         post_profile_combo=profile_combo,
         postprocessor_info=info,
         autodesk_post_engine_path=engine_path,
+        autodesk_post_engine_revision=SimpleNamespace(value=lambda: engine_revision),
         toolpath_result=object() if toolpath else None,
         wcs_origin=(0.0, 0.0, 0.0) if wcs else None,
         autodesk_post_button=button,
@@ -202,3 +204,75 @@ def test_mill_turn_fanuc_export_stops_before_save_dialog(qapp, tmp_path, monkeyp
 
     assert save_dialog_calls == []
     assert not output.exists()
+
+
+
+def test_local_autodesk_bridge_fails_closed_when_engine_revision_is_unconfirmed(
+    qapp, tmp_path
+):
+    instance = make_instance(tmp_path, engine_revision=0)
+
+    assert MainWindow.update_autodesk_post_availability(instance) is False
+    assert not instance.autodesk_post_button.isEnabled()
+    assert "не подтверждена" in instance.autodesk_post_engine_label.text().casefold()
+    assert "45917" in instance.autodesk_post_engine_label.text()
+
+
+def test_local_autodesk_bridge_rejects_engine_revision_below_profile_minimum(
+    qapp, tmp_path
+):
+    instance = make_instance(tmp_path, engine_revision=45916)
+
+    assert MainWindow.update_autodesk_post_availability(instance) is False
+    assert not instance.autodesk_post_button.isEnabled()
+    assert "45916 ниже" in instance.autodesk_post_engine_label.text()
+
+
+def test_local_autodesk_bridge_uses_higher_minimum_from_selected_cps(
+    qapp, tmp_path
+):
+    instance = make_instance(
+        tmp_path, engine_revision=45919, cps_minimum_revision=45920
+    )
+
+    assert MainWindow.update_autodesk_post_availability(instance) is False
+    assert not instance.autodesk_post_button.isEnabled()
+    assert "45920" in instance.autodesk_post_engine_label.text()
+
+
+def test_local_autodesk_bridge_accepts_engine_revision_at_effective_minimum(
+    qapp, tmp_path
+):
+    instance = make_instance(
+        tmp_path, engine_revision=45920, cps_minimum_revision=45920
+    )
+
+    assert MainWindow.update_autodesk_post_availability(instance) is True
+    assert instance.autodesk_post_button.isEnabled()
+    assert "Минимальная ревизия: 45920" in instance.autodesk_post_engine_label.text()
+
+
+
+def test_selecting_another_post_engine_resets_reported_revision(
+    qapp, tmp_path, monkeypatch
+):
+    engine_path = tmp_path / "post.exe"
+    engine_path.write_bytes(b"selected engine")
+    revision = QSpinBox()
+    revision.setRange(0, 999999)
+    revision.setValue(45917)
+    instance = SimpleNamespace(
+        autodesk_post_engine_path=None,
+        autodesk_post_engine_revision=revision,
+        update_autodesk_post_availability=lambda: None,
+    )
+
+    monkeypatch.setattr(
+        "zentrix_cam.main.QFileDialog.getOpenFileName",
+        lambda *_args, **_kwargs: (str(engine_path), "Autodesk Post Engine (post.exe)"),
+    )
+
+    MainWindow.choose_autodesk_post_engine(instance)
+
+    assert instance.autodesk_post_engine_path == engine_path
+    assert revision.value() == 0

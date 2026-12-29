@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QComboBox,
     QDoubleSpinBox,
+    QSpinBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -66,7 +67,10 @@ from zentrix_cam.fanuc_post import (
 )
 from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.cad_import import load_cad
-from zentrix_cam.post_library import inspect_cps_file
+from zentrix_cam.post_library import (
+    evaluate_post_engine_compatibility,
+    inspect_cps_file,
+)
 from zentrix_cam.post_profiles import find_post_profile, profiles_for_machine
 from zentrix_cam.toolpath_engine import (
     generate_facing_toolpath,
@@ -628,6 +632,29 @@ class MainWindow(QMainWindow):
         self.autodesk_post_engine_button = QPushButton("ВЫБРАТЬ AUTODESK post.exe")
         self.autodesk_post_engine_button.clicked.connect(self.choose_autodesk_post_engine)
         post_layout.addWidget(self.autodesk_post_engine_button)
+        post_layout.addWidget(QLabel("Ревизия выбранного Autodesk Post Engine:"))
+        self.autodesk_post_engine_revision = QSpinBox()
+        self.autodesk_post_engine_revision.setRange(0, 999999)
+        self.autodesk_post_engine_revision.setSpecialValueText("Не подтверждена")
+        self.autodesk_post_engine_revision.setValue(0)
+        self.autodesk_post_engine_revision.setToolTip(
+            "Введите фактическую ревизию Post Engine после проверки в Autodesk CAM "
+            "Help/Tutorials → About или через официальный Dumper post. "
+            "Номер Version файла .cps — другой номер и сюда не подходит. "
+            "Убедитесь, что выбранный post.exe относится к этой же установке Autodesk CAM."
+        )
+        self.autodesk_post_engine_revision.valueChanged.connect(
+            self.update_autodesk_post_availability
+        )
+        post_layout.addWidget(self.autodesk_post_engine_revision)
+        engine_revision_note = QLabel(
+            "Для Doosan VMC требуется минимум 45917 либо более высокая ревизия, "
+            "если она указана в самом .cps. Версия скрипта .cps не равна версии Engine. "
+            "После выбора другого post.exe ревизию нужно подтвердить заново."
+        )
+        engine_revision_note.setObjectName("muted")
+        engine_revision_note.setWordWrap(True)
+        post_layout.addWidget(engine_revision_note)
         self.autodesk_post_button = QPushButton("DOOSAN VMC NC ПОКА НЕДОСТУПЕН")
         self.autodesk_post_button.setMinimumHeight(38)
         self.autodesk_post_button.setEnabled(False)
@@ -2033,6 +2060,31 @@ class MainWindow(QMainWindow):
             engine_path = None
             engine_ready = False
 
+        profile = find_post_profile(profile_id)
+        profile_minimum_revision = (
+            profile.minimum_engine_version if profile is not None else None
+        )
+        cps_minimum_revision = (
+            getattr(info, "minimum_revision", None) if info is not None else None
+        )
+        revision_control = getattr(self, "autodesk_post_engine_revision", None)
+        try:
+            observed_engine_revision = (
+                int(revision_control.value()) if revision_control is not None else None
+            )
+        except (TypeError, ValueError, OverflowError):
+            observed_engine_revision = None
+        if observed_engine_revision is not None and observed_engine_revision <= 0:
+            observed_engine_revision = None
+        try:
+            compatibility = evaluate_post_engine_compatibility(
+                profile_minimum_revision,
+                cps_minimum_revision,
+                observed_engine_revision,
+            )
+        except ValueError:
+            # Invalid metadata must never enable external code execution.
+            compatibility = evaluate_post_engine_compatibility(None, None, None)
         toolpath_ready = getattr(self, "toolpath_result", None) is not None
         wcs_ready = getattr(self, "wcs_origin", None) is not None
         assembly_preview = MainWindow.is_assembly_preview_active(self)
@@ -2043,6 +2095,7 @@ class MainWindow(QMainWindow):
             and is_doosan_vmc_cps
             and cps_ready
             and engine_ready
+            and compatibility.compatible
             and toolpath_ready
             and wcs_ready
         )
@@ -2066,6 +2119,23 @@ class MainWindow(QMainWindow):
             )
         elif not engine_ready:
             reason = "Выберите существующий локальный Autodesk post.exe."
+        elif compatibility.status == "unknown_engine_revision":
+            reason = (
+                f"Ревизия выбранного Post Engine не подтверждена. Требуется "
+                f"{compatibility.required_revision} или выше. Проверьте About в "
+                "Autodesk CAM или используйте Dumper post; Version .cps сюда не подходит."
+            )
+        elif compatibility.status == "outdated":
+            reason = (
+                f"Post Engine {compatibility.observed_revision} ниже минимальной "
+                f"ревизии {compatibility.required_revision}. Обновите установленный "
+                "Autodesk CAM/Post Engine или выберите совместимый CPS."
+            )
+        elif compatibility.status == "unknown_requirement":
+            reason = (
+                "Не удалось определить минимальную ревизию Post Engine из профиля "
+                "или CPS. Запуск заблокирован."
+            )
         elif not toolpath_ready or not wcs_ready:
             reason = "Сначала загрузите модель, рассчитайте заготовку, WCS и CAM-траекторию."
         else:
@@ -2092,6 +2162,12 @@ class MainWindow(QMainWindow):
                 f"Post Engine: {engine_path}"
                 if engine_ready else "Post Engine: не выбран"
             )
+            if compatibility.required_revision is not None:
+                engine_text += (
+                    f"\nМинимальная ревизия: {compatibility.required_revision}; "
+                    f"указанная ревизия: "
+                    f"{compatibility.observed_revision or 'не подтверждена'}"
+                )
             status_label.setText(f"{engine_text}\n{reason}")
         return enabled
 
@@ -2113,6 +2189,9 @@ class MainWindow(QMainWindow):
             )
             return
         self.autodesk_post_engine_path = engine_path
+        revision_control = getattr(self, "autodesk_post_engine_revision", None)
+        if revision_control is not None:
+            revision_control.setValue(0)
         self.update_autodesk_post_availability()
 
     def run_autodesk_post(self):

@@ -28,6 +28,69 @@ class PostProcessorInfo:
     copyright_notice: str
 
 
+@dataclass(frozen=True)
+class PostEngineCompatibility:
+    """Compatibility between a selected CPS requirement and reported engine revision."""
+
+    required_revision: int | None
+    observed_revision: int | None
+    status: str
+
+    @property
+    def compatible(self) -> bool:
+        return self.status == "compatible"
+
+
+def evaluate_post_engine_compatibility(
+    profile_minimum_revision: int | None,
+    cps_minimum_revision: int | None,
+    observed_engine_revision: int | None,
+) -> PostEngineCompatibility:
+    """Compare reported engine revision with all known minimum requirements.
+
+    The profile catalog and the CPS file can each declare a minimum engine
+    revision. The strictest known requirement is used. A missing engine
+    revision is unknown, not compatible.
+    """
+    revisions = (
+        (profile_minimum_revision, "Profile minimum engine revision"),
+        (cps_minimum_revision, "CPS minimumRevision"),
+        (observed_engine_revision, "Observed Autodesk Post Engine revision"),
+    )
+    normalized: list[int | None] = []
+    for value, label in revisions:
+        if value is None:
+            normalized.append(None)
+            continue
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{label} must be a positive integer or unknown.")
+        normalized.append(value)
+
+    profile_required, cps_required, observed = normalized
+    requirements = [
+        value for value in (profile_required, cps_required) if value is not None
+    ]
+    if not requirements:
+        return PostEngineCompatibility(
+            required_revision=None,
+            observed_revision=observed,
+            status="unknown_requirement",
+        )
+
+    required = max(requirements)
+    if observed is None:
+        status = "unknown_engine_revision"
+    elif observed < required:
+        status = "outdated"
+    else:
+        status = "compatible"
+    return PostEngineCompatibility(
+        required_revision=required,
+        observed_revision=observed,
+        status=status,
+    )
+
+
 def _read_quoted_assignment(source: str, name: str) -> str | None:
     pattern = (
         rf"(?m)^\s*{re.escape(name)}\s*=\s*"

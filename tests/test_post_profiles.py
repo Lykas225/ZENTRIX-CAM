@@ -47,6 +47,8 @@ def test_doosan_mill_turn_profile_is_limited_to_mill_turn_machines():
     assert profile.controller == "FANUC 0i / 31i"
     assert "Lynx" in profile.machine_family
     assert "Puma" in profile.machine_family
+    assert profile.post_version == 44253
+    assert profile.minimum_engine_version == 45909
     assert set(profile.supported_operations) == {"turning", "milling", "mill_turn"}
 
 

@@ -1,6 +1,6 @@
 # Initial Doosan post profile catalog
 
-Catalog metadata was checked against Autodesk's Post Library on 2026-12-24.
+Catalog metadata was checked against Autodesk's Post Library on 2026-12-29.
 The two Doosan entries are stored as separate profiles because they target
 different machine categories and control configurations.
 
@@ -19,8 +19,11 @@ The catalog and the executable workflow are deliberately separate.
   Engine route. It is restricted to the VMC profile, a 3-axis milling machine
   selection, a calculated XYZ toolpath, a WCS origin, a locally selected
   `post.exe`, and a locally selected `.cps` whose metadata passes the
-  Doosan/VMC/FANUC and `.nc` checks. The user must confirm before external
-  CPS JavaScript is executed.
+  Doosan/VMC/FANUC and `.nc` checks. ZENTRIX combines the profile minimum
+  engine revision with the selected CPS `minimumRevision` and blocks launch
+  until the user enters an observed engine revision at or above that minimum.
+  The script's `Version` number is not the engine revision. The user must
+  confirm before external CPS JavaScript is executed.
 - **Doosan Mill/Turn:** this is a catalog-only profile. The current APT
   adapter emits only a limited 3-axis `MODE/MILL` subset; it does not encode
   lathe axes, turret selection, driven-tool orientation, spindle/subspindle
@@ -35,6 +38,23 @@ engine workflow exists. It means the catalog entry itself is not a validated,
 machine-approved post. The VMC bridge is an experimental execution path and
 does not change the profile's production-readiness status.
 
+
+### Post Engine version gate
+
+Autodesk publishes a post-script `Version` separately from the minimum
+Post Engine revision. The selected `.cps` can also declare `minimumRevision`.
+ZENTRIX reads this property statically, without executing CPS JavaScript, and
+uses the stricter of the selected profile and CPS minimums. A missing or
+below-minimum engine revision disables the VMC execution button.
+
+The installed engine revision must be read from Autodesk CAM
+**Help/Tutorials → About** (supported newer desktop products) or by processing
+a trusted Autodesk **Dumper** post. ZENTRIX does not infer it from `post.exe`
+file properties, the CPS script version, or the filename. Selecting a
+different `post.exe` resets the entered revision to unknown. The entered
+value is local and user-supplied; it is not cryptographic proof that the
+selected executable has that revision and does not certify the CPS for a
+specific machine.
 
 ## Mill/Turn machine-configuration foundation
 
