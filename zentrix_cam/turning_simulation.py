@@ -483,8 +483,10 @@ def simulate_turning_stock_sequence(
     render_inner = inner[active]
     theta = np.linspace(0.0, 2.0 * math.pi, angular_segments, endpoint=False)
     outer_grid = np.repeat(render_outer[:, None], angular_segments, axis=1)
-    render_inner = np.minimum(np.maximum(render_inner, 1e-4), render_outer)
-    inner_grid = np.repeat(render_inner[:, None], angular_segments, axis=1)
+    inner_grid = np.minimum(
+        np.maximum(render_inner[:, None], 1e-4),
+        outer_grid,
+    )
     radii = np.stack((outer_grid, inner_grid), axis=-1)
     theta_grid = np.broadcast_to(theta[None, :, None], radii.shape)
     z_grid = np.broadcast_to(render_z[:, None, None], radii.shape)
