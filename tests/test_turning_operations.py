@@ -414,7 +414,7 @@ def test_od_grooving_preview_generates_multiple_separate_axial_positions():
     assert sorted({round(move.start[2], 6) for move in cuts}) == pytest.approx(expected_centres)
     assert all(previous.end == pytest.approx(current.start)
                for previous, current in zip(result.moves, result.moves[1:]))
-    assert any("3 отдельных осевых позиции" in warning for warning in result.warnings)
+    assert any("канавок: 3" in warning for warning in result.warnings)
 
 
 def test_od_grooving_preview_rejects_overlapping_or_out_of_length_patterns():

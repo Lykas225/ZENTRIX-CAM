@@ -212,7 +212,7 @@ def test_multi_groove_turning_operation_record_round_trips_pattern_parameters():
     assert restored["parameters"]["groove_count"] == 4
     assert restored["parameters"]["groove_pitch_mm"] == pytest.approx(8.0)
 
-    with pytest.raises(ValueError, match="межцентровый шаг"):
+    with pytest.raises(ValueError, match="Межцентровый шаг"):
         make_operation_record(
             "turning_grooving",
             {

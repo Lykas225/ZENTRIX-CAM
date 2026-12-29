@@ -1300,7 +1300,7 @@ def test_calculate_turning_grooving_preview_saves_operation_and_builds_remaining
     assert operation["id"] in instance.operation_toolpaths
     assert instance.turning_simulation_result is not None
     assert instance.turning_simulation_result.removed_volume_mm3 > 0
-    assert "канавка" in summary.text().lower()
+    assert "канавки" in summary.text().lower()
     assert "NC-код не сформирован" in status.text()
 
 

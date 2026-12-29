@@ -426,8 +426,12 @@ def generate_od_grooving_preview(
         raise ValueError("Количество канавок должно быть целым числом от 1 до 50.")
     if target_diameter_mm <= 0 or radial_depth_per_pass_mm <= 0:
         raise ValueError("Диаметр дна и глубина резания за проход должны быть больше нуля.")
-    if groove_start_from_front_mm < 0 or groove_width_mm <= 0 or groove_pitch_mm <= 0:
-        raise ValueError("Отступ должен быть неотрицательным; ширина и шаг канавок должны быть положительными.")
+    if groove_start_from_front_mm < 0:
+        raise ValueError("Отступ канавки не может быть отрицательным.")
+    if groove_width_mm <= 0:
+        raise ValueError("Ширина канавки должна быть положительной.")
+    if groove_pitch_mm <= 0:
+        raise ValueError("Шаг между центрами канавок должен быть положительным.")
     if groove_count > 1 and groove_pitch_mm <= groove_width_mm + 1e-6:
         raise ValueError(
             "Шаг между центрами канавок должен быть больше ширины канавки, "
@@ -534,14 +538,18 @@ def generate_od_grooving_preview(
         estimated_time_seconds=estimated,
         warnings=(
             (
-                f"Рассчитано {groove_count} отдельных осевых позиций канавки; "
-                f"межцентровый шаг {groove_pitch_mm:.3f} мм."
+                f"Рассчитано канавок: {groove_count}; межцентровый шаг {groove_pitch_mm:.3f} мм."
                 if groove_count > 1
                 else "Это ограниченный preview радиального plunge-резания одной наружной канавки."
             ),
             "Ширина каждой канавки задаётся вручную и должна совпадать с режущей шириной отдельной GROOVING-пластины; её фактическая форма не моделируется.",
             "Не моделируются радиус вершины, державка, револьвер, патрон, кулачки и кинематика станка.",
-            "Ограниченный FANUC preview может вывести отдельный цикл G75 на каждой позиции; Z/Q не задаются, машинная совместимость не подтверждена.",
+            (
+                "Ограниченный FANUC preview может вывести одну наружную канавку циклом G75."
+                if groove_count == 1
+                else f"Ограниченный FANUC preview может вывести отдельный цикл G75 на каждой из {groove_count} позиций."
+            ),
+            "В G75 preview адреса Z/Q не задаются; машинная совместимость не подтверждена.",
             "Это визуализация снятия материала, а не проверка столкновений или безопасный машинный симулятор.",
         ),
     )
