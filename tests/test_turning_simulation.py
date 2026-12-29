@@ -18,6 +18,16 @@ def cylindrical_stock():
     return create_stock(model, kind="cylinder", allowance=2.0)
 
 
+def threading_stock():
+    model = SimpleNamespace(
+        n_points=4,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 20.0),
+        points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
+                (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
+    )
+    return create_stock(model, kind="cylinder", allowance=2.0)
+
+
 def toolpath(*moves):
     return ToolpathResult(
         name="test turning path",
@@ -256,7 +266,7 @@ def test_multi_groove_simulation_removes_material_only_in_each_axial_band():
 
 
 def test_threading_simulation_uses_root_diameter_for_the_configured_axial_band():
-    stock = cylindrical_stock()
+    stock = threading_stock()
     path = generate_od_threading_preview(
         stock, major_diameter_mm=20.0, thread_pitch_mm=1.0, thread_length_mm=10.0,
         radial_depth_per_pass_mm=0.5, thread_min_cut_depth_mm=0.05, finishing_passes=2,

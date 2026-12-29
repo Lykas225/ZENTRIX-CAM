@@ -641,7 +641,12 @@ def test_g75_rejects_toolpath_missing_one_configured_groove_position():
 
 
 def sample_external_thread():
-    model = SimpleNamespace(n_points=8, bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0))
+    model = SimpleNamespace(
+        n_points=4,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+        points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
+                (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
+    )
     stock = create_stock(model, kind="cylinder", allowance=2.0)
     path = generate_od_threading_preview(
         stock, major_diameter_mm=20.0, thread_pitch_mm=1.5, thread_length_mm=20.0,

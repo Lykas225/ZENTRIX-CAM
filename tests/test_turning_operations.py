@@ -20,6 +20,16 @@ def cylindrical_stock():
     return create_stock(model, kind="cylinder", allowance=2.0)
 
 
+def threading_stock():
+    model = SimpleNamespace(
+        n_points=4,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+        points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
+                (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
+    )
+    return create_stock(model, kind="cylinder", allowance=2.0)
+
+
 def make_preview(**overrides):
     options = {
         "target_diameter_mm": 30.0,
@@ -428,7 +438,7 @@ def test_od_grooving_preview_rejects_overlapping_or_out_of_length_patterns():
 
 
 def test_external_metric_thread_preview_creates_axial_passes_and_validates_geometry():
-    stock = cylindrical_stock()
+    stock = threading_stock()
     result = generate_od_threading_preview(
         stock, major_diameter_mm=20.0, thread_pitch_mm=1.5, thread_length_mm=20.0,
         radial_depth_per_pass_mm=0.5, thread_min_cut_depth_mm=0.05, finishing_passes=2,
@@ -472,4 +482,4 @@ def test_external_metric_thread_preview_rejects_invalid_dimensions_and_feeds(fie
     )
     options[field] = value
     with pytest.raises(ValueError, match=message):
-        generate_od_threading_preview(cylindrical_stock(), **options)
+        generate_od_threading_preview(threading_stock(), **options)
