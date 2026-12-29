@@ -95,9 +95,9 @@ def test_3d_roughing_rejects_non_center_cutting_tool():
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("stepover_percent", 0.0, "перекрытие"),
-        ("depth_per_pass_mm", 0.0, "глубина"),
-        ("feed_rate_mm_min", float("nan"), "конечным"),
+        ("stepover_percent", 0.0, "Перекрытие"),
+        ("depth_per_pass_mm", 0.0, "Глубина"),
+        ("feed_rate_mm_min", float("nan"), "конечное"),
         ("stock_to_leave_mm", -0.1, "припуск"),
         ("resolution_mm", 0.0, "Шаг 3D-сетки"),
     ],
