@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -41,6 +42,8 @@ from zentrix_cam.cam_library import (
     tool_to_record,
     validate_custom_tool_name,
 )
+from zentrix_cam.machine_configuration import MachineConfiguration
+from zentrix_cam.machine_configuration_dialog import MachineConfigurationDialog
 from zentrix_cam.tool_dialog import CustomToolDialog
 from zentrix_cam.cam_project import (
     find_missing_project_files,
@@ -135,6 +138,7 @@ class MainWindow(QMainWindow):
         self.mesh_obstacles = []
         self._mesh_obstacle_sources = {}
         self.collision_report = None
+        self.machine_configuration = None
 
         central = QWidget(self)
         root = QVBoxLayout(central)
@@ -398,6 +402,12 @@ class MainWindow(QMainWindow):
         machine = QTreeWidgetItem(["Станок и инструмент"])
         root.addChild(machine)
         machine.addChild(QTreeWidgetItem([f"Тип · {self.machine_type.currentText()}"]))
+        if self.machine_type.currentData() == "mill_turn":
+            config_state = (
+                "не задана" if self.machine_configuration is None
+                else self.machine_configuration.evaluate_readiness().status
+            )
+            machine.addChild(QTreeWidgetItem([f"Конфигурация Mill/Turn · {config_state}"]))
         machine.addChild(QTreeWidgetItem([f"Инструмент · {self.current_tool().name}"]))
         machine.addChild(QTreeWidgetItem([f"Материал · {self.current_material().name}"]))
 
@@ -437,6 +447,13 @@ class MainWindow(QMainWindow):
         self.controller_label.setStyleSheet("font-weight: 700; color: #78b9f1;")
         machine_form.addRow("Тип станка:", self.machine_type)
         machine_form.addRow("Система ЧПУ:", self.controller_label)
+        self.machine_configuration_button = QPushButton("НАСТРОИТЬ MILL/TURN")
+        self.machine_configuration_button.clicked.connect(self.configure_machine)
+        self.machine_configuration_status = QLabel("Не настроена")
+        self.machine_configuration_status.setObjectName("muted")
+        self.machine_configuration_status.setWordWrap(True)
+        machine_form.addRow("Конфигурация:", self.machine_configuration_status)
+        machine_form.addRow(self.machine_configuration_button)
         self.machine_capability_note = QLabel()
         self.machine_capability_note.setObjectName("muted")
         self.machine_capability_note.setWordWrap(True)
@@ -2201,6 +2218,46 @@ class MainWindow(QMainWindow):
         if index >= 0:
             self.tool_combo.setCurrentIndex(index)
 
+    def configure_machine(self):
+        """Edit the stored Mill/Turn machine definition; never enables NC output."""
+        if self.machine_type.currentData() != "mill_turn":
+            return
+        initial = self.machine_configuration or MachineConfiguration(
+            machine_id="doosan-mill-turn"
+        )
+        dialog = MachineConfigurationDialog(initial, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.machine_configuration = dialog.configuration
+            self.update_machine_configuration_status()
+            self.refresh_project_tree()
+
+    def update_machine_configuration_status(self):
+        """Show the configuration completeness state without implying machine approval."""
+        button = getattr(self, "machine_configuration_button", None)
+        label = getattr(self, "machine_configuration_status", None)
+        if button is None or label is None:
+            return
+        is_mill_turn = self.machine_type.currentData() == "mill_turn"
+        button.setVisible(is_mill_turn)
+        if not is_mill_turn:
+            label.setText("Используется только в режиме Mill/Turn.")
+            return
+        if self.machine_configuration is None:
+            label.setText("Не заполнена. Конфигурация станка и NC-экспорт не подтверждены.")
+            label.setToolTip("Настройте модель, ЧПУ, оси, шпиндели и револьверы.")
+            return
+        readiness = self.machine_configuration.evaluate_readiness()
+        if readiness.status == "incomplete":
+            label.setText(
+                f"Неполная · блокирующих пунктов: {len(readiness.blocking_reasons)}. NC заблокирован."
+            )
+            label.setToolTip("\n".join(readiness.blocking_reasons))
+        else:
+            label.setText("Заполнена, но не проверена. NC заблокирован.")
+            label.setToolTip(
+                "Ввод данных не подтверждает кинематику, постпроцессор или безопасность станка."
+            )
+
     def update_machine_capability_ui(self, *_args):
         """Show only controls belonging to the selected machine mode."""
         machine_type = self.machine_type.currentData()
@@ -2208,6 +2265,7 @@ class MainWindow(QMainWindow):
         turning_enabled = machine_type == "lathe"
         mill_turn_selected = machine_type == "mill_turn"
         supported_mode = milling_enabled or turning_enabled
+        self.update_machine_configuration_status()
 
         # A combined machine displays both workbenches, but keeps them locked
         # until C-axis / driven-tool kinematics and synchronized post support exist.
@@ -3769,6 +3827,14 @@ class MainWindow(QMainWindow):
                     else None
                 ),
             },
+            "machine_configuration": (
+                self.machine_configuration.to_record()
+                if (
+                    self.machine_type.currentData() == "mill_turn"
+                    and self.machine_configuration is not None
+                )
+                else None
+            ),
             "stock": {
                 "kind": self.stock_type.currentData(),
                 "allowance_mm": self.allowance.value(),
@@ -3929,6 +3995,13 @@ class MainWindow(QMainWindow):
             if machine_index >= 0:
                 self.machine_type.setCurrentIndex(machine_index)
             self.update_post_profiles(machine.get("post_profile_id"))
+            saved_machine_configuration = data.get("machine_configuration")
+            self.machine_configuration = (
+                MachineConfiguration.from_record(saved_machine_configuration)
+                if saved_machine_configuration is not None
+                else None
+            )
+            self.update_machine_configuration_status()
             stock_index = self.stock_type.findData(stock.get("kind", "block"))
             if stock_index >= 0:
                 self.stock_type.setCurrentIndex(stock_index)

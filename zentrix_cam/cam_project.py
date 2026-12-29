@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 
-PROJECT_SCHEMA_VERSION = 1
+PROJECT_SCHEMA_VERSION = 2
 
 
 def _rewrite_project_path(
@@ -124,6 +124,29 @@ def _finite_project_number(value: Any, label: str, *, allow_zero: bool = False) 
     return number
 
 
+def migrate_project_data(data: Any) -> dict[str, Any]:
+    """Return a migrated copy of a supported .zcam document without mutating input."""
+    if not isinstance(data, dict):
+        raise ValueError("Корень CAM-проекта должен быть JSON-объектом.")
+    version = data.get("schema_version")
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise ValueError(f"Версия CAM-проекта {version!r} не поддерживается.")
+    if version == 1:
+        migrated = dict(data)
+        migrated["schema_version"] = 2
+        # The v1 format had no machine-kinematics section. Never infer one.
+        migrated["machine_configuration"] = None
+        return migrated
+    if version == 2:
+        migrated = dict(data)
+        migrated.setdefault("machine_configuration", None)
+        return migrated
+    raise ValueError(
+        f"Версия CAM-проекта {version!r} не поддерживается. "
+        f"Поддерживаются версии 1 и {PROJECT_SCHEMA_VERSION}."
+    )
+
+
 def _validate_project_data(data: Any) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Корень CAM-проекта должен быть JSON-объектом.")
@@ -185,6 +208,14 @@ def _validate_project_data(data: Any) -> dict[str, Any]:
     machine_type = data["machine"].get("type", "mill")
     if not isinstance(machine_type, str) or machine_type not in {"mill", "lathe", "mill_turn"}:
         raise ValueError(f"Тип станка не поддерживается: {machine_type!r}.")
+    machine_configuration = data.get("machine_configuration")
+    if machine_configuration is not None:
+        if machine_type != "mill_turn":
+            raise ValueError(
+                "Конфигурация Doosan Mill/Turn может быть сохранена только для режима mill_turn."
+            )
+        from zentrix_cam.machine_configuration import MachineConfiguration
+        MachineConfiguration.from_record(machine_configuration).validate()
     post_profile_id = data["machine"].get("post_profile_id")
     if post_profile_id is not None:
         profile = find_post_profile(post_profile_id)
@@ -376,6 +407,7 @@ def save_cam_project(filename: str | Path, project_data: dict[str, Any]) -> Path
 
     payload = dict(project_data)
     payload["schema_version"] = PROJECT_SCHEMA_VERSION
+    payload.setdefault("machine_configuration", None)
     required = ("part", "machine", "stock", "tool", "operations")
     missing = [key for key in required if key not in payload]
     if missing:
@@ -456,6 +488,7 @@ def load_cam_project(filename: str | Path) -> dict[str, Any]:
     except ValueError as exc:
         raise ValueError(f"Файл CAM-проекта содержит некорректные данные: {exc}") from exc
 
+    data = migrate_project_data(data)
     _validate_project_data(data)
     return _rewrite_known_paths(data, source.parent, for_save=False)
 
