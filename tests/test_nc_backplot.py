@@ -401,12 +401,17 @@ def test_turning_backplot_parses_g00_g01_and_converts_diameter_x_to_radius():
     assert plotted_max_radius == pytest.approx(source_max_radius, abs=0.001)
 
 
-def test_backplot_dispatches_turning_and_milling_programs_by_explicit_header():
+def test_backplot_dispatches_turning_only_with_explicit_zentrix_header():
     turning_program, *_ = make_turning_program()
     milling_program, _path = make_drilling_program(False)
+    turning_marker = "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)\n"
+    unmarked_turning_program = turning_program.replace(turning_marker, "", 1)
 
+    assert turning_marker.strip() in turning_program
     assert parse_zentrix_fanuc_program(turning_program).dialect == "turning"
     assert parse_zentrix_fanuc_program(milling_program).dialect == "milling"
+    with pytest.raises(NCBackplotError):
+        parse_zentrix_fanuc_program(unmarked_turning_program)
 
 
 def make_g75_program():
