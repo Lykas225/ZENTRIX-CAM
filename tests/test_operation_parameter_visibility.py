@@ -65,7 +65,7 @@ def test_peck_depth_is_hidden_when_direct_drilling_is_selected(qapp):
     form = QFormLayout(widget)
     controls = {}
     names = (
-        "stepover", "depth_per_pass", "feature_center_x", "feature_center_y",
+        "stepover", "depth_per_pass", "facing_entry_mode", "feature_center_x", "feature_center_y",
         "pocket_width", "pocket_height", "circular_pocket_diameter",
         "contour_mode", "contour_corner_radius", "slot_start_x", "slot_start_y",
         "slot_end_x", "slot_end_y", "drill_start_x", "drill_start_y",
