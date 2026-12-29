@@ -94,6 +94,63 @@ def test_milling_import_toolpath_collision_nc_and_project_roundtrip(
         qapp.processEvents()
 
 
+def test_3d_roughing_preview_roundtrip_and_blocks_nc_export(qapp, tmp_path, monkeypatch):
+    part_path = tmp_path / "z_level_roughing_part.stl"
+    pv.Cube(bounds=(0, 30, 0, 30, 0, 10)).save(part_path)
+    messages = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: messages.append(args))
+    window = MainWindow()
+    reopened = None
+    try:
+        window.import_model_path(str(part_path))
+        window.calculate_stock()
+        roughing_index = window.operation_strategy.findData("roughing_3d")
+        assert roughing_index >= 0
+        window.operation_strategy.setCurrentIndex(roughing_index)
+        window.roughing_resolution.setValue(1.0)
+        window.roughing_stock_to_leave.setValue(0.3)
+        window.calculate_toolpath()
+
+        assert window.toolpath_result is not None
+        assert window.operation_records[-1]["operation_type"] == "roughing_3d"
+        record = window.operation_records[-1]
+        assert record["parameters"]["roughing_resolution_mm"] == pytest.approx(1.0)
+        assert record["parameters"]["roughing_stock_to_leave_mm"] == pytest.approx(0.3)
+        assert record["id"] in window.operation_toolpaths
+        assert window.stock_simulation_result is not None
+        assert not window.export_nc_button.isEnabled()
+
+        window.export_fanuc_nc()
+        assert messages
+        assert "preview-only" in messages[-1][2]
+
+        project_path = save_cam_project(
+            tmp_path / "z_level_roughing.zcam", window.create_project_snapshot()
+        )
+        saved_data = load_cam_project(project_path)
+        assert saved_data["operations"][-1]["operation_type"] == "roughing_3d"
+
+        reopened = MainWindow()
+        monkeypatch.setattr(
+            QFileDialog, "getOpenFileName",
+            lambda *_args, **_kwargs: (str(project_path), "ZENTRIX CAM Project (*.zcam)"),
+        )
+        reopened.open_project()
+        restored = reopened.operation_records[-1]
+        assert restored["operation_type"] == "roughing_3d"
+        assert restored["parameters"]["roughing_resolution_mm"] == pytest.approx(1.0)
+        assert reopened.roughing_resolution.value() == pytest.approx(1.0)
+        assert reopened.roughing_stock_to_leave.value() == pytest.approx(0.3)
+        assert reopened.operation_toolpaths[restored["id"]].moves
+        assert reopened.stock_simulation_result is not None
+        assert not reopened.export_nc_button.isEnabled()
+    finally:
+        if reopened is not None:
+            reopened.close()
+        window.close()
+        qapp.processEvents()
+
+
 def test_turning_import_toolpath_and_fanuc_nc(qapp, tmp_path, monkeypatch):
     part_path = tmp_path / "turning_part.stl"
     pv.Cylinder(

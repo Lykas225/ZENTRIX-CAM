@@ -107,6 +107,7 @@ from zentrix_cam.operations_2d import (
     generate_rectangular_contour_toolpath,
     generate_rectangular_pocket_toolpath,
 )
+from zentrix_cam.operations_3d import generate_3d_roughing_toolpath
 
 
 UNIT_TO_MM = {"mm": 1.0, "inch": 25.4}
@@ -714,7 +715,7 @@ class MainWindow(QMainWindow):
         backplot_layout.addWidget(self.nc_backplot_note)
         layout.addWidget(backplot_group)
 
-        operation_group = QGroupBox("ФРЕЗЕРНЫЕ ОПЕРАЦИИ 2.5D")
+        operation_group = QGroupBox("ФРЕЗЕРНЫЕ ОПЕРАЦИИ 2.5D / 3D PREVIEW")
         self.operation_form = QFormLayout(operation_group)
         operation_form = self.operation_form
 
@@ -725,6 +726,7 @@ class MainWindow(QMainWindow):
         self.operation_strategy.addItem("Контур прямоугольника", "contour")
         self.operation_strategy.addItem("Прямолинейный паз", "slot")
         self.operation_strategy.addItem("Сверление: прямоугольный массив", "drilling")
+        self.operation_strategy.addItem("3D Z-level черновая обработка · preview", "roughing_3d")
         operation_form.addRow("Стратегия:", self.operation_strategy)
 
         self.operation_capability_note = QLabel()
@@ -738,6 +740,8 @@ class MainWindow(QMainWindow):
         self.safe_clearance = self.make_spin(0.1, 100000.0, 5.0, 1.0, 2, " мм")
         self.spindle_rpm = self.make_spin(1, 100000, 1000, 100, 0, " об/мин")
         self.feed_rate = self.make_spin(1.0, 100000.0, 500.0, 50.0, 1, " мм/мин")
+        self.roughing_resolution = self.make_spin(0.25, 5.0, 1.0, 0.25, 2, " мм")
+        self.roughing_stock_to_leave = self.make_spin(0.0, 100000.0, 0.3, 0.1, 2, " мм")
 
         operation_form.addRow("Перекрытие:", self.stepover)
         operation_form.addRow("Общая глубина:", self.total_depth)
@@ -745,6 +749,8 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Безопасный зазор:", self.safe_clearance)
         operation_form.addRow("Обороты шпинделя:", self.spindle_rpm)
         operation_form.addRow("Рабочая подача:", self.feed_rate)
+        operation_form.addRow("Шаг 3D-сетки:", self.roughing_resolution)
+        operation_form.addRow("Припуск на чистовую:", self.roughing_stock_to_leave)
 
         self.feature_center_x = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
         self.feature_center_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
@@ -836,6 +842,7 @@ class MainWindow(QMainWindow):
             self.drill_circle_diameter, self.drill_hole_count, self.drill_start_angle,
             self.drill_peck_mode,
             self.drill_peck_depth, self.drill_point_angle, self.cutting_estimate,
+            self.roughing_resolution, self.roughing_stock_to_leave,
         ]
         layout.addWidget(operation_group)
         self.milling_operation_group = operation_group
@@ -1333,6 +1340,10 @@ class MainWindow(QMainWindow):
         self.operations_list.blockSignals(False)
         self.operations_list.setCurrentRow(selected_row)
         self.on_operation_selection_changed(selected_row)
+        if hasattr(self, "export_nc_button"):
+            MainWindow.update_nc_export_availability(self)
+        if hasattr(self, "autodesk_post_button"):
+            MainWindow.update_autodesk_post_availability(self)
     @staticmethod
     def make_spin(minimum, maximum, value, step, decimals, suffix=""):
         spin = QDoubleSpinBox()
@@ -1898,8 +1909,14 @@ class MainWindow(QMainWindow):
             "lathe": "fanuc_turning",
         }
         assembly_preview = MainWindow.is_assembly_preview_active(self)
+        preview_only_3d = any(
+            record.get("operation_type") == "roughing_3d"
+            for record in getattr(self, "operation_records", [])
+            if isinstance(record, dict)
+        )
         enabled = (
             not assembly_preview
+            and not preview_only_3d
             and supported_profiles.get(machine_type) == profile_id
         )
         self.export_nc_button.setEnabled(enabled)
@@ -1908,6 +1925,12 @@ class MainWindow(QMainWindow):
             tooltip = (
                 "IAM импортируется как объединённая сетка для просмотра. "
                 "Выберите отдельную деталь для CAM и NC."
+            )
+        elif preview_only_3d:
+            self.export_nc_button.setText("3D Z-LEVEL: NC-ЭКСПОРТ ЗАБЛОКИРОВАН")
+            tooltip = (
+                "В списке операций есть 3D Z-level preview по дискретной верхней огибающей. "
+                "Эта стратегия не поддерживается текущими NC-постпроцессорами."
             )
         elif enabled and machine_type == "lathe":
             self.export_nc_button.setText("СФОРМИРОВАТЬ FANUC TURNING NC (PREVIEW)")
@@ -2087,9 +2110,15 @@ class MainWindow(QMainWindow):
             compatibility = evaluate_post_engine_compatibility(None, None, None)
         toolpath_ready = getattr(self, "toolpath_result", None) is not None
         wcs_ready = getattr(self, "wcs_origin", None) is not None
+        preview_only_3d = any(
+            record.get("operation_type") == "roughing_3d"
+            for record in getattr(self, "operation_records", [])
+            if isinstance(record, dict)
+        )
         assembly_preview = MainWindow.is_assembly_preview_active(self)
         enabled = (
             not assembly_preview
+            and not preview_only_3d
             and machine_type == "mill"
             and profile_id == "doosan_vmc_fanuc"
             and is_doosan_vmc_cps
@@ -2104,6 +2133,11 @@ class MainWindow(QMainWindow):
             reason = (
                 "IAM-сборка доступна только для просмотра как единая сетка. "
                 "Загрузите отдельную деталь для расчёта CAM."
+            )
+        elif preview_only_3d:
+            reason = (
+                "3D Z-level roughing является дискретным preview и не допускается "
+                "к Autodesk NC-экспорту. Выведите отдельные поддерживаемые 2.5D операции."
             )
         elif machine_type != "mill" or profile_id != "doosan_vmc_fanuc":
             reason = (
@@ -2197,6 +2231,17 @@ class MainWindow(QMainWindow):
     def run_autodesk_post(self):
         """Run the selected Doosan VMC CPS only after an explicit user confirmation."""
         if MainWindow.block_assembly_preview_action(self, "запуск Autodesk Post Engine"):
+            return
+        if any(
+            isinstance(record, dict) and record.get("operation_type") == "roughing_3d"
+            for record in getattr(self, "operation_records", [])
+        ):
+            QMessageBox.warning(
+                self,
+                "3D Z-level NC недоступен",
+                "3D Z-level построен по дискретной верхней огибающей и пока остаётся preview-only. "
+                "Выпуск NC через Autodesk Post Engine для этого списка операций заблокирован.",
+            )
             return
         if not MainWindow.update_autodesk_post_availability(self):
             QMessageBox.warning(
@@ -2328,8 +2373,13 @@ class MainWindow(QMainWindow):
         self.update_autodesk_post_availability()
 
     def update_strategy_tool(self, *_args):
-        if self.operation_strategy.currentData() == "drilling":
+        strategy = self.operation_strategy.currentData()
+        if strategy == "drilling":
             target_tool = "drill8"
+        elif strategy == "roughing_3d":
+            if self.current_tool().kind == "end_mill":
+                return
+            target_tool = "em10"
         elif self.current_tool().kind == "drill":
             target_tool = "em10"
         else:
@@ -2496,20 +2546,22 @@ class MainWindow(QMainWindow):
             message = (
                 "ФРЕЗЕРНЫЙ РЕЖИМ: показаны фрезерные инструменты, фрезерные операции, "
                 "зажимы и фрезерный FANUC preview. Токарные инструменты и операции скрыты. "
-                "Доступные стратегии первой версии ограничены 2.5D."
+                "Доступны размерные 2.5D стратегии и экспериментальная 3D Z-level верхняя огибающая. "
+                "3D-режим является только preview и пока не допускается к NC-экспорту."
             )
         self.operation_capability_note.setText(message)
         self.machine_capability_note.setText(message)
 
     def update_operation_parameter_visibility(self, *_args):
-        """Show only parameters that apply to the selected 2.5D strategy."""
+        """Show only parameters that apply to the selected CAM strategy."""
         strategy = self.operation_strategy.currentData()
         is_drilling = strategy == "drilling"
+        is_3d_roughing = strategy == "roughing_3d"
         pattern_mode = self.drill_pattern_mode.currentData()
         rectangular_drilling = is_drilling and pattern_mode == "rectangular"
         circular_drilling = is_drilling and pattern_mode == "circular"
         visibility = {
-            self.stepover: strategy in {"facing", "pocket", "circular_pocket"},
+            self.stepover: strategy in {"facing", "pocket", "circular_pocket", "roughing_3d"},
             self.facing_entry_mode: strategy == "facing",
             self.depth_per_pass: strategy != "drilling",
             self.feature_center_x: strategy in {"pocket", "circular_pocket", "contour"},
@@ -2541,6 +2593,13 @@ class MainWindow(QMainWindow):
             ),
             self.drill_point_angle: is_drilling,
         }
+        total_depth_control = getattr(self, "total_depth", None)
+        if total_depth_control is not None:
+            visibility[total_depth_control] = not is_3d_roughing
+        for attribute in ("roughing_resolution", "roughing_stock_to_leave"):
+            widget = getattr(self, attribute, None)
+            if widget is not None:
+                visibility[widget] = is_3d_roughing
         for widget, visible in visibility.items():
             self.operation_form.setRowVisible(widget, visible)
 
@@ -3219,6 +3278,21 @@ class MainWindow(QMainWindow):
                     end_x_mm=self.slot_end_x.value(),
                     end_y_mm=self.slot_end_y.value(), **common,
                 )
+            elif strategy == "roughing_3d":
+                if self.mesh is None:
+                    raise ValueError("Для 3D Z-level сначала загрузите CAD-модель.")
+                self.toolpath_result = generate_3d_roughing_toolpath(
+                    self.mesh,
+                    self.stock_result,
+                    self.current_tool(),
+                    stepover_percent=self.stepover.value(),
+                    depth_per_pass_mm=self.depth_per_pass.value(),
+                    feed_rate_mm_min=self.feed_rate.value(),
+                    rapid_rate_mm_min=self.current_machine().rapid_rate_mm_min,
+                    safe_clearance_mm=self.safe_clearance.value(),
+                    resolution_mm=self.roughing_resolution.value(),
+                    stock_to_leave_mm=self.roughing_stock_to_leave.value(),
+                )
             elif strategy == "drilling":
                 peck_depth = (
                     self.drill_peck_depth.value()
@@ -3317,8 +3391,15 @@ class MainWindow(QMainWindow):
                 "оснастка, корпус инструмента и кинематика станка не проверяются."
             )
             self.file_label.setText(
-                "2.5D траектория рассчитана для предварительного просмотра. "
-                "Проверьте геометрию, зажимы и режимы; G-code не сформирован."
+                (
+                    "3D Z-level preview рассчитан по дискретной верхней огибающей. "
+                    "NC-экспорт для этой стратегии заблокирован."
+                )
+                if strategy == "roughing_3d"
+                else (
+                    "2.5D траектория рассчитана для предварительного просмотра. "
+                    "Проверьте геометрию, зажимы и режимы; G-code не сформирован."
+                )
             )
         except Exception as exc:
             self.toolpath_result = None
@@ -3514,6 +3595,17 @@ class MainWindow(QMainWindow):
 
     def export_fanuc_nc(self):
         if MainWindow.block_assembly_preview_action(self, "NC-экспорт"):
+            return
+        if any(
+            isinstance(record, dict) and record.get("operation_type") == "roughing_3d"
+            for record in getattr(self, "operation_records", [])
+        ):
+            QMessageBox.warning(
+                self,
+                "3D Z-level NC недоступен",
+                "3D Z-level построен по дискретной верхней огибающей и пока остаётся preview-only. "
+                "FANUC NC-экспорт для списка с этой стратегией заблокирован.",
+            )
             return
         if self.machine_type.currentData() == "lathe":
             self.export_fanuc_turning_nc()
@@ -3889,6 +3981,9 @@ class MainWindow(QMainWindow):
         }
         if self.operation_strategy.currentData() == "drilling":
             parameters["drill_point_angle_deg"] = self.drill_point_angle.value()
+        if self.operation_strategy.currentData() == "roughing_3d":
+            parameters["roughing_resolution_mm"] = self.roughing_resolution.value()
+            parameters["roughing_stock_to_leave_mm"] = self.roughing_stock_to_leave.value()
         return parameters
 
     def apply_operation_parameters(self, operation):
@@ -3991,6 +4086,8 @@ class MainWindow(QMainWindow):
             "drill_spacing_y_mm": self.drill_spacing_y,
             "drill_peck_depth_mm": self.drill_peck_depth,
             "drill_point_angle_deg": self.drill_point_angle,
+            "roughing_resolution_mm": getattr(self, "roughing_resolution", None),
+            "roughing_stock_to_leave_mm": getattr(self, "roughing_stock_to_leave", None),
         }
         milling_defaults = {
             "stepover_percent": 40.0,
@@ -4022,6 +4119,8 @@ class MainWindow(QMainWindow):
             "drill_spacing_y_mm": 20.0,
             "drill_peck_depth_mm": 2.0,
             "drill_point_angle_deg": 118.0,
+            "roughing_resolution_mm": 1.0,
+            "roughing_stock_to_leave_mm": 0.3,
         }
         for key, control in controls.items():
             if control is not None:

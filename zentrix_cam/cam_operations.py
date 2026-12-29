@@ -22,6 +22,7 @@ STRATEGY_IDS = {
     "contour": "rectangular_contour",
     "slot": "linear_slot",
     "drilling": "drilling_pattern",
+    "roughing_3d": "z_level_roughing_3d",
 }
 STRATEGY_TYPES = {value: key for key, value in STRATEGY_IDS.items()}
 LEGACY_STRATEGY_TYPES = {"face": "facing"}
@@ -53,6 +54,8 @@ _MILLING_NUMERIC_PARAMETER_RANGES = {
     "drill_spacing_y_mm": (0.0, 100000.0),
     "drill_peck_depth_mm": (0.01, 100000.0),
     "drill_point_angle_deg": (60.0, 179.0),
+    "roughing_resolution_mm": (0.25, 5.0),
+    "roughing_stock_to_leave_mm": (0.0, 100000.0),
 }
 _MILLING_INTEGER_PARAMETER_RANGES = {
     "spindle_rpm": (1, 100000),

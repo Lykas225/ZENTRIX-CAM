@@ -22,6 +22,7 @@ def qapp():
         ("contour", {"depth_per_pass", "feature_center_x", "feature_center_y", "pocket_width", "pocket_height", "contour_mode", "contour_corner_radius"}),
         ("slot", {"depth_per_pass", "slot_start_x", "slot_start_y", "slot_end_x", "slot_end_y"}),
         ("drilling", {"drill_pattern_mode", "drill_start_x", "drill_start_y", "drill_peck_mode", "drill_columns", "drill_rows", "drill_spacing_x", "drill_spacing_y", "drill_peck_depth", "drill_point_angle"}),
+        ("roughing_3d", {"stepover", "depth_per_pass", "roughing_resolution", "roughing_stock_to_leave"}),
     ],
 )
 def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields):
@@ -33,10 +34,12 @@ def test_strategy_only_shows_relevant_parameters(qapp, strategy, visible_fields)
         "pocket_width", "pocket_height", "circular_pocket_diameter",
         "contour_mode", "contour_corner_radius", "slot_start_x", "slot_start_y",
         "slot_end_x", "slot_end_y", "drill_columns", "drill_rows",
+        "roughing_resolution", "roughing_stock_to_leave",
         "drill_start_x", "drill_start_y", "drill_spacing_x", "drill_spacing_y",
         "drill_circle_center_x", "drill_circle_center_y", "drill_circle_diameter",
         "drill_hole_count", "drill_start_angle",
         "drill_peck_depth", "drill_point_angle",
+        "roughing_resolution", "roughing_stock_to_leave",
     )
     for name in names:
         control = QDoubleSpinBox()

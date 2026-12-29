@@ -312,6 +312,24 @@ def test_multi_tool_sequence_requires_explicit_unique_offsets():
         )
 
 
+def test_fanuc_milling_sequence_rejects_3d_roughing_preview():
+    from zentrix_cam.cam_operations import make_operation_record
+
+    path, stock = sample_toolpath()
+    operation = make_operation_record(
+        "roughing_3d",
+        {"roughing_resolution_mm": 1.0, "roughing_stock_to_leave_mm": 0.3, "spindle_rpm": 1000},
+        "em10",
+        "3D roughing preview",
+    )
+    with pytest.raises(ValueError, match="только фрезерные"):
+        generate_fanuc_sequence_program(
+            [operation], {operation["id"]: path}, TOOL_LIBRARY,
+            MACHINE_LIBRARY["mill"], stock,
+            get_wcs_origin(stock, "bottom_center"), {"em10": (1, 1)},
+        )
+
+
 def test_multi_tool_sequence_rejects_missing_tool_offset():
     from zentrix_cam.cam_operations import make_operation_record
 
