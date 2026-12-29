@@ -707,3 +707,8 @@ def test_g76_rejects_wrong_nominal_diameter_and_length():
             path, MACHINE_LIBRARY["lathe"], stock, origin,
             external_thread_config(thread_length_mm=41.0),
         )
+
+
+def test_turning_post_rejects_preview_only_parting_operation():
+    with pytest.raises(ValueError, match="поддерживает OD"):
+        make_program(FanucTurningPostConfig(operation_mode="turning_parting"))

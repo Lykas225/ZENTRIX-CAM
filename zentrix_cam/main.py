@@ -3296,6 +3296,10 @@ class MainWindow(QMainWindow):
                     f"осталось {turning_simulation.remaining_volume_mm3:.1f} мм³. "
                     "Показан осесимметричный профиль по сетке 0.5 мм. "
                     "Не проверяются столкновения; державка, револьвер, патрон и кулачки не моделируются.\n"
+                    + (
+                        "\n".join(turning_simulation.warnings) + "\n"
+                        if turning_simulation.parting_gap_bands_mm else ""
+                    )
                 )
             else:
                 turning_simulation_summary = (

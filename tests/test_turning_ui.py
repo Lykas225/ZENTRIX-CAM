@@ -1422,3 +1422,45 @@ def test_parting_parameters_are_captured_and_restored(qapp):
     MainWindow.apply_operation_parameters(instance, operation)
     assert strategy.currentData() == "turning_parting"
     assert instance.turning_parting_start.value() == pytest.approx(15.0)
+
+
+def test_calculate_turning_parting_preview_shows_mesh_component_count(qapp):
+    machine, controls = make_lathe_controls()
+    strategy = controls["turning_strategy_combo"]
+    strategy.setCurrentIndex(strategy.findData("turning_parting"))
+    tool_combo = QComboBox()
+    tool_combo.addItem("Generic PARTING 2 mm", "turn_parting_2mm")
+    stock = cylindrical_stock()
+    summary, status = QLabel(), QLabel()
+    instance = SimpleNamespace(
+        stock_result=stock,
+        current_machine=lambda: MACHINE_LIBRARY["lathe"],
+        stock_simulation_result=None,
+        turning_simulation_result=None,
+        turning_simulation_error=None,
+        refresh_scene=lambda **_kwargs: None,
+        stock_summary=summary,
+        file_label=status,
+        refresh_project_tree=lambda: None,
+        refresh_operation_list=lambda **_kwargs: None,
+        operation_records=[],
+        operation_count=0,
+        operation_toolpaths={},
+        selected_operation_id=None,
+        capture_operation_parameters=lambda: MainWindow.capture_operation_parameters(instance),
+        machine_type=machine,
+        turning_form_tool_combo=tool_combo,
+        available_turning_tools=lambda: TURNING_TOOL_LIBRARY,
+        **controls,
+    )
+
+    MainWindow.calculate_turning_preview(instance)
+
+    assert len(instance.operation_records) == 1
+    assert instance.operation_records[0]["operation_type"] == "turning_parting"
+    assert instance.turning_simulation_result is not None
+    assert instance.turning_simulation_result.mesh_component_count == 2
+    assert "Отрезные зазоры: 1" in summary.text()
+    assert "2 отдельных связных оболочек mesh" in summary.text()
+    assert "не B-rep сборка" in summary.text()
+    assert "NC-код не сформирован" in status.text()
