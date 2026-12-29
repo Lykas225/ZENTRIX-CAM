@@ -497,17 +497,23 @@ def simulate_turning_stock_sequence(
         z_grid = np.broadcast_to(segment_z[:, None, None], radii.shape)
         x_grid = center_x + radii * np.cos(theta_grid)
         y_grid = center_y + radii * np.sin(theta_grid)
-        segment_mesh = pv.StructuredGrid(x_grid, y_grid, z_grid).extract_surface().triangulate()
+        segment_mesh = (
+            pv.StructuredGrid(x_grid, y_grid, z_grid)
+            .extract_surface()
+            .triangulate()
+            .clean()
+        )
         if segment_mesh.n_cells:
             mesh_parts.append(segment_mesh)
     if not mesh_parts:
         raise ValueError("Не удалось построить mesh остаточной заготовки.")
-    mesh_component_count = len(mesh_parts)
     mesh = (
         mesh_parts[0]
         if len(mesh_parts) == 1
         else pv.merge(mesh_parts, merge_points=False)
     )
+    connectivity = mesh.connectivity()
+    mesh_component_count = len(np.unique(connectivity.cell_data["RegionId"]))
 
     for values in (render_z, render_outer, render_inner):
         values.setflags(write=False)

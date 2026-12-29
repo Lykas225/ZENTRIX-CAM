@@ -317,8 +317,8 @@ def test_parting_simulation_removes_material_only_inside_cutoff_band():
     low = stock.model_bounds[4] + 5.0
     high = low + 2.0
     band = (
-        (result.z_values_mm >= low - 1e-9)
-        & (result.z_values_mm <= high + 1e-9)
+        (result.z_values_mm >= low)
+        & (result.z_values_mm <= high)
     )
     outside = ~band
     assert np.allclose(result.outer_radius_mm[band], 0.0, atol=1e-12)
