@@ -180,3 +180,78 @@ def test_from_record_rejects_malformed_nested_records():
             "machine_id": "broken",
             "axes": [{"axis_id": "x"}],
         })
+
+
+def test_machine_configuration_rejects_unknown_or_linear_turret_indexing_axis():
+    unknown_axis = make_configuration(
+        turrets=(
+            TurretDefinition("upper", "BMT", True, 12, (0.0, 1.0, 0.0), True, "missing-axis"),
+        )
+    )
+    with pytest.raises(ValueError, match="unknown indexing axis"):
+        unknown_axis.validate()
+
+    linear_axis = make_configuration(
+        turrets=(
+            TurretDefinition("upper", "BMT", True, 12, (0.0, 1.0, 0.0), True, "x-main"),
+        )
+    )
+    with pytest.raises(ValueError, match="must reference a rotary"):
+        linear_axis.validate()
+
+
+def test_readiness_requires_enabled_linear_and_rotary_axes():
+    disabled_rotary = make_configuration(
+        axes=(
+            AxisDefinition("x-main", "X", "linear", (1.0, 0.0, 0.0),
+                           -250.0, 250.0, True, True),
+            AxisDefinition("z-main", "Z", "linear", (0.0, 0.0, 1.0),
+                           -600.0, 100.0, True, True),
+            AxisDefinition("c-main", "C", "rotary", (0.0, 0.0, 1.0),
+                           -360.0, 360.0, True, False, (0.0, 0.0, 0.0)),
+        )
+    )
+    readiness = disabled_rotary.evaluate_readiness()
+
+    assert readiness.status == "incomplete"
+    assert any("включённую круговую ось" in reason for reason in readiness.blocking_reasons)
+
+
+def test_installed_axis_with_unknown_enabled_state_blocks_readiness():
+    unknown_enabled = make_configuration(
+        axes=(
+            AxisDefinition("x-main", "X", "linear", (1.0, 0.0, 0.0),
+                           -250.0, 250.0, True, None),
+            AxisDefinition("z-main", "Z", "linear", (0.0, 0.0, 1.0),
+                           -600.0, 100.0, True, True),
+            AxisDefinition("c-main", "C", "rotary", (0.0, 0.0, 1.0),
+                           -360.0, 360.0, True, True, (0.0, 0.0, 0.0)),
+        )
+    )
+    readiness = unknown_enabled.evaluate_readiness()
+
+    assert readiness.status == "incomplete"
+    assert any("Не подтверждено включение оси X" in reason for reason in readiness.blocking_reasons)
+
+
+def test_two_spindle_configuration_requires_known_synchronization_capability():
+    config = make_configuration(
+        spindles=(
+            SpindleDefinition("main", "main", True, (0.0, 0.0, 1.0),
+                              50, 3500, None),
+            SpindleDefinition("sub", "sub", True, (0.0, 0.0, -1.0),
+                              50, 3500, None),
+        )
+    )
+    readiness = config.evaluate_readiness()
+
+    assert readiness.status == "incomplete"
+    assert any("синхронизации шпинделя main" in reason for reason in readiness.blocking_reasons)
+    assert any("синхронизации шпинделя sub" in reason for reason in readiness.blocking_reasons)
+
+
+def test_numeric_overflow_is_reported_as_validation_error():
+    with pytest.raises(ValueError, match="finite"):
+        AxisDefinition(
+            "axis-x", "X", "linear", (1.0, 0.0, 0.0), -(10 ** 400), 1.0
+        ).validate()

@@ -29,7 +29,10 @@ def _optional_bool(value: Any, label: str) -> None:
 def _finite_number(value: Any, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{label} must be a number.")
-    number = float(value)
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{label} must be finite.") from None
     if not math.isfinite(number):
         raise ValueError(f"{label} must be finite.")
     return number
@@ -255,6 +258,22 @@ class MachineConfiguration:
             if len(ids) != len(set(ids)):
                 raise ValueError(f"Machine contains duplicate {label} IDs.")
 
+        axes_by_id = {axis.axis_id: axis for axis in self.axes}
+        for turret in self.turrets:
+            indexing_axis_id = turret.indexing_axis_id
+            if indexing_axis_id is None:
+                continue
+            indexing_axis = axes_by_id.get(indexing_axis_id)
+            if indexing_axis is None:
+                raise ValueError(
+                    f"Turret {turret.turret_id} references unknown indexing axis "
+                    f"{indexing_axis_id!r}."
+                )
+            if indexing_axis.kind != "rotary":
+                raise ValueError(
+                    f"Turret {turret.turret_id} indexing axis must reference a rotary machine axis."
+                )
+
     def evaluate_readiness(self) -> "ReadinessAssessment":
         self.validate()
         blockers: list[str] = []
@@ -277,11 +296,16 @@ class MachineConfiguration:
             blockers.append("Добавьте оси станка.")
         else:
             installed = [axis for axis in self.axes if axis.installed is True]
-            if not any(axis.kind == "linear" for axis in installed):
-                blockers.append("Не описана ни одна установленная линейная ось.")
-            if not any(axis.kind == "rotary" for axis in installed):
-                blockers.append("Не описана ни одна установленная круговая ось.")
+            enabled = [axis for axis in installed if axis.enabled is True]
+            if not any(axis.kind == "linear" for axis in enabled):
+                blockers.append("Не описана ни одна включённая линейная ось.")
+            if not any(axis.kind == "rotary" for axis in enabled):
+                blockers.append("Не описана ни одна включённая круговая ось.")
             for axis in installed:
+                if axis.enabled is None:
+                    blockers.append(
+                        f"Не подтверждено включение оси {axis.axis_letter}."
+                    )
                 if axis.direction_vector is None:
                     blockers.append(f"Не задано направление оси {axis.axis_letter}.")
                 if axis.minimum is None or axis.maximum is None:
@@ -302,6 +326,10 @@ class MachineConfiguration:
             spindle for spindle in self.spindles
             if spindle.role == "main" and spindle.present is True
         ]
+        sub_spindles = [
+            spindle for spindle in self.spindles
+            if spindle.role == "sub" and spindle.present is True
+        ]
         if not main_spindles:
             blockers.append("Не описан главный шпиндель.")
         for spindle in self.spindles:
@@ -315,6 +343,13 @@ class MachineConfiguration:
                 if spindle.minimum_rpm is None or spindle.maximum_rpm is None:
                     blockers.append(
                         f"Не заданы пределы оборотов шпинделя {spindle.spindle_id}."
+                    )
+        if main_spindles and sub_spindles:
+            for spindle in (*main_spindles, *sub_spindles):
+                if spindle.synchronization_supported is None:
+                    blockers.append(
+                        f"Не подтверждена возможность синхронизации шпинделя "
+                        f"{spindle.spindle_id}."
                     )
 
         if self.turret_inventory_confirmed is not True:
