@@ -35,7 +35,7 @@
 
 The 3° cap is a geometric software limit, not a cutter-manufacturer capability database. Tool ramping limits, material, fixture and spindle conditions remain external verification requirements. The helical path is a linearized preview and is not a continuous swept-volume simulation or machine-certified NC program.
 
-**Convergence:** Pending CI.
+**Convergence:** Automated CI verified on 2026-12-29 (Linux tests #67, CodeQL #244, Windows Portable #436).
 
 
 ## Exact Automated Evidence — 2026-12-29
