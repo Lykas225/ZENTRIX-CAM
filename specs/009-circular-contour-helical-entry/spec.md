@@ -1,7 +1,7 @@
 # Feature Specification: Helical Entry for Circular Contours
 
 **Feature ID:** 009  
-**Status:** Implemented; automated verification pending  
+**Status:** Implemented; automated CI passed on 2026-12-29. Machine-specific validation remains separate.  
 **Created:** 2026-12-29
 
 ## Problem and User Value
