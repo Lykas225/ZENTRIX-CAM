@@ -691,7 +691,7 @@ def generate_od_parting_preview(
     if parting_start_from_front_mm < 0:
         raise ValueError("Отступ отрезки от переднего торца не может быть отрицательным.")
     if parting_width_mm <= 0:
-        raise ValueError("Ширина отрезного инструмента должна быть больше нуля.")
+        raise ValueError("ширина отрезного инструмента должна быть больше нуля.")
     if min(radial_depth_per_pass_mm, feed_rate_mm_min, rapid_rate_mm_min,
            safe_clearance_mm, max_feed_mm_min) <= 0:
         raise ValueError("Глубина прохода, подачи и зазоры должны быть больше нуля.")
