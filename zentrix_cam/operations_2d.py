@@ -695,13 +695,14 @@ def generate_circular_contour_toolpath(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
 
-    previous_z = stock_top
-    for z_level in levels:
+    if entry_mode == "helix":
+        # Enter at the stock-top plane once, then stay on the cut path while
+        # descending one turn per level. This avoids fixed-XY plunges between
+        # depth levels; retract only after the final full-depth lap.
         add((start_xy[0], start_xy[1], safe_z), "rapid")
-        if entry_mode == "helix":
-            # Reach the top surface at the compensated contour start point,
-            # then descend over one complete revolution without a fixed-XY plunge.
-            add((start_xy[0], start_xy[1], previous_z), "cut", feed_rate_mm_min * 0.25)
+        add((start_xy[0], start_xy[1], stock_top), "cut", feed_rate_mm_min * 0.25)
+        previous_z = stock_top
+        for z_level in levels:
             for segment in range(1, segment_count + 1):
                 angle = 2.0 * math.pi * segment / segment_count
                 fraction = segment / segment_count
@@ -711,18 +712,28 @@ def generate_circular_contour_toolpath(
                     center_y_mm + path_radius * math.sin(angle),
                     helix_z,
                 ), "cut", feed_rate_mm_min * 0.25)
-        else:
-            add((start_xy[0], start_xy[1], z_level), "cut", feed_rate_mm_min * 0.25)
-        # A separate full-depth lap follows the ramp on every depth level.
-        for segment in range(1, segment_count + 1):
-            angle = 2.0 * math.pi * segment / segment_count
-            add((
-                center_x_mm + path_radius * math.cos(angle),
-                center_y_mm + path_radius * math.sin(angle),
-                z_level,
-            ), "cut", feed_rate_mm_min)
+            # A separate full-depth lap follows the ramp on every level.
+            for segment in range(1, segment_count + 1):
+                angle = 2.0 * math.pi * segment / segment_count
+                add((
+                    center_x_mm + path_radius * math.cos(angle),
+                    center_y_mm + path_radius * math.sin(angle),
+                    z_level,
+                ), "cut", feed_rate_mm_min)
+            previous_z = z_level
         add((current[0], current[1], safe_z), "rapid")
-        previous_z = z_level
+    else:
+        for z_level in levels:
+            add((start_xy[0], start_xy[1], safe_z), "rapid")
+            add((start_xy[0], start_xy[1], z_level), "cut", feed_rate_mm_min * 0.25)
+            for segment in range(1, segment_count + 1):
+                angle = 2.0 * math.pi * segment / segment_count
+                add((
+                    center_x_mm + path_radius * math.cos(angle),
+                    center_y_mm + path_radius * math.sin(angle),
+                    z_level,
+                ), "cut", feed_rate_mm_min)
+            add((current[0], current[1], safe_z), "rapid")
 
     return _finish(
         "Внешний круговой контур" if contour_mode == "external"
