@@ -10,6 +10,7 @@ def generate_od_roughing_preview(
     stock,
     *,
     target_diameter_mm: float,
+    target_diameter_rear_mm: float | None = None,
     radial_depth_per_pass_mm: float,
     feed_rate_mm_min: float,
     rapid_rate_mm_min: float,
@@ -21,17 +22,23 @@ def generate_od_roughing_preview(
     finish_feed_rate_mm_min: float | None = None,
     minimum_skin_mm: float = 0.5,
 ) -> ToolpathResult:
-    """Create an X-radius/Z-axis OD roughing and optional finish preview.
+    """Create a multi-pass OD cylinder or linear-taper preview.
 
-    X stores the radial distance from the cylinder axis in the neutral preview.
-    This function deliberately does not generate NC code or model insert geometry.
+    X stores radial distance from the cylinder axis in the neutral preview.
+    The optional rear-face diameter defaults to the front-face diameter, so
+    legacy operations retain their original straight-turning geometry.
+    This function does not generate machine-specific NC or model insert geometry.
     """
     if stock is None or stock.kind != "cylinder":
         raise ValueError("Для продольного точения нужна цилиндрическая заготовка.")
+    rear_diameter = (
+        target_diameter_mm
+        if target_diameter_rear_mm is None else target_diameter_rear_mm
+    )
     finish_feed = feed_rate_mm_min if finish_feed_rate_mm_min is None else finish_feed_rate_mm_min
     values = (
-        target_diameter_mm, radial_depth_per_pass_mm, feed_rate_mm_min,
-        rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min,
+        target_diameter_mm, rear_diameter, radial_depth_per_pass_mm,
+        feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min,
         finish_allowance_mm, finish_feed, minimum_skin_mm,
     )
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
@@ -42,8 +49,8 @@ def generate_od_roughing_preview(
         raise ValueError("Параметры точения должны быть конечными числами.") from None
     if not all(math.isfinite(value) for value in finite_values):
         raise ValueError("Параметры точения должны быть конечными числами.")
-    if target_diameter_mm <= 0 or radial_depth_per_pass_mm <= 0:
-        raise ValueError("Диаметр и глубина резания за проход должны быть больше нуля.")
+    if min(target_diameter_mm, rear_diameter, radial_depth_per_pass_mm) <= 0:
+        raise ValueError("Диаметры и глубина резания за проход должны быть больше нуля.")
     if feed_rate_mm_min <= 0 or rapid_rate_mm_min <= 0 or safe_clearance_mm <= 0:
         raise ValueError("Подача, быстрый ход и безопасный зазор должны быть больше нуля.")
     if max_feed_mm_min <= 0 or minimum_skin_mm < 0:
@@ -68,35 +75,55 @@ def generate_od_roughing_preview(
         allowance = float(stock.allowance)
     except (OverflowError, TypeError, ValueError, IndexError):
         raise ValueError("Геометрия цилиндрической заготовки повреждена.") from None
-    if not all(math.isfinite(v) for v in (stock_radius, center_x, center_y, zmin, zmax, allowance)):
+    if not all(math.isfinite(value) for value in (
+        stock_radius, center_x, center_y, zmin, zmax, allowance,
+    )):
         raise ValueError("Геометрия заготовки содержит некорректные значения.")
     if stock_radius <= 0 or zmax <= zmin or allowance < 0:
         raise ValueError("Геометрия цилиндрической заготовки некорректна.")
 
     protected_radius = stock_radius - allowance + minimum_skin_mm
-    target_radius = float(target_diameter_mm) / 2.0
-    if target_radius < protected_radius - 1e-9:
+    target_front_radius = float(target_diameter_mm) / 2.0
+    target_rear_radius = float(rear_diameter) / 2.0
+    if min(target_front_radius, target_rear_radius) < protected_radius - 1e-9:
         raise ValueError(
-            f"Диаметр меньше защитной границы CAD-габарита. "
+            "Диаметр меньше защитной границы CAD-габарита. "
             f"Минимум с защитным слоем: {2.0 * protected_radius:.3f} мм."
         )
-    if target_radius >= stock_radius - 1e-9:
-        raise ValueError("Чистовой диаметр должен быть меньше диаметра заготовки.")
+    if max(target_front_radius, target_rear_radius) >= stock_radius - 1e-9:
+        raise ValueError("Чистовые диаметры должны быть меньше диаметра заготовки.")
 
-    radial_depth = stock_radius - target_radius
-    if finish_allowance_mm >= radial_depth - 1e-9:
-        raise ValueError("Чистовой припуск должен быть меньше общей радиальной глубины точения.")
-    rough_radial_depth = radial_depth - finish_allowance_mm
-    pass_count = max(1, int(math.ceil(rough_radial_depth / radial_depth_per_pass_mm)))
+    radial_depth_front = stock_radius - target_front_radius
+    radial_depth_rear = stock_radius - target_rear_radius
+    minimum_radial_depth = min(radial_depth_front, radial_depth_rear)
+    if finish_allowance_mm >= minimum_radial_depth - 1e-9:
+        raise ValueError(
+            "Чистовой припуск должен быть меньше радиальной глубины точения на обоих торцах."
+        )
+    rough_depth_front = radial_depth_front - finish_allowance_mm
+    rough_depth_rear = radial_depth_rear - finish_allowance_mm
+    maximum_rough_depth = max(rough_depth_front, rough_depth_rear)
+    pass_count = max(1, int(math.ceil(maximum_rough_depth / radial_depth_per_pass_mm)))
     if pass_count > 10000:
-        raise ValueError("Слишком много радиальных проходов: уменьшите число проходов или увеличьте глубину за проход.")
-    rough_radii = tuple(
-        stock_radius - rough_radial_depth * index / pass_count
+        raise ValueError(
+            "Слишком много радиальных проходов: уменьшите число проходов или увеличьте глубину за проход."
+        )
+
+    pass_radius_pairs = tuple(
+        (
+            stock_radius - rough_depth_front * index / pass_count,
+            stock_radius - rough_depth_rear * index / pass_count,
+        )
         for index in range(1, pass_count + 1)
     )
     finish_pass_required = finish_allowance_mm > 1e-9
-    radii = rough_radii + ((target_radius,) if finish_pass_required else ())
-    rough_step = rough_radial_depth / pass_count
+    if finish_pass_required:
+        pass_radius_pairs = (
+            *pass_radius_pairs,
+            (target_front_radius, target_rear_radius),
+        )
+
+    rough_step = maximum_rough_depth / pass_count
     z_start = zmin - safe_clearance_mm
     z_end = zmax + safe_clearance_mm
     clearance_radius = stock_radius + safe_clearance_mm
@@ -109,49 +136,69 @@ def generate_od_roughing_preview(
         moves.append(ToolpathMove(current, target, motion, float(feed)))
         current = target
 
-    for radius in rough_radii:
-        add((center_x + radius, center_y, z_start), "rapid")
-        add((center_x + radius, center_y, z_end), "cut", feed_rate_mm_min)
-        add((center_x + clearance_radius, center_y, z_end), "rapid")
-        add((center_x + clearance_radius, center_y, z_start), "rapid")
-    if finish_pass_required:
-        add((center_x + target_radius, center_y, z_start), "rapid")
-        add((center_x + target_radius, center_y, z_end), "cut", finish_feed)
+    for index, (front_radius, rear_radius) in enumerate(pass_radius_pairs):
+        feed = (
+            finish_feed if finish_pass_required and index == len(pass_radius_pairs) - 1
+            else feed_rate_mm_min
+        )
+        add((center_x + front_radius, center_y, z_start), "rapid")
+        add((center_x + rear_radius, center_y, z_end), "cut", feed)
         add((center_x + clearance_radius, center_y, z_end), "rapid")
         add((center_x + clearance_radius, center_y, z_start), "rapid")
 
     cut_time = sum(
         math.dist(move.start, move.end) / move.feed_rate_mm_min * 60.0
-        for move in moves
-        if move.motion == "cut"
+        for move in moves if move.motion == "cut"
     )
     rapid_length = sum(
         math.dist(move.start, move.end) for move in moves if move.motion == "rapid"
     )
     estimated = cut_time + rapid_length / rapid_rate_mm_min * 60.0
-    return ToolpathResult(
-        name=(
-            "Наружное продольное точение с чистовым проходом — геометрический preview"
-            if finish_pass_required else "Наружное продольное точение — геометрический preview"
+    is_tapered = not math.isclose(
+        target_front_radius, target_rear_radius, rel_tol=0.0, abs_tol=1e-9
+    )
+    pass_levels = tuple(
+        (front_radius + rear_radius) / 2.0
+        for front_radius, rear_radius in pass_radius_pairs
+    )
+    name = (
+        "Наружное коническое точение OD"
+        if is_tapered else "Наружное продольное точение"
+    )
+    if finish_pass_required:
+        name += " с чистовым проходом"
+    name += " — геометрический preview"
+    warnings = [
+        (
+            "Построен линейный конический профиль OD между передним и задним торцами."
+            if is_tapered
+            else "Это только геометрический preview продольного наружного точения по оси Z."
         ),
+        *(
+            (f"Добавлен отдельный чистовой проход с радиальным припуском {finish_allowance_mm:.3f} мм "
+             f"на обоих торцах и подачей {finish_feed:.1f} мм/мин.",)
+            if finish_pass_required else ()
+        ),
+        (
+            "Траектория содержит диагональные XZ проходы; текущий общий FANUC turning preview их не поддерживает, поэтому NC-экспорт остаётся заблокированным."
+            if is_tapered
+            else "Прямолинейный OD-профиль использует отдельные осевые проходы."
+        ),
+        "X в preview задан как радиус; диаметр и формат оси X для ЧПУ здесь не формируются.",
+        "Радиус вершины и ориентация резца, державка, револьвер и коррекция инструмента не моделируются.",
+        "Не моделируются патрон, кулачки, задняя бабка, отрезная зона и кинематика станка.",
+        "Эта функция формирует только геометрическую траекторию. Не использовать без проверки на конкретном станке.",
+    ]
+    return ToolpathResult(
+        name=name,
         moves=tuple(moves),
-        pass_levels_mm=radii,
-        lane_count=len(radii),
+        pass_levels_mm=pass_levels,
+        lane_count=len(pass_radius_pairs),
         stepover_mm=rough_step,
         estimated_time_seconds=estimated,
-        warnings=(
-            "Это только геометрический preview продольного наружного точения по оси Z.",
-            *(
-                (f"Добавлен отдельный чистовой проход с радиальным припуском {finish_allowance_mm:.3f} мм "
-                 f"и подачей {finish_feed:.1f} мм/мин.",)
-                if finish_pass_required else ()
-            ),
-            "X в preview задан как радиус; диаметр и формат оси X для ЧПУ здесь не формируются.",
-            "Радиус вершины и ориентация резца, державка, револьвер и коррекция инструмента не моделируются.",
-            "Не моделируются патрон, кулачки, задняя бабка, отрезная зона и кинематика станка.",
-            "Эта функция формирует только геометрическую траекторию; ограниченный FANUC NC preview создаётся отдельным постпроцессором. Не использовать без проверки на конкретном станке.",
-        ),
+        warnings=tuple(warnings),
     )
+
 
 
 def generate_facing_turning_preview(
