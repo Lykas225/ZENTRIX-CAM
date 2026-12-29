@@ -6,7 +6,7 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 
 - PySide6 desktop interface with a Fusion-inspired project browser, 3D model viewport, operation history and parameter panel.
 - Import of STL, STEP/STP and IGES/IGS geometry.
-- Experimental Inventor IPT conversion through Autodesk Inventor automation installed on the same PC. Native IAM assembly import is not implemented yet.
+- Experimental Inventor IPT conversion through Autodesk Inventor automation installed and activated on the same Windows PC. The original part is not modified; a temporary STEP copy is triangulated and removed after import. If the IPT is already open in Inventor, ZENTRIX reuses that document and leaves it open. Native IAM assembly import is not implemented yet.
 - Rectangular and cylindrical stock envelopes, basic WCS/G54 origin placement.
 - Tool, material and machine preset catalogues with estimated cutting data.
 - 3-axis facing preview.
@@ -18,6 +18,19 @@ ZENTRIX CAM is an actively developed desktop CAM project. It is not a finished o
 - A generic two-axis FANUC turning NC preview for OD, facing, limited ID boring and one-position OD grooving using the two-block G75 cycle. G75 export requires a GROOVING insert whose cutting width matches the entered groove width, plus an explicitly selected CNC least-input-increment for the integer P address. Multiple ordered operations can be combined only when they use the same physical turning tool and shared T/geometry offset; transitions retract beyond the stock envelope. Diameter X, G54 Z and mandatory M00 pauses are emitted. It remains a non-production preview.
 - Generic FANUC-style 3-axis milling NC preview: linear G0/G1 for milling paths, G81 for direct drilling and G83 with full retract for manually configured peck drilling. Drilling cycles use G98 return to the initial safe plane and are checked against the saved rectangular or circular PCD pattern and calculated toolpath before export. These are limited generic cycle formats, not machine-verified postprocessors.
 - Discrete height-field display of remaining rectangular stock for flat-end-mill facing, pocket and slot previews, plus rectangular and circular PCD drilling-pattern previews using an idealized conical drill tip; the included angle is configurable per drilling operation (118° by default). An axisymmetric radial/axial remaining-stock profile is available for OD, facing and ID turning previews. None is a full B-rep stock-removal or machine simulation.
+
+## CAD import requirements
+
+STEP/STP, IGES/IGS and STL are read directly by the bundled geometry libraries.
+Inventor IPT import is an optional Windows bridge: Autodesk Inventor must
+already be installed, activated and registered with Windows COM on the same PC.
+ZENTRIX does not bundle or install Inventor. It asks Inventor's STEP translator
+to create a temporary STEP copy, reads that copy, and removes the temporary
+folder. The original IPT file is never written by the importer. When the part
+is already open in Inventor, the importer reuses the open document and does not
+close it. If Inventor or its STEP translator is unavailable, IPT import fails
+with a clear error; STEP/STL/IGES import remains independent of Inventor.
+Native Inventor IAM assembly import is not implemented.
 
 ## Important limits
 

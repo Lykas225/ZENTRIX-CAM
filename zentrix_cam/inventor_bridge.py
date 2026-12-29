@@ -1,8 +1,47 @@
+import os
 from pathlib import Path
 
 
 _STEP_TRANSLATOR_ID = "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
 _FILE_BROWSE_IO = 13059
+
+
+
+def _normalized_document_path(path: str | Path) -> str:
+    return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
+def _find_open_document(documents, source_path: str | Path):
+    """Find an already-open Inventor document without changing its state."""
+    try:
+        count = int(documents.Count)
+    except Exception as exc:
+        raise RuntimeError(
+            "Не удалось безопасно проверить список открытых документов Inventor."
+        ) from exc
+
+    source_key = _normalized_document_path(source_path)
+    for index in range(1, count + 1):
+        try:
+            candidate = documents.Item(index)
+            candidate_path = str(candidate.FullFileName or "")
+        except Exception:
+            continue
+        if candidate_path and _normalized_document_path(candidate_path) == source_key:
+            return candidate
+    return None
+
+
+def _open_or_reuse_document(documents, source_path: str | Path):
+    """Return (document, opened_by_this_import) for safe Inventor cleanup."""
+    existing = _find_open_document(documents, source_path)
+    if existing is not None:
+        return existing, False
+
+    document = documents.Open(str(source_path), False)
+    if document is None:
+        raise RuntimeError("Autodesk Inventor не вернул открытый IPT-документ.")
+    return document, True
 
 
 def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Path:
@@ -12,8 +51,6 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
     Autodesk Inventor must be installed and activated on this Windows computer.
     The original IPT file is opened invisibly and is never modified.
     """
-    import os
-
     if os.name != "nt":
         raise RuntimeError("Импорт IPT через Autodesk Inventor доступен только в Windows.")
 
@@ -36,6 +73,7 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
 
     com_initialized = False
     document = None
+    opened_by_bridge = False
 
     try:
         pythoncom.CoInitialize()
@@ -54,7 +92,9 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
                     "движок Autodesk."
                 ) from exc
 
-        document = inventor.Documents.Open(str(source), False)
+        document, opened_by_bridge = _open_or_reuse_document(
+            inventor.Documents, source
+        )
 
         translator = inventor.ApplicationAddIns.ItemById(_STEP_TRANSLATOR_ID)
         if translator is None:
@@ -85,9 +125,9 @@ def convert_ipt_to_step(source_path: str | Path, target_path: str | Path) -> Pat
             f"Проверьте файл и наличие всех связанных компонентов. Подробности: {exc}"
         ) from exc
     finally:
-        if document is not None:
+        if document is not None and opened_by_bridge:
             try:
-                # SkipSave=True closes only the document opened by this import.
+                # SkipSave=True is safe only for the temporary document opened here.
                 document.Close(True)
             except Exception:
                 pass
