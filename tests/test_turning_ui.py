@@ -32,6 +32,7 @@ def make_lathe_controls():
         "turning_groove_width": 3.0,
         "turning_groove_count": 1.0,
         "turning_groove_pitch": 8.0,
+        "turning_parting_start": 15.0,
         "turning_thread_pitch": 1.5,
         "turning_thread_length": 20.0,
         "turning_thread_min_depth": 0.05,
@@ -51,6 +52,7 @@ def make_lathe_controls():
     strategy.addItem("Facing", "turning_facing")
     strategy.addItem("Grooving", "turning_grooving")
     strategy.addItem("Threading", "turning_threading")
+    strategy.addItem("Parting", "turning_parting")
     face = QComboBox()
     face.addItem("Front", "front")
     face.addItem("Back", "back")
@@ -1393,3 +1395,30 @@ def test_threading_operation_parameters_are_captured_and_restored(qapp):
     assert instance.turning_thread_pitch.value() == pytest.approx(1.5)
     assert instance.turning_thread_length.value() == pytest.approx(20.0)
     assert instance.turning_g76_input_increment.currentData() == pytest.approx(0.001)
+
+
+def test_parting_parameters_are_captured_and_restored(qapp):
+    machine, controls = make_lathe_controls()
+    strategy = controls["turning_strategy_combo"]
+    strategy.setCurrentIndex(strategy.findData("turning_parting"))
+    tool_combo = QComboBox()
+    tool_combo.addItem("Generic PARTING 2 mm", "turn_parting_2mm")
+    instance = SimpleNamespace(
+        machine_type=machine,
+        turning_form_tool_combo=tool_combo,
+        available_turning_tools=lambda: TURNING_TOOL_LIBRARY,
+        **controls,
+    )
+
+    captured = MainWindow.capture_operation_parameters(instance)
+    assert captured["turning_strategy"] == "turning_parting"
+    assert captured["parting_start_from_front_mm"] == pytest.approx(15.0)
+    assert captured["parting_width_mm"] == pytest.approx(2.0)
+    operation = make_operation_record(
+        "turning_parting", captured, "turn_parting_2mm",
+        "Отрезка 2 мм", "parting-ui-1",
+    )
+
+    MainWindow.apply_operation_parameters(instance, operation)
+    assert strategy.currentData() == "turning_parting"
+    assert instance.turning_parting_start.value() == pytest.approx(15.0)

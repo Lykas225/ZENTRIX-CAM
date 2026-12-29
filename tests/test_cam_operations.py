@@ -223,3 +223,42 @@ def test_external_thread_operation_record_is_serializable_and_duplicateable():
     assert restored["parameters"]["g76_input_increment_mm"] == pytest.approx(0.001)
     assert duplicate["id"] != restored["id"]
     assert duplicate["parameters"] == restored["parameters"]
+
+
+def test_parting_operation_record_round_trips_and_rejects_missing_or_invalid_width():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    parameters = {
+        "parting_start_from_front_mm": 4.0,
+        "parting_width_mm": 2.0,
+        "radial_depth_per_pass_mm": 0.5,
+        "feed_rate_mm_min": 180.0,
+        "spindle_rpm": 900,
+        "safe_clearance_mm": 5.0,
+        "turning_strategy": "turning_parting",
+        "turning_tool_id": "turn_parting_2mm",
+    }
+    original = make_operation_record(
+        "turning_parting", parameters, "turn_parting_2mm",
+        "Отрезка 2 мм", "parting-record-1",
+    )
+    restored = normalize_operation_records([original])[0]
+    duplicate = duplicate_operation_record(restored)
+    assert restored["operation_type"] == "turning_parting"
+    assert restored["strategy"] == "od_parting"
+    assert restored["parameters"]["parting_width_mm"] == pytest.approx(2.0)
+    assert duplicate["id"] != restored["id"]
+    assert duplicate["parameters"] == restored["parameters"]
+
+    with pytest.raises(ValueError, match="ширину"):
+        make_operation_record(
+            "turning_parting",
+            {key: value for key, value in parameters.items() if key != "parting_width_mm"},
+            "turn_parting_2mm",
+        )
+    with pytest.raises(ValueError, match="диапазоне"):
+        make_operation_record(
+            "turning_parting",
+            {**parameters, "parting_width_mm": 0.0},
+            "turn_parting_2mm",
+        )

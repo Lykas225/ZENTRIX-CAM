@@ -16,7 +16,8 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 
 _TOL = 1e-7
-_SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"}
+_SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_parting"}
+_PARTING_CORE_RADIUS_MM = 0.0002
 
 
 @dataclass(frozen=True)
@@ -299,6 +300,59 @@ def simulate_turning_stock_sequence(
                     cut_count += 1
                 continue
 
+            if operation_type == "turning_parting":
+                raw_start = operation_parameters.get("parting_start_from_front_mm")
+                raw_width = operation_parameters.get("parting_width_mm")
+                if (
+                    isinstance(raw_start, bool) or not isinstance(raw_start, (int, float))
+                    or isinstance(raw_width, bool) or not isinstance(raw_width, (int, float))
+                ):
+                    raise ValueError(
+                        f"Операция {operation_index}: для отрезки задайте осевой отступ и ширину инструмента."
+                    )
+                try:
+                    parting_start = float(raw_start)
+                    parting_width = float(raw_width)
+                except (OverflowError, TypeError, ValueError):
+                    raise ValueError(f"Операция {operation_index}: параметры отрезки некорректны.") from None
+                if (
+                    not math.isfinite(parting_start) or not math.isfinite(parting_width)
+                    or parting_start < 0 or parting_width <= 0
+                    or parting_start + parting_width > model_zmax - model_zmin + _TOL
+                ):
+                    raise ValueError(
+                        f"Операция {operation_index}: отрезная полоса выходит за осевую длину CAD-модели."
+                    )
+                band_low = model_zmin + parting_start
+                band_high = band_low + parting_width
+                band_center = (band_low + band_high) / 2.0
+                parting_mask = (
+                    (z_values >= band_low - _TOL)
+                    & (z_values <= band_high + _TOL)
+                )
+                if not np.any(parting_mask):
+                    parting_mask[int(np.argmin(np.abs(z_values - band_center)))] = True
+                start_radius = sx - center_x
+                end_radius = ex - center_x
+                if (
+                    abs(dz) > _TOL or dx >= -_TOL
+                    or abs((sz + ez) / 2.0 - band_center) > 1e-5
+                    or abs(start_radius - stock_radius) > 1e-5
+                    or end_radius < -_TOL or end_radius >= stock_radius
+                ):
+                    raise ValueError(
+                        f"Операция {operation_index}, движение {move_index}: "
+                        "отрезка должна быть радиальным проходом от наружного диаметра к осевой линии на заданной позиции."
+                    )
+                outer[parting_mask] = np.minimum(
+                    outer[parting_mask],
+                    max(_PARTING_CORE_RADIUS_MM, max(0.0, end_radius)),
+                )
+                # A full radial cutoff removes any pre-existing bore wall in the band too.
+                inner[parting_mask] = 0.0
+                cut_count += 1
+                continue
+
             if operation_type == "turning_od":
                 if abs(dx) > _TOL or abs(dz) <= _TOL:
                     continue
@@ -384,6 +438,7 @@ def simulate_turning_stock_sequence(
             "Не моделируются радиус вершины пластины, державка, револьвер, патрон, кулачки, задняя бабка и кинематика станка.",
             "Ширина наружной канавки берётся из ручного параметра; режущая кромка не моделируется.",
             "Резьба показывается осесимметрично по диаметру впадин; винтовая поверхность и шаг витка геометрически не моделируются.",
+            "Отрезная полоса отображается как осесимметричный зазор с микроскопическим остаточным центром; отделённая деталь не моделируется как отдельное тело.",
             "Это визуализация снятия материала, а не непрерывная проверка столкновений или безопасный машинный симулятор.",
         ),
     )

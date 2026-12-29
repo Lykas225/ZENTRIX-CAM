@@ -9,6 +9,7 @@ from zentrix_cam.turning_operations import (
     generate_od_roughing_preview,
     generate_id_boring_preview,
     generate_od_threading_preview,
+    generate_od_parting_preview,
 )
 
 
@@ -483,3 +484,58 @@ def test_external_metric_thread_preview_rejects_invalid_dimensions_and_feeds(fie
     options[field] = value
     with pytest.raises(ValueError, match=message):
         generate_od_threading_preview(threading_stock(), **options)
+
+
+def make_od_parting(**overrides):
+    options = {
+        "parting_start_from_front_mm": 5.0,
+        "parting_width_mm": 2.0,
+        "radial_depth_per_pass_mm": 2.5,
+        "feed_rate_mm_min": 180.0,
+        "rapid_rate_mm_min": 6000.0,
+        "safe_clearance_mm": 5.0,
+        "max_feed_mm_min": 3000.0,
+        "spindle_rpm": 900,
+        "max_spindle_rpm": 4000,
+    }
+    options.update(overrides)
+    return generate_od_parting_preview(cylindrical_stock(), **options)
+
+
+def test_od_parting_preview_generates_radial_passes_to_centreline():
+    stock = cylindrical_stock()
+    result = make_od_parting()
+    stock_radius = stock.dimensions[0] / 2.0
+    cut_center_z = stock.model_bounds[4] + 6.0
+    cuts = [move for move in result.moves if move.motion == "cut"]
+
+    assert result.name.startswith("Наружная отрезка")
+    assert result.lane_count == len(result.pass_levels_mm) == len(cuts)
+    assert result.pass_levels_mm[-1] == pytest.approx(0.0)
+    assert len(cuts) == result.lane_count
+    assert all(move.start[0] == pytest.approx(stock.center[0] + stock_radius) for move in cuts)
+    assert cuts[-1].end[0] == pytest.approx(stock.center[0])
+    assert all(move.start[2] == pytest.approx(cut_center_z) for move in cuts)
+    assert all(move.end[2] == pytest.approx(cut_center_z) for move in cuts)
+    assert result.moves[0].start[2] < stock.model_bounds[4]
+    assert result.moves[-1].end[2] < stock.model_bounds[4]
+    assert result.estimated_time_seconds > 0
+    assert all(before.end == pytest.approx(after.start) for before, after in zip(result.moves, result.moves[1:]))
+    assert any("preview-only" in warning for warning in result.warnings)
+    assert any("отдельное тело" in warning for warning in result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("parting_start_from_front_mm", -0.1, "не может быть отрицательным"),
+        ("parting_width_mm", 0.0, "ширина отрезного инструмента"),
+        ("parting_start_from_front_mm", 39.0, "выходит за длину CAD-модели"),
+        ("radial_depth_per_pass_mm", 0.0, "должны быть больше нуля"),
+        ("feed_rate_mm_min", 3001.0, "превышает ограничение станка"),
+        ("spindle_rpm", 4001, "Обороты превышают ограничение"),
+    ],
+)
+def test_od_parting_preview_rejects_invalid_axial_and_cutting_parameters(field, value, message):
+    with pytest.raises(ValueError, match=message):
+        make_od_parting(**{field: value})

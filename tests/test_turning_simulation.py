@@ -7,7 +7,7 @@ import pytest
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
-from zentrix_cam.turning_operations import generate_od_threading_preview
+from zentrix_cam.turning_operations import generate_od_threading_preview, generate_od_parting_preview
 
 
 def cylindrical_stock():
@@ -289,3 +289,40 @@ def test_threading_simulation_uses_root_diameter_for_the_configured_axial_band()
     assert result.removed_volume_mm3 > 0
     assert result.mesh.n_cells > 0
     assert any("винтовая поверхность" in warning for warning in result.warnings)
+
+
+def test_parting_simulation_removes_material_only_inside_cutoff_band():
+    stock = cylindrical_stock()
+    stock_radius = stock.dimensions[0] / 2.0
+    path = generate_od_parting_preview(
+        stock,
+        parting_start_from_front_mm=5.0,
+        parting_width_mm=2.0,
+        radial_depth_per_pass_mm=3.0,
+        feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=3000.0,
+        spindle_rpm=900,
+        max_spindle_rpm=4000,
+    )
+    result = simulate_turning_stock_sequence(
+        stock,
+        [(path, "turning_parting", {
+            "parting_start_from_front_mm": 5.0,
+            "parting_width_mm": 2.0,
+        })],
+        resolution_mm=0.25,
+    )
+    low = stock.model_bounds[4] + 5.0
+    high = low + 2.0
+    band = (
+        (result.z_values_mm >= low - 1e-9)
+        & (result.z_values_mm <= high + 1e-9)
+    )
+    outside = ~band
+    assert np.min(result.outer_radius_mm[band]) == pytest.approx(0.0002)
+    assert np.min(result.outer_radius_mm[outside]) == pytest.approx(stock_radius)
+    assert result.removed_volume_mm3 > 0
+    assert result.mesh.n_cells > 0
+    assert any("отделённая деталь" in warning for warning in result.warnings)

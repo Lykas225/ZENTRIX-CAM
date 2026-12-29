@@ -87,11 +87,12 @@ from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
 from zentrix_cam.turning_operations import (
     generate_od_roughing_preview, generate_facing_turning_preview,
     generate_id_boring_preview, generate_od_grooving_preview,
-    generate_od_threading_preview,
+    generate_od_threading_preview, generate_od_parting_preview,
 )
 from zentrix_cam.turning_tools import (
     TURNING_TOOL_LIBRARY, normalize_custom_turning_tools, turning_tool_to_record,
     validate_turning_tool_limits, validate_grooving_tool, validate_threading_tool,
+    validate_parting_tool,
 )
 from zentrix_cam.turning_tool_dialog import TurningToolDialog
 from zentrix_cam.fanuc_turning_post import (
@@ -856,6 +857,7 @@ class MainWindow(QMainWindow):
         self.turning_strategy_combo.addItem("Внутреннее растачивание ID", "turning_id")
         self.turning_strategy_combo.addItem("Наружная радиальная канавка", "turning_grooving")
         self.turning_strategy_combo.addItem("Наружная метрическая резьба ISO 60°", "turning_threading")
+        self.turning_strategy_combo.addItem("Отрезка · preview only (без NC)", "turning_parting")
         self.turning_face_combo = QComboBox()
         self.turning_face_combo.addItem("Передний торец (Z−)", "front")
         self.turning_face_combo.addItem("Задний торец (Z+)", "back")
@@ -879,6 +881,8 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Ширина канавки:", self.turning_groove_width)
         turning_form.addRow("Количество канавок:", self.turning_groove_count)
         turning_form.addRow("Шаг между центрами канавок:", self.turning_groove_pitch)
+        self.turning_parting_start = self.make_spin(0.0, 100000.0, 15.0, 1.0, 3, " мм")
+        turning_form.addRow("Отступ отрезки от переднего торца:", self.turning_parting_start)
         self.turning_thread_pitch = self.make_spin(0.1, 100.0, 1.5, 0.1, 3, " мм")
         self.turning_thread_length = self.make_spin(0.1, 100000.0, 20.0, 1.0, 3, " мм")
         self.turning_thread_min_depth = self.make_spin(0.001, 10.0, 0.05, 0.01, 3, " мм")
@@ -931,8 +935,8 @@ class MainWindow(QMainWindow):
         turning_form.addRow("Осевой/радиальный зазор:", self.turning_clearance)
         self.turning_capability_note = QLabel(
             "OD поддерживает черновые проходы и отдельный чистовой проход с радиальным припуском и своей подачей. "
-            "Доступны ограниченные ID, торцевание и геометрический preview наружной канавки. "
-            "FANUC preview поддерживает наружную канавку G75 и метрическую наружную резьбу G76 с отдельной резьбовой пластиной. "
+            "Доступны ограниченные ID, торцевание, наружная канавка G75 и геометрический preview отрезки отдельной PARTING-пластиной. "
+            "Отрезка остаётся preview-only и не формирует NC. FANUC preview также поддерживает метрическую наружную резьбу G76 с отдельной резьбовой пластиной. "
             "Для G76 задаются шаг, длина и шаг ввода P/Q. Двухстрочный формат является универсальным предположением, "
             "не подтверждённым для конкретной модели ЧПУ; геометрия пластины, патрон и кинематика не моделируются."
         )
@@ -946,6 +950,7 @@ class MainWindow(QMainWindow):
             self.turning_initial_bore, self.turning_bore_depth,
             self.turning_groove_start, self.turning_groove_width,
             self.turning_groove_count, self.turning_groove_pitch,
+            self.turning_parting_start,
             self.turning_g75_input_increment, self.turning_g75_return,
             self.turning_thread_pitch, self.turning_thread_length,
             self.turning_thread_min_depth, self.turning_thread_finishing_passes,
@@ -1220,7 +1225,7 @@ class MainWindow(QMainWindow):
             return
         old_record = self.operation_records[index]
         try:
-            if old_record["operation_type"] in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"}:
+            if old_record["operation_type"] in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_parting"}:
                 if self.machine_type.currentData() != "lathe":
                     raise ValueError("Для изменения токарной операции выберите токарный станок.")
                 turning_combo = getattr(self, "turning_form_tool_combo", None)
@@ -1235,7 +1240,7 @@ class MainWindow(QMainWindow):
                     strategy_combo.currentData() if strategy_combo is not None
                     else old_record["operation_type"]
                 ) or old_record["operation_type"]
-                if turning_operation_type not in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"}:
+                if turning_operation_type not in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_parting"}:
                     raise ValueError("Выберите поддерживаемую токарную стратегию.")
                 turning_parameters = dict(self.capture_operation_parameters())
                 turning_parameters["turning_tool_id"] = turning_tool_id
@@ -1410,6 +1415,7 @@ class MainWindow(QMainWindow):
         is_id = strategy == "turning_id"
         is_grooving = strategy == "turning_grooving"
         is_threading = strategy == "turning_threading"
+        is_parting = strategy == "turning_parting"
         is_od = strategy == "turning_od"
         if is_id:
             selected_tool_id = self.turning_form_tool_combo.currentData()
@@ -1438,15 +1444,48 @@ class MainWindow(QMainWindow):
                     thread_index = self.turning_form_tool_combo.findData(thread_tool_id)
                     if thread_index >= 0:
                         self.turning_form_tool_combo.setCurrentIndex(thread_index)
-        elif self.turning_form_tool_combo.currentData() == "turn_ccmt_boring_right":
-            od_index = self.turning_form_tool_combo.findData("turn_cnmg_right")
-            if od_index >= 0:
-                self.turning_form_tool_combo.setCurrentIndex(od_index)
-        for widget in (self.turning_target_diameter, self.turning_radial_step):
-            widget.setVisible(not is_facing)
-            label = self.turning_operation_group.layout().labelForField(widget)
-            if label is not None:
-                label.setVisible(not is_facing)
+        elif is_grooving:
+            current_tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())
+            if current_tool is None or current_tool.insert_shape != "GROOVING":
+                grooving_tool_id = next(
+                    (tool_id for tool_id, tool in self.available_turning_tools().items()
+                     if tool.insert_shape == "GROOVING"),
+                    None,
+                )
+                if grooving_tool_id is not None:
+                    grooving_index = self.turning_form_tool_combo.findData(grooving_tool_id)
+                    if grooving_index >= 0:
+                        self.turning_form_tool_combo.setCurrentIndex(grooving_index)
+        elif is_parting:
+            current_tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())
+            if current_tool is None or current_tool.insert_shape != "PARTING":
+                parting_tool_id = next(
+                    (tool_id for tool_id, tool in self.available_turning_tools().items()
+                     if tool.insert_shape == "PARTING"),
+                    None,
+                )
+                if parting_tool_id is not None:
+                    parting_index = self.turning_form_tool_combo.findData(parting_tool_id)
+                    if parting_index >= 0:
+                        self.turning_form_tool_combo.setCurrentIndex(parting_index)
+        else:
+            current_tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())
+            if current_tool is not None and current_tool.insert_shape in {"THREADING", "GROOVING", "PARTING"}:
+                fallback_index = self.turning_form_tool_combo.findData("turn_cnmg_right")
+                if fallback_index >= 0:
+                    self.turning_form_tool_combo.setCurrentIndex(fallback_index)
+            elif self.turning_form_tool_combo.currentData() == "turn_ccmt_boring_right":
+                od_index = self.turning_form_tool_combo.findData("turn_cnmg_right")
+                if od_index >= 0:
+                    self.turning_form_tool_combo.setCurrentIndex(od_index)
+        self.turning_target_diameter.setVisible(not is_facing and not is_parting)
+        target_label = self.turning_operation_group.layout().labelForField(self.turning_target_diameter)
+        if target_label is not None:
+            target_label.setVisible(not is_facing and not is_parting)
+        self.turning_radial_step.setVisible(not is_facing)
+        radial_label = self.turning_operation_group.layout().labelForField(self.turning_radial_step)
+        if radial_label is not None:
+            radial_label.setVisible(not is_facing)
         for widget in (
             getattr(self, "turning_finish_allowance", None),
             getattr(self, "turning_finish_feed", None),
@@ -1487,6 +1526,13 @@ class MainWindow(QMainWindow):
             label = self.turning_operation_group.layout().labelForField(widget)
             if label is not None:
                 label.setVisible(is_grooving)
+        for attribute in ("turning_parting_start",):
+            widget = getattr(self, attribute, None)
+            if widget is not None:
+                widget.setVisible(is_parting)
+                label = self.turning_operation_group.layout().labelForField(widget)
+                if label is not None:
+                    label.setVisible(is_parting)
         for attribute in (
             "turning_thread_pitch", "turning_thread_length",
             "turning_thread_min_depth", "turning_thread_finishing_passes",
@@ -1747,7 +1793,7 @@ class MainWindow(QMainWindow):
             None,
         )
         if selected_record and selected_record.get("operation_type") in {
-            "turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"
+            "turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_parting"
         }:
             QMessageBox.information(
                 self,
@@ -1862,7 +1908,7 @@ class MainWindow(QMainWindow):
                 None,
             )
             if selected_record and selected_record.get("operation_type") in {
-                "turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"
+                "turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_parting"
             }:
                 turning_tool = self.available_turning_tools().get(
                     selected_record.get("tool_id")
@@ -2585,7 +2631,7 @@ class MainWindow(QMainWindow):
                 "и геометрический preview наружной канавки. Ширина канавки задаётся вручную; "
                 "FANUC NC preview её пока не поддерживает. "
                 "Работа выполняется по одной операции с одним инструментом и корректором. "
-                "Фрезерные инструменты и стратегии скрыты. Отрезка и резьба ещё не реализованы."
+                "Фрезерные инструменты и стратегии скрыты. Отрезка доступна только как preview без NC; G76 остаётся общим предварительным форматом и требует сверки с руководством ЧПУ."
             )
         elif mill_turn_selected:
             message = (
@@ -3111,6 +3157,8 @@ class MainWindow(QMainWindow):
                     turning_tool, spindle_rpm=turning_rpm,
                     feed_rate_mm_min=self.turning_thread_pitch.value() * turning_rpm,
                 )
+            elif operation_type == "turning_parting":
+                validate_parting_tool(turning_tool)
             common_limits = {
                 "feed_rate_mm_min": turning_feed,
                 "rapid_rate_mm_min": machine.rapid_rate_mm_min,
@@ -3159,6 +3207,14 @@ class MainWindow(QMainWindow):
                     finishing_passes=int(self.turning_thread_finishing_passes.value()),
                     **common_limits,
                 )
+            elif operation_type == "turning_parting":
+                self.toolpath_result = generate_od_parting_preview(
+                    self.stock_result,
+                    parting_start_from_front_mm=self.turning_parting_start.value(),
+                    parting_width_mm=turning_tool.cutting_width_mm,
+                    radial_depth_per_pass_mm=self.turning_radial_step.value(),
+                    **common_limits,
+                )
             elif operation_type == "turning_facing":
                 face_combo = getattr(self, "turning_face_combo", None)
                 face = face_combo.currentData() if face_combo is not None else "front"
@@ -3185,7 +3241,7 @@ class MainWindow(QMainWindow):
             self.stock_simulation_result = None
             self.turning_simulation_result = None
             if any(
-                record.get("operation_type") not in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"}
+                record.get("operation_type") not in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_parting"}
                 for record in self.operation_records
             ):
                 raise ValueError(
@@ -3248,6 +3304,8 @@ class MainWindow(QMainWindow):
                     if operation_type == "turning_grooving" else
                     f"Резьба ISO 60°: шаг {self.turning_thread_pitch.value():.3f} мм; длина {self.turning_thread_length.value():.3f} мм; расчётный диаметр впадин {self.turning_target_diameter.value() - 1.22687 * self.turning_thread_pitch.value():.3f} мм\n"
                     if operation_type == "turning_threading" else
+                    f"Отрезка: отступ {self.turning_parting_start.value():.3f} мм; ширина {turning_tool.cutting_width_mm:.3f} мм; проход до осевой линии (preview only)\n"
+                    if operation_type == "turning_parting" else
                     f"Сторона: {self.turning_face_combo.currentText()}\n"
                 )
                 + turning_simulation_summary
@@ -3509,7 +3567,7 @@ class MainWindow(QMainWindow):
         if record.get("operation_type") not in supported_types:
             QMessageBox.warning(
                 self, "Неподдерживаемая операция",
-                "Токарный FANUC preview поддерживает OD, торцевание, ограниченное ID, канавки G75 и отдельную наружную резьбу G76.",
+                "Токарный FANUC preview поддерживает OD, торцевание, ограниченное ID, канавки G75 и отдельную наружную резьбу G76. Отрезка доступна только в геометрическом preview и намеренно исключена из NC-экспорта.",
             )
             return
 
@@ -4055,6 +4113,14 @@ class MainWindow(QMainWindow):
                     parameters["g75_input_increment_mm"] = float(increment)
                 return_spin = getattr(self, "turning_g75_return", None)
                 parameters["g75_return_mm"] = return_spin.value() if return_spin is not None else 0.5
+            if parameters["turning_strategy"] == "turning_parting":
+                parameters["parting_start_from_front_mm"] = getattr(self, "turning_parting_start").value()
+                tool_catalog_getter = getattr(self, "available_turning_tools", None)
+                tool_catalog = tool_catalog_getter() if callable(tool_catalog_getter) else TURNING_TOOL_LIBRARY
+                selected_parting_tool = tool_catalog.get(parameters["turning_tool_id"])
+                if selected_parting_tool is None or selected_parting_tool.insert_shape != "PARTING":
+                    raise ValueError("Для отрезки выберите отдельную PARTING-пластину.")
+                parameters["parting_width_mm"] = float(selected_parting_tool.cutting_width_mm)
             if parameters["turning_strategy"] == "turning_threading":
                 parameters["thread_pitch_mm"] = getattr(self, "turning_thread_pitch").value()
                 parameters["thread_length_mm"] = getattr(self, "turning_thread_length").value()
@@ -4111,7 +4177,7 @@ class MainWindow(QMainWindow):
     def apply_operation_parameters(self, operation):
         """Restore strategy, tool and parameter values from a saved record."""
         operation_type = operation["operation_type"]
-        if operation_type in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading"}:
+        if operation_type in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_parting"}:
             parameters = operation.get("parameters", {})
             controls = {
                 "target_diameter_mm": self.turning_target_diameter,
@@ -4123,6 +4189,7 @@ class MainWindow(QMainWindow):
                 "feed_rate_mm_min": self.turning_feed,
                 "spindle_rpm": self.turning_rpm,
                 "safe_clearance_mm": self.turning_clearance,
+                "parting_start_from_front_mm": getattr(self, "turning_parting_start", None),
             }
             turning_defaults = {
                 "target_diameter_mm": 30.0,
@@ -4140,6 +4207,7 @@ class MainWindow(QMainWindow):
                 "thread_length_mm": 20.0,
                 "thread_min_cut_depth_mm": 0.05,
                 "thread_finishing_passes": 2,
+                "parting_start_from_front_mm": 15.0,
                 "feed_rate_mm_min": 200.0,
                 "spindle_rpm": 1000,
                 "safe_clearance_mm": 5.0,

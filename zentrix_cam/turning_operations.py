@@ -658,3 +658,117 @@ def generate_od_threading_preview(
             "Это визуализация материала, а не проверка столкновений или безопасный машинный симулятор.",
         ),
     )
+
+
+def generate_od_parting_preview(
+    stock, *,
+    parting_start_from_front_mm: float,
+    parting_width_mm: float,
+    radial_depth_per_pass_mm: float,
+    feed_rate_mm_min: float,
+    rapid_rate_mm_min: float,
+    safe_clearance_mm: float,
+    max_feed_mm_min: float,
+    spindle_rpm: int,
+    max_spindle_rpm: int,
+) -> ToolpathResult:
+    """Create a preview-only radial OD parting path to a tiny centreline core."""
+    if stock is None or stock.kind != "cylinder":
+        raise ValueError("Для отрезки нужна цилиндрическая заготовка.")
+    values = (
+        parting_start_from_front_mm, parting_width_mm,
+        radial_depth_per_pass_mm, feed_rate_mm_min,
+        rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min,
+    )
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+        raise ValueError("Параметры отрезки должны быть числовыми значениями.")
+    try:
+        numeric = tuple(float(value) for value in values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Параметры отрезки должны быть конечными числами.") from None
+    if not all(math.isfinite(value) for value in numeric):
+        raise ValueError("Параметры отрезки должны быть конечными числами.")
+    if parting_start_from_front_mm < 0:
+        raise ValueError("Отступ отрезки от переднего торца не может быть отрицательным.")
+    if parting_width_mm <= 0:
+        raise ValueError("Ширина отрезного инструмента должна быть больше нуля.")
+    if min(radial_depth_per_pass_mm, feed_rate_mm_min, rapid_rate_mm_min,
+           safe_clearance_mm, max_feed_mm_min) <= 0:
+        raise ValueError("Глубина прохода, подачи и зазоры должны быть больше нуля.")
+    if feed_rate_mm_min > max_feed_mm_min:
+        raise ValueError(
+            f"Подача отрезки превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин)."
+        )
+    if isinstance(spindle_rpm, bool) or not isinstance(spindle_rpm, int):
+        raise ValueError("Обороты должны быть целым числом.")
+    if isinstance(max_spindle_rpm, bool) or not isinstance(max_spindle_rpm, int):
+        raise ValueError("Предел оборотов должен быть целым числом.")
+    if not 1 <= spindle_rpm <= max_spindle_rpm:
+        raise ValueError(f"Обороты превышают ограничение станка ({max_spindle_rpm} об/мин).")
+    try:
+        stock_radius = float(stock.dimensions[0]) / 2.0
+        center_x, center_y = float(stock.center[0]), float(stock.center[1])
+        model_zmin, model_zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
+        allowance = float(stock.allowance)
+    except (OverflowError, TypeError, ValueError, IndexError):
+        raise ValueError("Геометрия цилиндрической заготовки повреждена.") from None
+    if not all(math.isfinite(value) for value in (
+        stock_radius, center_x, center_y, model_zmin, model_zmax, allowance
+    )):
+        raise ValueError("Геометрия заготовки содержит некорректные значения.")
+    if stock_radius <= 0 or model_zmax <= model_zmin or allowance < 0:
+        raise ValueError("Геометрия цилиндрической заготовки некорректна.")
+    model_length = model_zmax - model_zmin
+    if parting_start_from_front_mm + parting_width_mm > model_length + 1e-9:
+        raise ValueError(
+            f"Позиция отрезки выходит за длину CAD-модели ({model_length:.3f} мм)."
+        )
+    pass_count = max(1, int(math.ceil(stock_radius / radial_depth_per_pass_mm)))
+    if pass_count > 10000:
+        raise ValueError("Слишком много радиальных проходов отрезки: увеличьте глубину за проход.")
+    radii = tuple(
+        max(0.0, stock_radius - radial_depth_per_pass_mm * index)
+        for index in range(1, pass_count + 1)
+    )
+    if not radii or radii[-1] > 1e-9:
+        radii = (*radii[:-1], 0.0)
+    cut_center_z = model_zmin + parting_start_from_front_mm + parting_width_mm / 2.0
+    approach_z = model_zmin - safe_clearance_mm
+    clearance_radius = stock_radius + safe_clearance_mm
+    current = (center_x + clearance_radius, center_y, approach_z)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(value) for value in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    for radius in radii:
+        add((center_x + clearance_radius, center_y, cut_center_z), "rapid")
+        add((center_x + stock_radius, center_y, cut_center_z), "rapid")
+        add((center_x + radius, center_y, cut_center_z), "cut", feed_rate_mm_min)
+        add((center_x + clearance_radius, center_y, cut_center_z), "rapid")
+    add((center_x + clearance_radius, center_y, approach_z), "rapid")
+    cut_length = sum(math.dist(move.start, move.end) for move in moves if move.motion == "cut")
+    rapid_length = sum(math.dist(move.start, move.end) for move in moves if move.motion == "rapid")
+    estimated = (
+        cut_length / feed_rate_mm_min * 60.0
+        + rapid_length / rapid_rate_mm_min * 60.0
+    )
+    return ToolpathResult(
+        name="Наружная отрезка — осевой preview до центра",
+        moves=tuple(moves),
+        pass_levels_mm=radii,
+        lane_count=len(radii),
+        stepover_mm=stock_radius / pass_count,
+        estimated_time_seconds=estimated,
+        warnings=(
+            f"Отрезка расположена на {parting_start_from_front_mm:.3f} мм от переднего торца; ширина инструмента {parting_width_mm:.3f} мм.",
+            "Показаны радиальные проходы до осевой линии; остаточный центр 0.2 мкм в симуляции оставлен для устойчивой сетки.",
+            "Операция является preview-only: отделённая деталь не создаётся как отдельное тело.",
+            "Державка, патрон, кулачки, задняя бабка, поддержка детали, стружкоотвод и кинематика станка не моделируются.",
+            "FANUC NC-экспорт для отрезки заблокирован; G-код не формируется.",
+            "Это визуализация материала, а не проверка столкновений или безопасный машинный симулятор.",
+        ),
+    )
