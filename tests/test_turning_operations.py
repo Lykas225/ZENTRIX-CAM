@@ -543,3 +543,20 @@ def test_od_taper_preview_rejects_protected_or_degenerate_profiles(start_diamete
             safe_clearance_mm=5.0, max_feed_mm_min=3000.0,
             spindle_rpm=900, max_spindle_rpm=4000,
         )
+
+
+def test_od_taper_clearance_stays_outside_shallow_end_passes_with_small_safe_gap():
+    stock = threading_stock()
+    result = generate_od_taper_preview(
+        stock, start_diameter_mm=21.0, end_diameter_mm=23.8,
+        radial_depth_per_pass_mm=0.5, feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0, safe_clearance_mm=0.1,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    assert len(cuts) == 9
+    for index in range(0, len(cuts), 3):
+        entry, diagonal, exit_move = cuts[index:index + 3]
+        assert entry.start[0] - stock.center[0] > stock.dimensions[0] / 2.0
+        assert exit_move.end[0] - stock.center[0] > stock.dimensions[0] / 2.0
+        assert exit_move.end[0] > exit_move.start[0]

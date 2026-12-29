@@ -740,7 +740,7 @@ def generate_od_taper_preview(
     if not math.isfinite(stock_zmin):
         raise ValueError("Передняя граница цилиндрической заготовки должна быть конечной.")
     safe_z = min(zmin, stock_zmin) - safe_clearance_mm
-    clearance_radius = stock_radius + safe_clearance_mm
+    clearance_radius = stock_radius + safe_clearance_mm + abs(start_radius - end_radius)
     current = (center_x + clearance_radius, center_y, safe_z)
     moves: list[ToolpathMove] = []
 

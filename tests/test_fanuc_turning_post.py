@@ -790,3 +790,23 @@ def test_fanuc_post_accepts_rising_external_taper_with_air_passes_at_rear_face()
     diagonal = [line for line in program.splitlines() if line.startswith("G01 X") and " Z" in line]
     assert len(diagonal) == 3
     assert diagonal[-1] == "G01 X22.5 Z42 F180"
+
+
+def test_fanuc_post_accepts_steep_taper_with_small_clearance_and_rear_air_passes():
+    _path, stock, origin = sample_taper()
+    path = generate_od_taper_preview(
+        stock, start_diameter_mm=21.0, end_diameter_mm=23.8,
+        radial_depth_per_pass_mm=0.5, feed_rate_mm_min=180.0,
+        rapid_rate_mm_min=6000.0, safe_clearance_mm=0.1,
+        max_feed_mm_min=3000.0, spindle_rpm=900, max_spindle_rpm=4000,
+    )
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin,
+        FanucTurningPostConfig(
+            operation_mode="turning_taper", spindle_rpm=900,
+            taper_start_diameter_mm=21.0, taper_end_diameter_mm=23.8,
+        ),
+    )
+    diagonal = [line for line in program.splitlines() if line.startswith("G01 X") and " Z" in line]
+    assert len(diagonal) == 3
+    assert diagonal[-1] == "G01 X23.8 Z42 F180"
