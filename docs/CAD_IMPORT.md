@@ -33,4 +33,5 @@ The IPT file is not saved or modified by this import operation. The temporary ST
 ## Automated checks
 
 - tests/test_cad_import.py verifies surface validation and the temporary STEP import lifecycle using a mocked Inventor export.
-- tests/test_inventor_bridge.py verifies reuse of an already-open document, opening a missing document invisibly, ownership-only cleanup, and fail-closed behavior when the open-document collection or an item cannot be inspected.
+- tests/test_inventor_bridge.py verifies normalized path matching, reuse, invisible open, ownership-only cleanup, and fail-closed behavior when the open-document collection or an item cannot be inspected.
+- tests/test_inventor_bridge_integration.py exercises the full mocked COM export path for an already-open document, an import-owned document, and STEP-export failures in both cases.
