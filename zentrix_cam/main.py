@@ -4792,10 +4792,18 @@ class MainWindow(QMainWindow):
             candidate_path = part_candidate.get("path", "")
             prepared_cad = None
             if candidate_path and Path(candidate_path).is_file():
+                freecad_options_getter = getattr(
+                    self, "freecad_ipt_import_options", None
+                )
+                freecad_options = (
+                    freecad_options_getter()
+                    if callable(freecad_options_getter)
+                    else {}
+                )
                 prepared_cad = MainWindow.prepare_cad_import(
                     candidate_path,
                     part_candidate.get("source_units", "mm"),
-                    **self.freecad_ipt_import_options(),
+                    **freecad_options,
                 )
             self.mesh = None
             self.part_path = None
