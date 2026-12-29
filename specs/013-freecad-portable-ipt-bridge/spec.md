@@ -1,7 +1,7 @@
 # Feature Specification: Optional FreeCAD Portable IPT Bridge
 
 **Feature ID:** 013  
-**Status:** Experimental bridge implemented; real FreeCAD/InventorLoader interoperability not yet validated  
+**Status:** Experimental bridge implemented; Linux, CodeQL and Windows Portable CI passed on 2026-12-29; real FreeCAD/InventorLoader interoperability not yet validated  
 **Date:** 2026-12-29
 
 ## Goal

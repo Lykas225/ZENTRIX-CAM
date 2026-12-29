@@ -1,14 +1,14 @@
 # Implementation Review — FreeCAD Portable IPT Bridge
 
-**Status:** Experimental implementation; automated and real-application verification pending.
+**Status:** Experimental implementation; automated CI passed, real FreeCAD/InventorLoader interoperability still pending.
 
 ## Evidence mapping
 
 | Requirement | Implementation | Evidence |
 |---|---|---|
-| External add-on not bundled | Path-based integration only | No InventorLoader source copied to this repository. |
-| IPT-only FreeCAD route | `load_cad` selects FreeCAD only for `.ipt` with both settings | Existing `.iam` route remains COM. |
-| Bounded process | subprocess argument list, timeout, output cap and cleanup | Mock-based tests. |
+| External add-on not bundled | Passed | Path-based integration only; no InventorLoader source copied to this repository. |
+| IPT-only FreeCAD route | Passed by unit test | `load_cad` selects FreeCAD only for `.ipt` with both settings; existing `.iam` route remains COM. |
+| Bounded process | Implemented | subprocess argument list, timeout, output cap and cleanup; actual FreeCAD process still needs manual validation. |
 | User-local settings | QSettings | No settings fields added to .zcam. |
 | Existing CAD behavior | Defaults unchanged with no bridge configuration | Legacy CAD tests. |
 
@@ -23,4 +23,11 @@
 
 No IAM support is claimed for this bridge. No production CAM/NC capability is implied.
 
-**Convergence:** Pending CI and a real IPT interoperability test.
+## Automated CI evidence — 2026-12-29
+
+- Linux run #80: [52505927239](https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52505927239) — 805 passed in 9.53s.
+- CodeQL run #257: [52505927210](https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52505927210) — Python and Actions analyses passed.
+- Windows Portable run #449: [52505927252](https://github.com/Lykas225/ZENTRIX-CAM/actions/runs/52505927252) — full portable build, ZIP verification and packaged EXE startup smoke-test passed.
+- Artifact ID: `18136979621`; 2,182 files in the inner ZIP; SHA-256 `0c82ff56cc6c7c3d84333b10f0a14244733b04c821674bcf313e9e7f3d4e6f68`.
+
+**Convergence:** Automated CI complete. Manual FreeCAD Portable + representative IPT import remains pending.
