@@ -712,6 +712,9 @@ class MainWindow(QMainWindow):
         self.pocket_entry_mode = QComboBox()
         self.pocket_entry_mode.addItem("Вертикальный", "vertical")
         self.pocket_entry_mode.addItem("Рамповый ≤3°", "ramp")
+        self.circular_pocket_entry_mode = QComboBox()
+        self.circular_pocket_entry_mode.addItem("Вертикальный", "vertical")
+        self.circular_pocket_entry_mode.addItem("Спиральный · 1 оборот/проход", "helix")
         self.slot_start_x = self.make_spin(-100000, 100000, -5, 1, 3, " мм")
         self.slot_start_y = self.make_spin(-100000, 100000, 0, 1, 3, " мм")
         self.slot_end_x = self.make_spin(-100000, 100000, 5, 1, 3, " мм")
@@ -736,6 +739,7 @@ class MainWindow(QMainWindow):
         operation_form.addRow("Тип контура:", self.contour_mode)
         operation_form.addRow("Радиус углов контура:", self.contour_corner_radius)
         operation_form.addRow("Заход в прямоугольный карман:", self.pocket_entry_mode)
+        operation_form.addRow("Заход в круговой карман:", self.circular_pocket_entry_mode)
         operation_form.addRow("Начало паза X:", self.slot_start_x)
         operation_form.addRow("Начало паза Y:", self.slot_start_y)
         operation_form.addRow("Конец паза X:", self.slot_end_x)
@@ -760,7 +764,7 @@ class MainWindow(QMainWindow):
             self.feed_rate, self.feature_center_x, self.feature_center_y,
             self.pocket_width, self.pocket_height,
             self.circular_pocket_diameter, self.contour_corner_radius,
-            self.contour_mode, self.pocket_entry_mode, self.slot_start_x, self.slot_start_y,
+            self.contour_mode, self.pocket_entry_mode, self.circular_pocket_entry_mode, self.slot_start_x, self.slot_start_y,
             self.slot_end_x, self.slot_end_y, self.drill_columns,
             self.drill_rows, self.drill_spacing_x, self.drill_spacing_y,
             self.drill_start_x, self.drill_start_y, self.drill_peck_mode,
@@ -2929,7 +2933,8 @@ class MainWindow(QMainWindow):
                     center_x_mm=self.feature_center_x.value(),
                     center_y_mm=self.feature_center_y.value(),
                     diameter_mm=self.circular_pocket_diameter.value(),
-                    stepover_percent=self.stepover.value(), **common,
+                    stepover_percent=self.stepover.value(),
+                    entry_mode=self.circular_pocket_entry_mode.currentData(), **common,
                 )
             elif strategy == "slot":
                 self.toolpath_result = generate_linear_slot_toolpath(
@@ -3559,6 +3564,7 @@ class MainWindow(QMainWindow):
             "circular_pocket_diameter_mm": self.circular_pocket_diameter.value(),
             "contour_mode": self.contour_mode.currentData(),
             "pocket_entry_mode": self.pocket_entry_mode.currentData(),
+            "circular_pocket_entry_mode": self.circular_pocket_entry_mode.currentData(),
             "contour_corner_radius_mm": self.contour_corner_radius.value(),
             "slot_start_x_mm": self.slot_start_x.value(),
             "slot_start_y_mm": self.slot_start_y.value(),
@@ -3718,6 +3724,11 @@ class MainWindow(QMainWindow):
             )
             if entry_index >= 0:
                 pocket_entry_mode.setCurrentIndex(entry_index)
+        circular_entry_index = self.circular_pocket_entry_mode.findData(
+            parameters.get("circular_pocket_entry_mode", "vertical")
+        )
+        if circular_entry_index >= 0:
+            self.circular_pocket_entry_mode.setCurrentIndex(circular_entry_index)
 
     def create_project_snapshot(self):
         selected_post_profile = find_post_profile(
