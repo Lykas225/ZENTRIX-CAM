@@ -141,10 +141,20 @@ def generate_od_roughing_preview(
             finish_feed if finish_pass_required and index == len(pass_radius_pairs) - 1
             else feed_rate_mm_min
         )
-        add((center_x + front_radius, center_y, z_start), "rapid")
-        add((center_x + rear_radius, center_y, z_end), "cut", feed)
-        add((center_x + clearance_radius, center_y, z_end), "rapid")
-        add((center_x + clearance_radius, center_y, z_start), "rapid")
+        if is_tapered:
+            # Approach outside the front face, move radially at the open face,
+            # then cut exactly between the two stock-face diameters.
+            add((center_x + clearance_radius, center_y, zmin), "rapid")
+            add((center_x + front_radius, center_y, zmin), "rapid")
+            add((center_x + rear_radius, center_y, zmax), "cut", feed)
+            add((center_x + clearance_radius, center_y, zmax), "rapid")
+            add((center_x + clearance_radius, center_y, z_start), "rapid")
+        else:
+            # Preserve the original straight OD sequence.
+            add((center_x + front_radius, center_y, z_start), "rapid")
+            add((center_x + rear_radius, center_y, z_end), "cut", feed)
+            add((center_x + clearance_radius, center_y, z_end), "rapid")
+            add((center_x + clearance_radius, center_y, z_start), "rapid")
 
     cut_time = sum(
         math.dist(move.start, move.end) / move.feed_rate_mm_min * 60.0
