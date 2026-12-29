@@ -6,7 +6,7 @@
 
 ## Phase 1 — Domain model and validation
 
-- [ ] **T001** Inspect current machine/profile/project structures and document compatibility constraints.  
+- [x] **T001** Inspect current machine/profile/project structures and document compatibility constraints.  
   Paths: zentrix_cam/cam_library.py, zentrix_cam/post_profiles.py, zentrix_cam/cam_project.py.  
   Verify: compare current tests and defaults; record fields without assuming machine geometry.
 
