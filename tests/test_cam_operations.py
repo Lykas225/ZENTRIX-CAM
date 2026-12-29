@@ -157,3 +157,24 @@ def test_turning_grooving_operation_record_round_trips_with_manual_band_paramete
     assert duplicate["id"] != restored["id"]
     assert duplicate["parameters"] == restored["parameters"]
 
+
+
+def test_circular_pocket_entry_mode_round_trips_and_rejects_unknown_value():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    record = make_operation_record(
+        "circular_pocket",
+        {"circular_pocket_entry_mode": "helix"},
+        "em6",
+        "Круговой карман",
+        "circle-helix-1",
+    )
+    restored = normalize_operation_records([record])[0]
+    assert restored["parameters"]["circular_pocket_entry_mode"] == "helix"
+
+    with pytest.raises(ValueError, match="circular_pocket_entry_mode"):
+        make_operation_record(
+            "circular_pocket",
+            {"circular_pocket_entry_mode": "ramp"},
+            "em6",
+        )
