@@ -20,6 +20,7 @@ INSERT_SHAPES = {
     "DCMT": "Ромб 55° позитивная",
     "VCMT": "Ромб 35° позитивная",
     "GROOVING": "Канавочная пластина",
+    "PARTING": "Отрезная пластина",
     "THREADING": "Резьбовая пластина 60° (ISO metric)",
 }
 TOOL_HANDS = {"right", "left", "neutral"}
@@ -93,10 +94,10 @@ class TurningToolDefinition:
             raise ValueError("Ширина режущей части не может быть отрицательной.")
         if self.thread_pitch_mm < 0:
             raise ValueError("Шаг резьбовой пластины не может быть отрицательным.")
-        if self.insert_shape == "GROOVING" and self.cutting_width_mm <= 0:
-            raise ValueError("Для канавочной пластины укажите положительную режущую ширину.")
-        if self.insert_shape != "GROOVING" and self.cutting_width_mm > 0:
-            raise ValueError("Режущая ширина допускается только для канавочной пластины GROOVING.")
+        if self.insert_shape in {"GROOVING", "PARTING"} and self.cutting_width_mm <= 0:
+            raise ValueError("Для GROOVING/PARTING укажите положительную режущую ширину.")
+        if self.insert_shape not in {"GROOVING", "PARTING"} and self.cutting_width_mm > 0:
+            raise ValueError("Режущая ширина допускается только для пластин GROOVING или PARTING.")
         if self.insert_shape != "THREADING" and self.thread_pitch_mm > 0:
             raise ValueError("Шаг резьбы допускается только для пластины THREADING.")
         if not isinstance(self.orientation_code, int) or isinstance(self.orientation_code, bool):
@@ -267,6 +268,25 @@ TURNING_TOOL_LIBRARY = {
         holder_model="SER 1616H16 · generic",
         thread_pitch_mm=1.5,
     ),
+    "turn_parting_mgmn_3": TurningToolDefinition(
+        tool_id="turn_parting_mgmn_3",
+        name="Отрезная пластина MGMN 300 · 3 мм",
+        insert_code="MGMN 300 · 3.0 mm",
+        insert_shape="PARTING",
+        hand="neutral",
+        nose_radius_mm=0.1,
+        inscribed_circle_mm=9.525,
+        insert_thickness_mm=3.0,
+        clearance_angle_deg=0.0,
+        holder_width_mm=16.0,
+        holder_height_mm=16.0,
+        holder_length_mm=100.0,
+        orientation_code=8,
+        max_rpm=3000,
+        max_feed_mm_min=1500.0,
+        holder_model="MGEHR 1616-3 · generic",
+        cutting_width_mm=3.0,
+    ),
 }
 
 
@@ -333,6 +353,30 @@ def validate_grooving_tool(
         raise ValueError(
             f"Ширина канавки ({requested_width:.3f} мм) не совпадает с режущей шириной "
             f"инструмента ({tool.cutting_width_mm:.3f} мм)."
+        )
+
+
+def validate_parting_tool(
+    tool: TurningToolDefinition,
+    *,
+    parting_width_mm: float,
+) -> None:
+    """Require a dedicated PARTING insert whose width matches the cut-off band."""
+    tool.validate()
+    if tool.insert_shape != "PARTING":
+        raise ValueError("Для отрезки выберите отдельную отрезную пластину PARTING.")
+    if isinstance(parting_width_mm, bool) or not isinstance(parting_width_mm, (int, float)):
+        raise ValueError("Ширина отрезки должна быть конечным положительным числом.")
+    try:
+        requested = float(parting_width_mm)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Ширина отрезки должна быть конечным положительным числом.") from None
+    if not math.isfinite(requested) or requested <= 0:
+        raise ValueError("Ширина отрезки должна быть конечным положительным числом.")
+    if not math.isclose(tool.cutting_width_mm, requested, rel_tol=0.0, abs_tol=0.001):
+        raise ValueError(
+            f"Ширина прорези ({requested:.3f} мм) не совпадает с режущей шириной "
+            f"отрезной пластины ({tool.cutting_width_mm:.3f} мм)."
         )
 
 

@@ -16,7 +16,7 @@ from zentrix_cam.toolpath_engine import ToolpathResult
 
 
 _TOL = 1e-7
-_SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"}
+_SUPPORTED = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper", "turning_parting"}
 
 
 @dataclass(frozen=True)
@@ -144,6 +144,14 @@ def simulate_turning_stock_sequence(
         raise ValueError("Расчётный объём заготовки выходит за числовой диапазон.")
     current_zmin, current_zmax = stock_zmin, stock_zmax
     cut_count = 0
+    parting_gap_mask = np.zeros(sample_count, dtype=bool)
+
+    parting_indices = [
+        index for index, (_path, kind, _params) in enumerate(normalized_steps)
+        if kind == "turning_parting"
+    ]
+    if parting_indices and (len(parting_indices) != 1 or parting_indices[0] != len(normalized_steps) - 1):
+        raise ValueError("Отрезка должна быть единственной и последней операцией в текущей профильной симуляции.")
 
     for operation_index, (toolpath, operation_type, operation_parameters) in enumerate(
         normalized_steps, start=1
@@ -347,6 +355,41 @@ def simulate_turning_stock_sequence(
                     cut_count += 1
                 continue
 
+            if operation_type == "turning_parting":
+                raw_position = operation_parameters.get("parting_position_from_front_mm")
+                raw_width = operation_parameters.get("parting_width_mm")
+                if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (raw_position, raw_width)):
+                    raise ValueError(f"Операция {operation_index}: задайте положение и ширину отрезки.")
+                try:
+                    position, width = float(raw_position), float(raw_width)
+                except (OverflowError, TypeError, ValueError):
+                    raise ValueError(f"Операция {operation_index}: параметры отрезки некорректны.") from None
+                if not all(math.isfinite(v) for v in (position, width)) or position < 0 or width <= 0:
+                    raise ValueError(f"Операция {operation_index}: положение и ширина отрезки должны быть конечными.")
+                parting_z = model_zmin + position
+                if position < width / 2.0 - _TOL or position + width / 2.0 > model_zmax - model_zmin + _TOL:
+                    raise ValueError(f"Операция {operation_index}: полоса отрезки выходит за CAD-торцы.")
+                expected_safe_z = min(model_zmin, stock_zmin) - float(operation_parameters.get("safe_clearance_mm", 5.0))
+                if (abs(dx) <= _TOL or abs(dz) > _TOL or
+                        abs(sz - parting_z) > 1e-5 or abs(ez - parting_z) > 1e-5 or
+                        abs((sx - center_x) - stock_radius) > 1e-5 or
+                        abs(ex - center_x) > 1e-5):
+                    raise ValueError(
+                        f"Операция {operation_index}, движение {move_index}: отрезка должна идти радиально от наружного радиуса до оси X0 на заданном Z."
+                    )
+                if not math.isfinite(expected_safe_z) or expected_safe_z >= model_zmin:
+                    raise ValueError(f"Операция {operation_index}: безопасная позиция Z отрезки некорректна.")
+                low, high = parting_z - width / 2.0, parting_z + width / 2.0
+                mask = (z_values >= low - _TOL) & (z_values <= high + _TOL)
+                if not np.any(mask):
+                    mask[int(np.argmin(np.abs(z_values - parting_z)))] = True
+                # A cut-off band has zero cross-sectional area. For a pre-bored
+                # tube, the remaining outer and inner radii meet at the bore wall.
+                outer[mask] = inner[mask]
+                parting_gap_mask |= mask
+                cut_count += 1
+                continue
+
             if operation_type == "turning_threading":
                 raw_major = operation_parameters.get("target_diameter_mm")
                 raw_pitch = operation_parameters.get("thread_pitch_mm")
@@ -418,8 +461,11 @@ def simulate_turning_stock_sequence(
     active = (z_values >= current_zmin - _TOL) & (z_values <= current_zmax + _TOL)
     if np.count_nonzero(active) < 2:
         raise ValueError("Осевая сетка слишком грубая для отображения остаточной заготовки.")
-    if np.any(inner[active] >= outer[active] - _TOL):
+    if np.any(inner[active] > outer[active] + _TOL):
         raise ValueError("ID/OD траектории пересекают друг друга: остаточная стенка неположительна.")
+    zero_wall = (inner >= outer - _TOL) & active
+    if np.any(zero_wall & ~parting_gap_mask):
+        raise ValueError("ID/OD траектории пересекают друг друга вне полосы отрезки.")
 
     outer[~active] = 0.0
     inner[~active] = 0.0
@@ -437,7 +483,8 @@ def simulate_turning_stock_sequence(
     render_inner = inner[active]
     theta = np.linspace(0.0, 2.0 * math.pi, angular_segments, endpoint=False)
     outer_grid = np.repeat(render_outer[:, None], angular_segments, axis=1)
-    inner_grid = np.repeat(np.maximum(render_inner[:, None], 1e-4), angular_segments, axis=1)
+    render_inner = np.minimum(np.maximum(render_inner, 1e-4), render_outer)
+    inner_grid = np.repeat(render_inner[:, None], angular_segments, axis=1)
     radii = np.stack((outer_grid, inner_grid), axis=-1)
     theta_grid = np.broadcast_to(theta[None, :, None], radii.shape)
     z_grid = np.broadcast_to(render_z[:, None, None], radii.shape)
@@ -461,6 +508,7 @@ def simulate_turning_stock_sequence(
             "Не моделируются радиус вершины пластины, державка, револьвер, патрон, кулачки, задняя бабка и кинематика станка.",
             "Ширина наружной канавки берётся из ручного параметра; режущая кромка не моделируется.",
             "Резьба показывается осесимметрично по диаметру впадин; винтовая поверхность и шаг витка геометрически не моделируются.",
+            "Отрезка представлена как нулевая площадь поперечного сечения в полосе ширины пластины; падение и поддержка отделённой детали не моделируются.",
             "Это визуализация снятия материала, а не непрерывная проверка столкновений или безопасный машинный симулятор.",
         ),
     )

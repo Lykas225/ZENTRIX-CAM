@@ -247,3 +247,30 @@ def test_external_taper_operation_is_persisted_and_restored():
     assert restored["strategy"] == "od_taper"
     assert restored["parameters"]["taper_start_diameter_mm"] == pytest.approx(30.0)
     assert restored["parameters"]["taper_end_diameter_mm"] == pytest.approx(22.0)
+
+
+def test_external_parting_operation_record_is_serializable_and_duplicateable():
+    from zentrix_cam.cam_operations import normalize_operation_records
+
+    original = make_operation_record(
+        "turning_parting",
+        {
+            "parting_position_from_front_mm": 12.0,
+            "parting_width_mm": 3.0,
+            "feed_rate_mm_min": 80.0,
+            "spindle_rpm": 900,
+            "safe_clearance_mm": 5.0,
+            "turning_strategy": "turning_parting",
+        },
+        "turn_parting_mgmn_3",
+        "Parting 3 mm",
+        "parting-record-1",
+    )
+    restored = normalize_operation_records([original])[0]
+    duplicate = duplicate_operation_record(restored)
+    assert restored["operation_type"] == "turning_parting"
+    assert restored["strategy"] == "od_parting"
+    assert restored["parameters"]["parting_position_from_front_mm"] == pytest.approx(12.0)
+    assert restored["parameters"]["parting_width_mm"] == pytest.approx(3.0)
+    assert duplicate["id"] != restored["id"]
+    assert duplicate["parameters"] == restored["parameters"]

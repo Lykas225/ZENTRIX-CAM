@@ -18,6 +18,7 @@ STRATEGY_IDS = {
     "turning_grooving": "od_grooving",
     "turning_threading": "od_threading",
     "turning_taper": "od_taper",
+    "turning_parting": "od_parting",
     "facing": "face_raster",
     "pocket": "rectangular_pocket",
     "circular_pocket": "circular_pocket",
@@ -82,6 +83,8 @@ _TURNING_NUMERIC_PARAMETER_RANGES = {
     "thread_length_mm": (0.1, 100000.0),
     "thread_min_cut_depth_mm": (0.001, 1000.0),
     "g76_input_increment_mm": (0.0001, 0.01),
+    "parting_position_from_front_mm": (0.0, 100000.0),
+    "parting_width_mm": (0.1, 100.0),
 }
 _TURNING_INTEGER_PARAMETER_RANGES = {
     "spindle_rpm": (1, 100000),
@@ -90,7 +93,7 @@ _TURNING_INTEGER_PARAMETER_RANGES = {
 }
 _TURNING_ENUM_PARAMETER_VALUES = {
     "turning_face": frozenset({"front", "back"}),
-    "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"}),
+    "turning_strategy": frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper", "turning_parting"}),
 }
 _MILLING_ENUM_PARAMETER_VALUES = {
     "contour_mode": frozenset({"external", "internal"}),
@@ -100,7 +103,7 @@ _MILLING_ENUM_PARAMETER_VALUES = {
     "drill_pattern_mode": frozenset({"rectangular", "circular"}),
 }
 _MILLING_BOOLEAN_PARAMETER_FIELDS = frozenset({"drill_peck_enabled"})
-TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"})
+TURNING_OPERATION_TYPES = frozenset({"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper", "turning_parting"})
 
 
 def validate_operation_parameters(
@@ -162,6 +165,14 @@ def validate_operation_parameters(
         if not isinstance(value, str) or value not in allowed_values:
             raise ValueError(f"Некорректное значение параметра операции {field}: {value!r}.")
 
+    if is_turning and operation_type == "turning_parting":
+        position = parameters.get("parting_position_from_front_mm")
+        width = parameters.get("parting_width_mm")
+        for field, value in (("parting_position_from_front_mm", position), ("parting_width_mm", width)):
+            if value is None or isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                raise ValueError(f"Для отрезки задайте конечный параметр {field}.")
+        if float(position) < 0 or float(width) <= 0:
+            raise ValueError("Положение отрезки должно быть неотрицательным, ширина прорези — положительной.")
     if is_turning and operation_type == "turning_taper":
         start_diameter = parameters.get("taper_start_diameter_mm")
         end_diameter = parameters.get("taper_end_diameter_mm")

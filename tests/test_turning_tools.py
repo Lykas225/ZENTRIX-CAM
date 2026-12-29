@@ -9,6 +9,7 @@ from zentrix_cam.turning_tools import (
     validate_turning_tool_limits,
     validate_grooving_tool,
     validate_threading_tool,
+    validate_parting_tool,
 )
 
 
@@ -187,3 +188,15 @@ def test_builtin_external_threading_insert_is_available_and_type_checked():
     restored_legacy = turning_tool_from_record(legacy_record)
     with pytest.raises(ValueError, match="номинальный шаг"):
         validate_threading_tool(restored_legacy, thread_pitch_mm=1.5)
+
+
+def test_builtin_parting_insert_is_available_and_width_checked():
+    tool = TURNING_TOOL_LIBRARY["turn_parting_mgmn_3"]
+    tool.validate()
+    validate_parting_tool(tool, parting_width_mm=3.0)
+    assert tool.insert_shape == "PARTING"
+    assert tool.cutting_width_mm == pytest.approx(3.0)
+    with pytest.raises(ValueError, match="не совпадает"):
+        validate_parting_tool(tool, parting_width_mm=2.0)
+    with pytest.raises(ValueError, match="PARTING"):
+        validate_parting_tool(TURNING_TOOL_LIBRARY["turn_cnmg_right"], parting_width_mm=3.0)

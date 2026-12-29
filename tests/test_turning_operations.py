@@ -10,6 +10,7 @@ from zentrix_cam.turning_operations import (
     generate_id_boring_preview,
     generate_od_threading_preview,
     generate_od_taper_preview,
+    generate_od_parting_preview,
 )
 
 
@@ -560,3 +561,56 @@ def test_od_taper_clearance_stays_outside_shallow_end_passes_with_small_safe_gap
         assert entry.start[0] - stock.center[0] > stock.dimensions[0] / 2.0
         assert exit_move.end[0] - stock.center[0] > stock.dimensions[0] / 2.0
         assert exit_move.end[0] > exit_move.start[0]
+
+
+def test_od_parting_preview_plunges_once_to_axis_with_a_connected_safe_return():
+    stock = threading_stock()
+    result = generate_od_parting_preview(
+        stock,
+        parting_position_from_front_mm=10.0,
+        parting_width_mm=3.0,
+        feed_rate_mm_min=80.0,
+        rapid_rate_mm_min=6000.0,
+        safe_clearance_mm=5.0,
+        max_feed_mm_min=1500.0,
+        spindle_rpm=900,
+        max_spindle_rpm=3000,
+    )
+    cuts = [move for move in result.moves if move.motion == "cut"]
+    assert result.name.startswith("Наружная отрезка")
+    assert result.lane_count == len(cuts) == 1
+    assert cuts[0].start[0] == pytest.approx(stock.center[0] + stock.dimensions[0] / 2.0)
+    assert cuts[0].end[0] == pytest.approx(stock.center[0])
+    assert cuts[0].start[2] == pytest.approx(10.0)
+    assert cuts[0].end[2] == pytest.approx(10.0)
+    assert cuts[0].feed_rate_mm_min == pytest.approx(80.0)
+    assert result.estimated_time_seconds > 0
+    assert any("до оси шпинделя X0" in warning for warning in result.warnings)
+    for before, after in zip(result.moves, result.moves[1:]):
+        assert before.end == pytest.approx(after.start)
+    assert result.moves[0].start[0] > stock.center[0] + stock.dimensions[0] / 2.0
+    assert result.moves[-1].end[0] > stock.center[0] + stock.dimensions[0] / 2.0
+
+
+@pytest.mark.parametrize(
+    ("position", "width", "message"),
+    [
+        (0.0, 3.0, "выходит за передний"),
+        (39.0, 3.0, "выходит за передний или задний"),
+        (-1.0, 3.0, "неотрицательным"),
+        (10.0, 0.0, "положительной"),
+    ],
+)
+def test_od_parting_preview_rejects_invalid_band(position, width, message):
+    with pytest.raises(ValueError, match=message):
+        generate_od_parting_preview(
+            threading_stock(),
+            parting_position_from_front_mm=position,
+            parting_width_mm=width,
+            feed_rate_mm_min=80.0,
+            rapid_rate_mm_min=6000.0,
+            safe_clearance_mm=5.0,
+            max_feed_mm_min=1500.0,
+            spindle_rpm=900,
+            max_spindle_rpm=3000,
+        )

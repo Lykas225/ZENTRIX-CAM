@@ -784,3 +784,114 @@ def generate_od_taper_preview(
             "Это геометрический preview; универсальный FANUC G01 preview не подтверждён для конкретного контроллера и станка.",
         ),
     )
+
+
+def generate_od_parting_preview(
+    stock, *,
+    parting_position_from_front_mm: float,
+    parting_width_mm: float,
+    feed_rate_mm_min: float,
+    rapid_rate_mm_min: float,
+    safe_clearance_mm: float,
+    max_feed_mm_min: float,
+    spindle_rpm: int,
+    max_spindle_rpm: int,
+) -> ToolpathResult:
+    """Create a single radial OD parting preview at the centre of an insert band.
+
+    The cut proceeds from the stock OD to the spindle centreline in one plunge.
+    It is intentionally not a pecking, chip-breaking or part-catching strategy.
+    """
+    if stock is None or stock.kind != "cylinder":
+        raise ValueError("Для отрезки нужна цилиндрическая заготовка.")
+    values = (
+        parting_position_from_front_mm, parting_width_mm,
+        feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm,
+        max_feed_mm_min,
+    )
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
+        raise ValueError("Параметры отрезки должны быть числовыми значениями.")
+    try:
+        numeric = tuple(float(v) for v in values)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("Параметры отрезки должны быть конечными числами.") from None
+    if not all(math.isfinite(v) for v in numeric):
+        raise ValueError("Параметры отрезки должны быть конечными числами.")
+    if parting_position_from_front_mm < 0 or parting_width_mm <= 0:
+        raise ValueError("Положение отрезки должно быть неотрицательным, ширина — положительной.")
+    if min(feed_rate_mm_min, rapid_rate_mm_min, safe_clearance_mm, max_feed_mm_min) <= 0:
+        raise ValueError("Подача, быстрый ход и безопасный зазор должны быть больше нуля.")
+    if feed_rate_mm_min > max_feed_mm_min:
+        raise ValueError(f"Подача отрезки превышает ограничение станка ({max_feed_mm_min:.1f} мм/мин).")
+    if isinstance(spindle_rpm, bool) or not isinstance(spindle_rpm, int):
+        raise ValueError("Обороты должны быть целым числом.")
+    if isinstance(max_spindle_rpm, bool) or not isinstance(max_spindle_rpm, int):
+        raise ValueError("Предел оборотов должен быть целым числом.")
+    if not 1 <= spindle_rpm <= max_spindle_rpm:
+        raise ValueError(f"Обороты превышают ограничение станка ({max_spindle_rpm} об/мин).")
+
+    try:
+        stock_radius = float(stock.dimensions[0]) / 2.0
+        center_x, center_y = float(stock.center[0]), float(stock.center[1])
+        model_zmin, model_zmax = float(stock.model_bounds[4]), float(stock.model_bounds[5])
+        stock_zmin = float(stock.bounds[4])
+        allowance = float(stock.allowance)
+    except (OverflowError, TypeError, ValueError, IndexError):
+        raise ValueError("Геометрия цилиндрической заготовки повреждена.") from None
+    if not all(math.isfinite(v) for v in (
+        stock_radius, center_x, center_y, model_zmin, model_zmax, stock_zmin, allowance,
+    )):
+        raise ValueError("Геометрия заготовки содержит некорректные значения.")
+    if stock_radius <= 0 or model_zmax <= model_zmin or allowance < 0:
+        raise ValueError("Геометрия цилиндрической заготовки некорректна.")
+
+    half_width = parting_width_mm / 2.0
+    if (
+        parting_position_from_front_mm < half_width - 1e-9
+        or parting_position_from_front_mm + half_width > model_zmax - model_zmin + 1e-9
+    ):
+        raise ValueError("Полоса отрезки выходит за передний или задний торец CAD-модели.")
+    parting_z = model_zmin + parting_position_from_front_mm
+    safe_z = min(model_zmin, stock_zmin) - safe_clearance_mm
+    clearance_radius = stock_radius + safe_clearance_mm
+    current = (center_x + clearance_radius, center_y, safe_z)
+    moves: list[ToolpathMove] = []
+
+    def add(end, motion, feed=0.0):
+        nonlocal current
+        target = tuple(float(value) for value in end)
+        moves.append(ToolpathMove(current, target, motion, float(feed)))
+        current = target
+
+    # Approach only from outside the envelope, plunge once to X0, then retract
+    # along the cleared slot. Tool body and part-catching mechanics are not modelled.
+    add((center_x + clearance_radius, center_y, parting_z), "rapid")
+    add((center_x + stock_radius, center_y, parting_z), "rapid")
+    add((center_x, center_y, parting_z), "cut", feed_rate_mm_min)
+    add((center_x + clearance_radius, center_y, parting_z), "rapid")
+    add((center_x + clearance_radius, center_y, safe_z), "rapid")
+
+    cut_length = math.dist(moves[2].start, moves[2].end)
+    rapid_length = sum(
+        math.dist(move.start, move.end) for move in moves if move.motion == "rapid"
+    )
+    estimated = (
+        cut_length / feed_rate_mm_min * 60.0
+        + rapid_length / rapid_rate_mm_min * 60.0
+    )
+    return ToolpathResult(
+        name="Наружная отрезка — геометрический preview",
+        moves=tuple(moves),
+        pass_levels_mm=(0.0,),
+        lane_count=1,
+        stepover_mm=stock_radius,
+        estimated_time_seconds=estimated,
+        warnings=(
+            f"Положение центра пластины: {parting_position_from_front_mm:.3f} мм от переднего торца; ширина прорези: {parting_width_mm:.3f} мм.",
+            "Выполняется один радиальный проход от наружного диаметра до оси шпинделя X0; peck- и chip-break-циклы не применяются.",
+            "Отделённая деталь, её падение, улавливатель, кулачки, задняя бабка и опора детали не моделируются.",
+            "Проверьте, что положение отрезки оставляет достаточную длину детали и что пластины, державка и револьвер имеют реальный доступ к зоне резания.",
+            "FANUC preview использует прямую G01-подачу до X0 и не подтверждён для конкретного контроллера или станка.",
+            "Это дискретная оценка остаточного материала, а не проверка столкновений или безопасный машинный симулятор.",
+        ),
+    )

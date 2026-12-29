@@ -7,7 +7,7 @@ import pytest
 from zentrix_cam.cam_setup import create_stock
 from zentrix_cam.toolpath_engine import ToolpathMove, ToolpathResult
 from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
-from zentrix_cam.turning_operations import generate_od_threading_preview, generate_od_taper_preview
+from zentrix_cam.turning_operations import generate_od_threading_preview, generate_od_taper_preview, generate_od_parting_preview
 
 
 def cylindrical_stock():
@@ -325,3 +325,51 @@ def test_taper_simulation_interpolates_outer_radius_between_both_cad_faces():
     assert result.outer_radius_mm[end_index] == pytest.approx(10.75)
     assert result.removed_volume_mm3 > 0
     assert result.mesh.n_cells > 0
+
+
+def test_parting_simulation_creates_zero_area_cutoff_band_and_keeps_adjacent_stock():
+    stock = threading_stock()
+    path = generate_od_parting_preview(
+        stock, parting_position_from_front_mm=10.0, parting_width_mm=3.0,
+        feed_rate_mm_min=80.0, rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=1500.0, spindle_rpm=900, max_spindle_rpm=3000,
+    )
+    result = simulate_turning_stock_sequence(
+        stock,
+        [(path, "turning_parting", {
+            "parting_position_from_front_mm": 10.0,
+            "parting_width_mm": 3.0,
+            "safe_clearance_mm": 5.0,
+        })],
+        resolution_mm=0.25,
+    )
+    gap = (result.z_values_mm >= 8.5 - 1e-9) & (result.z_values_mm <= 11.5 + 1e-9)
+    adjacent = ~gap
+    assert np.allclose(result.outer_radius_mm[gap], result.inner_radius_mm[gap])
+    assert np.min(result.outer_radius_mm[adjacent]) == pytest.approx(12.0)
+    assert result.removed_volume_mm3 > 0
+    assert result.remaining_volume_mm3 < result.initial_volume_mm3
+    assert result.mesh.n_cells > 0
+    assert any("нулевая площадь" in warning for warning in result.warnings)
+
+
+def test_parting_must_be_the_last_operation_in_axisymmetric_stock_simulation():
+    stock = threading_stock()
+    path = generate_od_parting_preview(
+        stock, parting_position_from_front_mm=10.0, parting_width_mm=3.0,
+        feed_rate_mm_min=80.0, rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=1500.0, spindle_rpm=900, max_spindle_rpm=3000,
+    )
+    with pytest.raises(ValueError, match="последней операцией"):
+        simulate_turning_stock_sequence(
+            stock,
+            [
+                (path, "turning_parting", {
+                    "parting_position_from_front_mm": 10.0,
+                    "parting_width_mm": 3.0,
+                    "safe_clearance_mm": 5.0,
+                }),
+                (path, "turning_od", {}),
+            ],
+            resolution_mm=0.25,
+        )

@@ -80,11 +80,11 @@ from zentrix_cam.turning_simulation import simulate_turning_stock_sequence
 from zentrix_cam.turning_operations import (
     generate_od_roughing_preview, generate_facing_turning_preview,
     generate_id_boring_preview, generate_od_grooving_preview,
-    generate_od_threading_preview, generate_od_taper_preview,
+    generate_od_threading_preview, generate_od_taper_preview, generate_od_parting_preview,
 )
 from zentrix_cam.turning_tools import (
     TURNING_TOOL_LIBRARY, normalize_custom_turning_tools, turning_tool_to_record,
-    validate_turning_tool_limits, validate_grooving_tool, validate_threading_tool,
+    validate_turning_tool_limits, validate_grooving_tool, validate_threading_tool, validate_parting_tool,
 )
 from zentrix_cam.turning_tool_dialog import TurningToolDialog
 from zentrix_cam.fanuc_turning_post import (
@@ -805,6 +805,7 @@ class MainWindow(QMainWindow):
         self.turning_strategy_combo.addItem("Наружная радиальная канавка", "turning_grooving")
         self.turning_strategy_combo.addItem("Наружная метрическая резьба ISO 60°", "turning_threading")
         self.turning_strategy_combo.addItem("Наружное коническое точение", "turning_taper")
+        self.turning_strategy_combo.addItem("Наружная отрезка", "turning_parting")
         self.turning_face_combo = QComboBox()
         self.turning_face_combo.addItem("Передний торец (Z−)", "front")
         self.turning_face_combo.addItem("Задний торец (Z+)", "back")
@@ -846,6 +847,10 @@ class MainWindow(QMainWindow):
         self.turning_taper_end_diameter = self.make_spin(0.01, 100000.0, 22.0, 0.5, 3, " мм")
         turning_form.addRow("Диаметр конуса на переднем торце:", self.turning_taper_start_diameter)
         turning_form.addRow("Диаметр конуса на заднем торце:", self.turning_taper_end_diameter)
+        self.turning_parting_position = self.make_spin(0.0, 100000.0, 10.0, 0.5, 3, " мм")
+        self.turning_parting_width = self.make_spin(0.1, 100.0, 3.0, 0.5, 3, " мм")
+        turning_form.addRow("Центр прорези от переднего торца:", self.turning_parting_position)
+        turning_form.addRow("Ширина прорези (сверить с пластиной):", self.turning_parting_width)
         self.turning_g75_input_increment = QComboBox()
         self.turning_g75_input_increment.addItem("Не задан — экспорт G75 заблокирован", None)
         self.turning_g75_input_increment.addItem("0.001 мм (1 мкм)", 0.001)
@@ -905,6 +910,7 @@ class MainWindow(QMainWindow):
             self.turning_thread_min_depth, self.turning_thread_finishing_passes,
             self.turning_g76_input_increment,
             self.turning_taper_start_diameter, self.turning_taper_end_diameter,
+            self.turning_parting_position, self.turning_parting_width,
             self.turning_feed, self.turning_rpm, self.turning_clearance,
         ]
         self.turning_strategy_combo.currentIndexChanged.connect(
@@ -1175,7 +1181,7 @@ class MainWindow(QMainWindow):
             return
         old_record = self.operation_records[index]
         try:
-            if old_record["operation_type"] in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"}:
+            if old_record["operation_type"] in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper", "turning_parting"}:
                 if self.machine_type.currentData() != "lathe":
                     raise ValueError("Для изменения токарной операции выберите токарный станок.")
                 turning_combo = getattr(self, "turning_form_tool_combo", None)
@@ -1190,7 +1196,7 @@ class MainWindow(QMainWindow):
                     strategy_combo.currentData() if strategy_combo is not None
                     else old_record["operation_type"]
                 ) or old_record["operation_type"]
-                if turning_operation_type not in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"}:
+                if turning_operation_type not in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper", "turning_parting"}:
                     raise ValueError("Выберите поддерживаемую токарную стратегию.")
                 turning_parameters = dict(self.capture_operation_parameters())
                 turning_parameters["turning_tool_id"] = turning_tool_id
@@ -1362,6 +1368,7 @@ class MainWindow(QMainWindow):
         is_grooving = strategy == "turning_grooving"
         is_threading = strategy == "turning_threading"
         is_taper = strategy == "turning_taper"
+        is_parting = strategy == "turning_parting"
         is_od = strategy == "turning_od"
         if is_id:
             selected_tool_id = self.turning_form_tool_combo.currentData()
@@ -1390,12 +1397,27 @@ class MainWindow(QMainWindow):
                     thread_index = self.turning_form_tool_combo.findData(thread_tool_id)
                     if thread_index >= 0:
                         self.turning_form_tool_combo.setCurrentIndex(thread_index)
+        elif is_parting:
+            current_tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())
+            if current_tool is None or current_tool.insert_shape != "PARTING":
+                parting_tool_id = next(
+                    (tool_id for tool_id, tool in self.available_turning_tools().items()
+                     if tool.insert_shape == "PARTING"),
+                    None,
+                )
+                if parting_tool_id is not None:
+                    parting_index = self.turning_form_tool_combo.findData(parting_tool_id)
+                    if parting_index >= 0:
+                        self.turning_form_tool_combo.setCurrentIndex(parting_index)
+                        selected_parting_tool = self.available_turning_tools().get(parting_tool_id)
+                        if selected_parting_tool is not None:
+                            self.turning_parting_width.setValue(selected_parting_tool.cutting_width_mm)
         elif is_taper:
             selected_tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())
             if (
                 selected_tool is None
                 or selected_tool.tool_id == "turn_ccmt_boring_right"
-                or selected_tool.insert_shape in {"THREADING", "GROOVING"}
+                or selected_tool.insert_shape in {"THREADING", "GROOVING", "PARTING"}
             ):
                 od_index = self.turning_form_tool_combo.findData("turn_cnmg_right")
                 if od_index >= 0:
@@ -1405,7 +1427,7 @@ class MainWindow(QMainWindow):
             if od_index >= 0:
                 self.turning_form_tool_combo.setCurrentIndex(od_index)
         for widget in (self.turning_target_diameter, self.turning_radial_step):
-            visible = not is_facing and not (is_taper and widget is self.turning_target_diameter)
+            visible = not is_facing and not is_parting and not (is_taper and widget is self.turning_target_diameter)
             widget.setVisible(visible)
             label = self.turning_operation_group.layout().labelForField(widget)
             if label is not None:
@@ -1461,6 +1483,13 @@ class MainWindow(QMainWindow):
                 label = self.turning_operation_group.layout().labelForField(widget)
                 if label is not None:
                     label.setVisible(is_threading)
+        for attribute in ("turning_parting_position", "turning_parting_width"):
+            widget = getattr(self, attribute, None)
+            if widget is not None:
+                widget.setVisible(is_parting)
+                label = self.turning_operation_group.layout().labelForField(widget)
+                if label is not None:
+                    label.setVisible(is_parting)
         for attribute in ("turning_taper_start_diameter", "turning_taper_end_diameter"):
             widget = getattr(self, attribute, None)
             if widget is not None:
@@ -2833,8 +2862,18 @@ class MainWindow(QMainWindow):
             operation_type = (
                 strategy_combo.currentData() if strategy_combo is not None else "turning_od"
             ) or "turning_od"
+            if record_operation and any(
+                item.get("operation_type") == "turning_parting"
+                for item in self.operation_records
+            ):
+                raise ValueError(
+                    "Отрезка должна быть последней токарной операцией; "
+                    "повторная отрезка и добавление операций после неё в текущей модели запрещены."
+                )
             if operation_type == "turning_grooving":
                 validate_grooving_tool(turning_tool, groove_width_mm=self.turning_groove_width.value())
+            elif operation_type == "turning_parting":
+                validate_parting_tool(turning_tool, parting_width_mm=self.turning_parting_width.value())
             elif operation_type == "turning_threading":
                 validate_threading_tool(turning_tool, thread_pitch_mm=self.turning_thread_pitch.value())
                 validate_turning_tool_limits(
@@ -2892,6 +2931,13 @@ class MainWindow(QMainWindow):
                     radial_depth_per_pass_mm=self.turning_radial_step.value(),
                     **common_limits,
                 )
+            elif operation_type == "turning_parting":
+                self.toolpath_result = generate_od_parting_preview(
+                    self.stock_result,
+                    parting_position_from_front_mm=self.turning_parting_position.value(),
+                    parting_width_mm=self.turning_parting_width.value(),
+                    **common_limits,
+                )
             elif operation_type == "turning_threading":
                 self.toolpath_result = generate_od_threading_preview(
                     self.stock_result,
@@ -2929,7 +2975,7 @@ class MainWindow(QMainWindow):
             self.stock_simulation_result = None
             self.turning_simulation_result = None
             if any(
-                record.get("operation_type") not in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"}
+                record.get("operation_type") not in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper", "turning_parting"}
                 for record in self.operation_records
             ):
                 raise ValueError(
@@ -2994,6 +3040,8 @@ class MainWindow(QMainWindow):
                     if operation_type == "turning_threading" else
                     f"Конус: Ø{self.turning_taper_start_diameter.value():.3f} → Ø{self.turning_taper_end_diameter.value():.3f} мм по всей длине CAD-модели\n"
                     if operation_type == "turning_taper" else
+                    f"Отрезка: центр {self.turning_parting_position.value():.3f} мм от переднего торца; ширина прорези {self.turning_parting_width.value():.3f} мм; проход до оси X0\n"
+                    if operation_type == "turning_parting" else
                     f"Сторона: {self.turning_face_combo.currentText()}\n"
                 )
                 + turning_simulation_summary
@@ -3225,7 +3273,7 @@ class MainWindow(QMainWindow):
             )
             return
         record = self.operation_records[index]
-        supported_types = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"}
+        supported_types = {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper", "turning_parting"}
         if record.get("operation_type") not in supported_types:
             QMessageBox.warning(
                 self, "Неподдерживаемая операция",
@@ -3238,7 +3286,7 @@ class MainWindow(QMainWindow):
             and all(item.get("operation_type") in supported_types and item.get("operation_type") != "turning_threading" for item in self.operation_records)
             and len({item.get("tool_id") for item in self.operation_records}) == 1
         )
-        sequence_records = self.operation_records if all_same_tool else [record]
+        sequence_records = [record] if record.get("operation_type") in {"turning_threading", "turning_parting"} else (self.operation_records if all_same_tool else [record])
 
         try:
             available_tools = self.available_turning_tools()
@@ -3280,6 +3328,11 @@ class MainWindow(QMainWindow):
                 operation_parameters = sequence_record.get("parameters", {})
                 if operation_type == "turning_grooving":
                     validate_grooving_tool(operation_tool, groove_width_mm=float(operation_parameters["groove_width_mm"]))
+                elif operation_type == "turning_parting":
+                    validate_parting_tool(
+                        operation_tool,
+                        parting_width_mm=float(operation_parameters["parting_width_mm"]),
+                    )
                 elif operation_type == "turning_threading":
                     validate_threading_tool(
                         operation_tool,
@@ -3361,6 +3414,22 @@ class MainWindow(QMainWindow):
                         float(operation_parameters["taper_end_diameter_mm"])
                         if operation_type == "turning_taper" else None
                     ),
+                    parting_position_from_front_mm=(
+                        float(operation_parameters["parting_position_from_front_mm"])
+                        if operation_type == "turning_parting" else None
+                    ),
+                    parting_width_mm=(
+                        float(operation_parameters["parting_width_mm"])
+                        if operation_type == "turning_parting" else None
+                    ),
+                    parting_insert_width_mm=(
+                        float(operation_tool.cutting_width_mm)
+                        if operation_type == "turning_parting" else None
+                    ),
+                    parting_insert_shape=(
+                        operation_tool.insert_shape
+                        if operation_type == "turning_parting" else None
+                    ),
                 )
                 steps.append((toolpath, config))
 
@@ -3415,7 +3484,9 @@ class MainWindow(QMainWindow):
                         "Выведен общий двухстрочный G76 для метрической наружной резьбы 60°; P/Q и диалект требуют проверки по руководству конкретного ЧПУ. "
                         if record.get("operation_type") == "turning_threading" else
                         "Выведен диагональный G01 X/Z на каждый проход конуса с входной и выходной подачей на CAD-торцах; геометрия пластины и станка не моделируются. "
-                        if record.get("operation_type") == "turning_taper" else ""
+                        if record.get("operation_type") == "turning_taper" else
+                        "Выведен один радиальный G01-проход до X0; ширина прорези должна совпадать с PARTING-пластиной. Отделение детали и её улавливание не моделируются. "
+                        if record.get("operation_type") == "turning_parting" else ""
                     )
                 )
                 if len(self.operation_records) > 1:
@@ -3777,6 +3848,9 @@ class MainWindow(QMainWindow):
                     parameters["g75_input_increment_mm"] = float(increment)
                 return_spin = getattr(self, "turning_g75_return", None)
                 parameters["g75_return_mm"] = return_spin.value() if return_spin is not None else 0.5
+            if parameters["turning_strategy"] == "turning_parting":
+                parameters["parting_position_from_front_mm"] = getattr(self, "turning_parting_position").value()
+                parameters["parting_width_mm"] = getattr(self, "turning_parting_width").value()
             if parameters["turning_strategy"] == "turning_taper":
                 parameters["taper_start_diameter_mm"] = getattr(self, "turning_taper_start_diameter").value()
                 parameters["taper_end_diameter_mm"] = getattr(self, "turning_taper_end_diameter").value()
@@ -3833,7 +3907,7 @@ class MainWindow(QMainWindow):
     def apply_operation_parameters(self, operation):
         """Restore strategy, tool and parameter values from a saved record."""
         operation_type = operation["operation_type"]
-        if operation_type in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper"}:
+        if operation_type in {"turning_od", "turning_facing", "turning_id", "turning_grooving", "turning_threading", "turning_taper", "turning_parting"}:
             parameters = operation.get("parameters", {})
             controls = {
                 "target_diameter_mm": self.turning_target_diameter,
@@ -3864,6 +3938,8 @@ class MainWindow(QMainWindow):
                 "thread_finishing_passes": 2,
                 "taper_start_diameter_mm": 30.0,
                 "taper_end_diameter_mm": 22.0,
+                "parting_position_from_front_mm": 10.0,
+                "parting_width_mm": 3.0,
                 "feed_rate_mm_min": 200.0,
                 "spindle_rpm": 1000,
                 "safe_clearance_mm": 5.0,
@@ -3884,6 +3960,8 @@ class MainWindow(QMainWindow):
             for key, attribute in (
                 ("taper_start_diameter_mm", "turning_taper_start_diameter"),
                 ("taper_end_diameter_mm", "turning_taper_end_diameter"),
+                ("parting_position_from_front_mm", "turning_parting_position"),
+                ("parting_width_mm", "turning_parting_width"),
                 ("thread_pitch_mm", "turning_thread_pitch"),
                 ("thread_length_mm", "turning_thread_length"),
                 ("thread_min_cut_depth_mm", "turning_thread_min_depth"),

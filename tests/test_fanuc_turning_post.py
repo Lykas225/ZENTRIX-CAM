@@ -8,7 +8,7 @@ from zentrix_cam.cam_setup import create_stock, get_wcs_origin
 from zentrix_cam.turning_operations import (
     generate_od_roughing_preview, generate_facing_turning_preview,
     generate_id_boring_preview,
-    generate_od_grooving_preview, generate_od_threading_preview, generate_od_taper_preview,
+    generate_od_grooving_preview, generate_od_threading_preview, generate_od_taper_preview, generate_od_parting_preview,
 )
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
@@ -810,3 +810,96 @@ def test_fanuc_post_accepts_steep_taper_with_small_clearance_and_rear_air_passes
     diagonal = [line for line in program.splitlines() if line.startswith("G01 X") and " Z" in line]
     assert len(diagonal) == 3
     assert diagonal[-1] == "G01 X23.8 Z42 F180"
+
+
+def sample_parting():
+    model = SimpleNamespace(
+        n_points=4,
+        bounds=(-10.0, 10.0, -10.0, 10.0, 0.0, 40.0),
+        points=((10.0, 0.0, 0.0), (0.0, 10.0, 0.0),
+                (-10.0, 0.0, 0.0), (0.0, -10.0, 0.0)),
+    )
+    stock = create_stock(model, kind="cylinder", allowance=2.0)
+    path = generate_od_parting_preview(
+        stock, parting_position_from_front_mm=10.0, parting_width_mm=3.0,
+        feed_rate_mm_min=80.0, rapid_rate_mm_min=6000.0, safe_clearance_mm=5.0,
+        max_feed_mm_min=1500.0, spindle_rpm=900, max_spindle_rpm=3000,
+    )
+    return path, stock, get_wcs_origin(stock, mode="bottom_center")
+
+
+def parting_config(**overrides):
+    values = dict(
+        operation_mode="turning_parting", spindle_rpm=900,
+        parting_position_from_front_mm=10.0,
+        parting_width_mm=3.0,
+        parting_insert_width_mm=3.0,
+        parting_insert_shape="PARTING",
+    )
+    values.update(overrides)
+    return FanucTurningPostConfig(**values)
+
+
+def test_fanuc_parting_post_outputs_single_radial_g01_to_x_zero():
+    path, stock, origin = sample_parting()
+    program = generate_fanuc_turning_program(
+        path, MACHINE_LIBRARY["lathe"], stock, origin, parting_config(),
+    )
+    assert "(PARTING PREVIEW - SINGLE RADIAL G01 PLUNGE TO X0; PART CATCHING NOT MODELLED)" in program
+    assert "G01 X0 F80" in program
+    assert program.count("G01 X0") == 1
+    assert "G75" not in program and "G76" not in program
+    assert program.count("M00") == 1
+    assert program.endswith("M05\nM30\n%\n")
+
+
+def test_fanuc_parting_post_rejects_wrong_insert_width_shape_and_cad_band():
+    path, stock, origin = sample_parting()
+    with pytest.raises(ValueError, match="не совпадает"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            parting_config(parting_insert_width_mm=2.0),
+        )
+    with pytest.raises(ValueError, match="PARTING"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            parting_config(parting_insert_shape="GROOVING"),
+        )
+    with pytest.raises(ValueError, match="выходит за CAD-торцы"):
+        generate_fanuc_turning_program(
+            path, MACHINE_LIBRARY["lathe"], stock, origin,
+            parting_config(parting_position_from_front_mm=0.5),
+        )
+
+
+def test_fanuc_parting_post_rejects_more_than_one_or_incomplete_cut():
+    path, stock, origin = sample_parting()
+    from zentrix_cam.toolpath_engine import ToolpathMove
+
+    duplicated = replace(path, moves=path.moves + path.moves)
+    with pytest.raises(ValueError, match="ровно один"):
+        generate_fanuc_turning_program(
+            duplicated, MACHINE_LIBRARY["lathe"], stock, origin, parting_config(),
+        )
+    broken_moves = list(path.moves)
+    cut_index = next(i for i, move in enumerate(broken_moves) if move.motion == "cut")
+    broken_moves[cut_index] = replace(
+        broken_moves[cut_index],
+        end=(stock.center[0] + 0.5, stock.center[1], 10.0),
+    )
+    broken = replace(path, moves=tuple(broken_moves))
+    with pytest.raises(ValueError, match="до X0"):
+        generate_fanuc_turning_program(
+            broken, MACHINE_LIBRARY["lathe"], stock, origin, parting_config(),
+        )
+
+
+def test_fanuc_turning_sequence_rejects_parting_operation():
+    path, stock, origin = sample_parting()
+    from zentrix_cam.fanuc_turning_post import generate_fanuc_turning_sequence_program
+
+    with pytest.raises(ValueError, match="отрезку до X0"):
+        generate_fanuc_turning_sequence_program(
+            [(path, parting_config()), (path, parting_config(program_number=1001))],
+            MACHINE_LIBRARY["lathe"], stock, origin,
+        )

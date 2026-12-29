@@ -38,6 +38,8 @@ def make_lathe_controls():
         "turning_thread_finishing_passes": 2.0,
         "turning_taper_start_diameter": 30.0,
         "turning_taper_end_diameter": 22.0,
+        "turning_parting_position": 10.0,
+        "turning_parting_width": 3.0,
         "turning_feed": 180.0,
         "turning_rpm": 900.0,
         "turning_clearance": 5.0,
@@ -54,6 +56,7 @@ def make_lathe_controls():
     strategy.addItem("Grooving", "turning_grooving")
     strategy.addItem("Threading", "turning_threading")
     strategy.addItem("Taper", "turning_taper")
+    strategy.addItem("Parting", "turning_parting")
     face = QComboBox()
     face.addItem("Front", "front")
     face.addItem("Back", "back")
@@ -917,6 +920,25 @@ def test_turning_tool_dialog_persists_thread_insert_pitch(qapp):
     assert dialog.result_tool.insert_shape == "THREADING"
     assert dialog.result_tool.thread_pitch_mm == pytest.approx(2.0)
 
+    parting_dialog = TurningToolDialog()
+    parting_dialog.shape.setCurrentIndex(parting_dialog.shape.findData("PARTING"))
+    assert parting_dialog.thread_pitch.isHidden()
+    assert not parting_dialog.cutting_width.isHidden()
+    parting_dialog.cutting_width.setValue(2.0)
+    parting_dialog.accept()
+    assert parting_dialog.result_tool is not None
+    assert parting_dialog.result_tool.insert_shape == "PARTING"
+    assert parting_dialog.result_tool.cutting_width_mm == pytest.approx(2.0)
+
+    from zentrix_cam.turning_tools import turning_tool_to_record
+    normal_dialog = TurningToolDialog(existing=turning_tool_to_record(parting_dialog.result_tool))
+    normal_dialog.shape.setCurrentIndex(normal_dialog.shape.findData("CNMG"))
+    assert normal_dialog.cutting_width.isHidden()
+    normal_dialog.accept()
+    assert normal_dialog.result_tool is not None
+    assert normal_dialog.result_tool.insert_shape == "CNMG"
+    assert normal_dialog.result_tool.cutting_width_mm == pytest.approx(0.0)
+
 
 def test_switching_machine_mode_keeps_separate_operation_histories(qapp):
     from PySide6.QtWidgets import QComboBox
@@ -1417,3 +1439,24 @@ def test_taper_operation_parameters_are_captured_and_restored(qapp):
     assert strategy.currentData() == "turning_taper"
     assert instance.turning_taper_start_diameter.value() == pytest.approx(30.0)
     assert instance.turning_taper_end_diameter.value() == pytest.approx(22.0)
+
+
+def test_parting_operation_parameters_are_captured_and_restored(qapp):
+    machine, controls = make_lathe_controls()
+    strategy = controls["turning_strategy_combo"]
+    strategy.setCurrentIndex(strategy.findData("turning_parting"))
+    instance = SimpleNamespace(machine_type=machine, **controls)
+
+    captured = MainWindow.capture_operation_parameters(instance)
+    assert captured["turning_strategy"] == "turning_parting"
+    assert captured["parting_position_from_front_mm"] == pytest.approx(10.0)
+    assert captured["parting_width_mm"] == pytest.approx(3.0)
+
+    operation = make_operation_record(
+        "turning_parting", captured, "turn_parting_mgmn_3",
+        "Parting 3 mm", "parting-ui-restore",
+    )
+    MainWindow.apply_operation_parameters(instance, operation)
+    assert strategy.currentData() == "turning_parting"
+    assert instance.turning_parting_position.value() == pytest.approx(10.0)
+    assert instance.turning_parting_width.value() == pytest.approx(3.0)

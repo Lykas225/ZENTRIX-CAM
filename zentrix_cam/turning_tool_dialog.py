@@ -67,7 +67,7 @@ class TurningToolDialog(QDialog):
         gf.addRow("Радиус вершины:", self.nose_radius)
         gf.addRow("Вписанная окружность:", self.inscribed_circle)
         gf.addRow("Толщина пластины:", self.thickness)
-        gf.addRow("Режущая ширина (только GROOVING):", self.cutting_width)
+        gf.addRow("Режущая ширина (GROOVING / PARTING):", self.cutting_width)
         gf.addRow("Шаг пластины (только THREADING):", self.thread_pitch)
         gf.addRow("Задний угол:", self.clearance)
         content_layout.addWidget(geometry)
@@ -96,7 +96,7 @@ class TurningToolDialog(QDialog):
             hf.addRow(label, widget)
         content_layout.addWidget(holder)
 
-        note = QLabel("Для GROOVING задайте режущую ширину, равную ширине канавки. Для THREADING укажите шаг пластины: он должен совпадать с шагом операции. Запись старой THREADING-пластины без шага не допускается к расчёту до заполнения этого поля. Компенсация радиуса вершины и 3D-проверка державки пока не выполняются.")
+        note = QLabel("Для GROOVING задайте режущую ширину, равную ширине канавки; для PARTING — ширину отрезной прорези. Для THREADING укажите шаг пластины: он должен совпадать с шагом операции. Запись старой THREADING-пластины без шага не допускается к расчёту до заполнения этого поля. Компенсация радиуса вершины и 3D-проверка державки пока не выполняются.")
         note.setWordWrap(True)
         content_layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
@@ -107,11 +107,17 @@ class TurningToolDialog(QDialog):
         root.addWidget(buttons)
 
     def _update_shape_fields(self, *_args):
-        is_threading = self.shape.currentData() == "THREADING"
+        shape = self.shape.currentData()
+        is_threading = shape == "THREADING"
+        has_cutting_width = shape in {"GROOVING", "PARTING"}
         self.thread_pitch.setVisible(is_threading)
-        label = self._geometry_form.labelForField(self.thread_pitch)
-        if label is not None:
-            label.setVisible(is_threading)
+        pitch_label = self._geometry_form.labelForField(self.thread_pitch)
+        if pitch_label is not None:
+            pitch_label.setVisible(is_threading)
+        self.cutting_width.setVisible(has_cutting_width)
+        width_label = self._geometry_form.labelForField(self.cutting_width)
+        if width_label is not None:
+            width_label.setVisible(has_cutting_width)
 
     def _value(self, key, default):
         return self._existing.get(key, default)
@@ -136,7 +142,7 @@ class TurningToolDialog(QDialog):
                 holder_height_mm=self.holder_height.value(), holder_length_mm=self.holder_length.value(),
                 orientation_code=self.orientation.value(), max_rpm=self.max_rpm.value(),
                 max_feed_mm_min=self.max_feed.value(), holder_model=self.holder_model.text().strip(),
-                cutting_width_mm=self.cutting_width.value(),
+                cutting_width_mm=(self.cutting_width.value() if self.shape.currentData() in {"GROOVING", "PARTING"} else 0.0),
                 thread_pitch_mm=(self.thread_pitch.value() if self.shape.currentData() == "THREADING" else 0.0),
             )
             validate_custom_turning_tool_name(tool, self._existing_tools, exclude_tool_id=self._existing.get("tool_id"))
