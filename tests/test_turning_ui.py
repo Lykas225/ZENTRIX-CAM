@@ -1536,3 +1536,182 @@ def test_turning_collision_result_shows_limits_when_possible_collision_is_found(
     assert "3D-ПРОВЕРКА: ВОЗМОЖНЫЕ СТОЛКНОВЕНИЯ" in instance.collision_summary.text()
     assert "ОГРАНИЧЕНИЯ УПРОЩЁННОЙ ПРОВЕРКИ" in instance.collision_summary.text()
     assert "не моделируются" in instance.collision_summary.text()
+
+
+def _portable_tool_library_samples():
+    from dataclasses import replace
+    from zentrix_cam.cam_library import ToolDefinition
+
+    milling = ToolDefinition(
+        "custom_portable_test",
+        "Portable UI end mill",
+        "end_mill",
+        8.0,
+        4,
+        12000,
+        2400.0,
+        30.0,
+        "BT40 ER25",
+        "Portable UI test tool",
+        True,
+    )
+    turning = replace(
+        TURNING_TOOL_LIBRARY["turn_parting_2mm"],
+        tool_id="turn_custom_portable_test",
+        name="Portable UI PARTING",
+    )
+    return milling, turning
+
+
+def test_main_window_exports_user_tool_library_to_ztlib(qapp, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from zentrix_cam.cam_library import TOOL_LIBRARY
+    from zentrix_cam.tool_library_io import read_tool_library
+
+    milling, turning = _portable_tool_library_samples()
+    destination = tmp_path / "portable-tools.ztlib"
+    instance = SimpleNamespace(
+        custom_tools={milling.tool_id: milling},
+        custom_turning_tools={turning.tool_id: turning},
+        file_label=QLabel(),
+    )
+    messages = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda *_args, **_kwargs: (str(destination), ""),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *args, **kwargs: messages.append((args, kwargs)),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda *args, **kwargs: pytest.fail(str(args)),
+    )
+
+    MainWindow.export_tool_library(instance)
+
+    imported_milling, imported_turning = read_tool_library(destination)
+    assert imported_milling == {milling.tool_id: milling}
+    assert imported_turning == {turning.tool_id: turning}
+    assert set(imported_milling).isdisjoint(TOOL_LIBRARY)
+    assert "экспортирована" in instance.file_label.text().lower()
+    assert messages
+
+
+def test_main_window_imports_both_tool_families_after_full_validation(qapp, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from zentrix_cam.tool_library_io import write_tool_library
+
+    milling, turning = _portable_tool_library_samples()
+    source = tmp_path / "portable-tools.ztlib"
+    write_tool_library(source, [milling], [turning])
+
+    class _SelectedTool:
+        def __init__(self, value):
+            self.value = value
+
+        def currentData(self):
+            return self.value
+
+    instance = SimpleNamespace(
+        custom_tools={},
+        custom_turning_tools={},
+        file_label=QLabel(),
+        tool_combo=_SelectedTool("em10"),
+        turning_form_tool_combo=_SelectedTool("turn_cnmg_right"),
+    )
+    instance.available_tools = lambda: {**TOOL_LIBRARY, **instance.custom_tools}
+    instance.available_turning_tools = lambda: {
+        **TURNING_TOOL_LIBRARY, **instance.custom_turning_tools
+    }
+    refreshed = []
+    instance.refresh_tool_combo = lambda selected=None: refreshed.append(("mill", selected))
+    instance.refresh_turning_tool_combo = lambda selected=None: refreshed.append(("lathe", selected))
+    instance.refresh_project_tree = lambda: refreshed.append(("tree", None))
+
+    messages = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *_args, **_kwargs: (str(source), ""),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *args, **kwargs: messages.append((args, kwargs)),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda *args, **kwargs: pytest.fail(str(args)),
+    )
+
+    MainWindow.import_tool_library(instance)
+
+    assert instance.custom_tools == {milling.tool_id: milling}
+    assert instance.custom_turning_tools == {turning.tool_id: turning}
+    assert ("mill", "em10") in refreshed
+    assert ("lathe", "turn_cnmg_right") in refreshed
+    assert ("tree", None) in refreshed
+    assert "импортирована библиотека" in instance.file_label.text().lower()
+    assert messages
+
+
+def test_main_window_rejects_mixed_library_without_partial_import(qapp, tmp_path, monkeypatch):
+    import json
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from zentrix_cam.cam_library import TOOL_LIBRARY, tool_to_record
+    from zentrix_cam.turning_tools import turning_tool_to_record
+
+    milling, turning = _portable_tool_library_samples()
+    duplicate_name_turning = replace(
+        turning,
+        tool_id="turn_custom_conflicting_name",
+        name=TURNING_TOOL_LIBRARY["turn_parting_2mm"].name.upper(),
+    )
+    source = tmp_path / "mixed-conflict.ztlib"
+    source.write_text(json.dumps({
+        "format": "zentrix-cam-tool-library",
+        "schema_version": 1,
+        "milling_tools": [tool_to_record(milling)],
+        "turning_tools": [turning_tool_to_record(duplicate_name_turning)],
+    }, ensure_ascii=False), encoding="utf-8")
+
+    class _SelectedTool:
+        def currentData(self):
+            return None
+
+    instance = SimpleNamespace(
+        custom_tools={},
+        custom_turning_tools={},
+        file_label=QLabel(),
+        tool_combo=_SelectedTool(),
+        turning_form_tool_combo=_SelectedTool(),
+        available_tools=lambda: TOOL_LIBRARY,
+        available_turning_tools=lambda: TURNING_TOOL_LIBRARY,
+        refresh_tool_combo=lambda *_args: pytest.fail("No partial import allowed"),
+        refresh_turning_tool_combo=lambda *_args: pytest.fail("No partial import allowed"),
+        refresh_project_tree=lambda: pytest.fail("No partial import allowed"),
+    )
+    warnings = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *_args, **_kwargs: (str(source), ""),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda *args, **kwargs: warnings.append((args, kwargs)),
+    )
+
+    MainWindow.import_tool_library(instance)
+
+    assert instance.custom_tools == {}
+    assert instance.custom_turning_tools == {}
+    assert warnings
+    assert "уже используется" in str(warnings[0][0][-1]).lower()

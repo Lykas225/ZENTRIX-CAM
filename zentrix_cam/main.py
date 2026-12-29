@@ -95,6 +95,7 @@ from zentrix_cam.turning_tools import (
     validate_parting_tool,
 )
 from zentrix_cam.turning_tool_dialog import TurningToolDialog
+from zentrix_cam.tool_library_io import read_tool_library, write_tool_library
 from zentrix_cam.fanuc_turning_post import (
     FanucTurningPostConfig,
     generate_fanuc_turning_program,
@@ -199,6 +200,13 @@ class MainWindow(QMainWindow):
         save_project_action.setShortcut("Ctrl+S")
         save_project_action.triggered.connect(self.save_project)
         file_menu.addAction(save_project_action)
+        file_menu.addSeparator()
+        export_tools_action = QAction("Экспорт библиотеки инструментов (.ztlib)…", self)
+        export_tools_action.triggered.connect(self.export_tool_library)
+        file_menu.addAction(export_tools_action)
+        import_tools_action = QAction("Импорт библиотеки инструментов (.ztlib)…", self)
+        import_tools_action.triggered.connect(self.import_tool_library)
+        file_menu.addAction(import_tools_action)
         file_menu.addSeparator()
         exit_action = QAction("Выход", self)
         exit_action.setShortcut("Alt+F4")
@@ -1578,6 +1586,83 @@ class MainWindow(QMainWindow):
             f"Ориентация {tool.orientation_code} · предел {tool.max_rpm} об/мин / "
             f"{tool.max_feed_mm_min:g} мм/мин\nR-компенсация и столкновения державки не рассчитываются."
         )
+
+    def export_tool_library(self):
+        """Export user-created milling and turning tools to one portable .ztlib file."""
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            "Экспорт библиотеки инструментов",
+            str(Path.home() / "zentrix_tools.ztlib"),
+            "ZENTRIX Tool Library (*.ztlib)",
+        )
+        if not filename:
+            return
+        destination = Path(filename)
+        if destination.suffix.lower() != ".ztlib":
+            destination = destination.with_suffix(".ztlib")
+        try:
+            output = write_tool_library(
+                destination,
+                self.custom_tools.values(),
+                self.custom_turning_tools.values(),
+            )
+            self.file_label.setText(
+                f"Библиотека инструментов экспортирована: {output.name}"
+            )
+            QMessageBox.information(
+                self,
+                "Библиотека инструментов",
+                f"Экспортировано фрез: {len(self.custom_tools)}; "
+                f"токарных инструментов: {len(self.custom_turning_tools)}.",
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Экспорт библиотеки инструментов", str(exc))
+
+    def import_tool_library(self):
+        """Validate an entire .ztlib file before adding any custom tool to this project."""
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Импорт библиотеки инструментов",
+            str(Path.home()),
+            "ZENTRIX Tool Library (*.ztlib)",
+        )
+        if not filename:
+            return
+        try:
+            milling_additions, turning_additions = read_tool_library(
+                filename,
+                existing_milling_tools=self.available_tools(),
+                existing_turning_tools=self.available_turning_tools(),
+            )
+            if not milling_additions and not turning_additions:
+                QMessageBox.information(
+                    self,
+                    "Библиотека инструментов",
+                    "Файл корректен, но не содержит новых пользовательских инструментов.",
+                )
+                return
+            selected_milling_id = self.tool_combo.currentData()
+            selected_turning_id = self.turning_form_tool_combo.currentData()
+            # Mutate only after the complete file has passed schema, geometry,
+            # ID and case-insensitive name validation for both tool families.
+            self.custom_tools.update(milling_additions)
+            self.custom_turning_tools.update(turning_additions)
+            self.refresh_tool_combo(selected_milling_id)
+            self.refresh_turning_tool_combo(selected_turning_id)
+            self.refresh_project_tree()
+            self.file_label.setText(
+                f"Импортирована библиотека: фрез {len(milling_additions)}, "
+                f"токарных инструментов {len(turning_additions)}."
+            )
+            QMessageBox.information(
+                self,
+                "Библиотека инструментов",
+                f"Добавлено фрез: {len(milling_additions)}; "
+                f"токарных инструментов: {len(turning_additions)}. "
+                "Сохраните CAM-проект, чтобы закрепить импортированные записи.",
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Импорт библиотеки инструментов", str(exc))
 
     def prompt_custom_turning_tool(self, existing=None):
         from zentrix_cam.turning_tools import turning_tool_to_record
