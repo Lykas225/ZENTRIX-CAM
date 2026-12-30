@@ -441,6 +441,7 @@ def test_turning_nc_with_different_tools_exports_only_selected_operation(qapp, t
         assert id_index >= 0
         window.turning_strategy_combo.setCurrentIndex(id_index)
         window.turning_target_diameter.setValue(16.0)
+        window.turning_target_diameter_rear.setValue(16.0)
         window.turning_initial_bore.setValue(14.0)
         window.turning_bore_depth.setValue(20.0)
         window.calculate_toolpath()

@@ -3151,6 +3151,7 @@ class MainWindow(QMainWindow):
             if self.machine_type.currentData() == "lathe":
                 minimum_diameter = max(0.01, dx - 2.0 * self.stock_result.allowance + 1.01)
                 self.turning_target_diameter.setValue(minimum_diameter)
+                self.turning_target_diameter_rear.setValue(minimum_diameter)
             self.stock_summary.setText(
                 f"Заготовка: {self.stock_type.currentText()}\n"
                 f"X: {dx:.3f} мм\nY: {dy:.3f} мм\nZ: {dz:.3f} мм\n\n"
