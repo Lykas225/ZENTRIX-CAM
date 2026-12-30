@@ -1470,9 +1470,33 @@ class MainWindow(QMainWindow):
                 self.turning_initial_bore.setValue(max(
                     selected_tool.holder_width_mm, selected_tool.holder_height_mm
                 ) + 2.0)
-            if self.turning_target_diameter.value() <= self.turning_initial_bore.value():
-                self.turning_target_diameter.setValue(self.turning_initial_bore.value() + 2.0)
-            if self.turning_target_diameter_rear.value() <= self.turning_initial_bore.value():
+            maximum_bore_diameter = None
+            stock = getattr(self, "stock_result", None)
+            if stock is not None and getattr(stock, "kind", None) == "cylinder":
+                stock_radius = float(stock.dimensions[0]) / 2.0
+                maximum_bore_diameter = max(
+                    0.01,
+                    2.0 * (stock_radius - float(stock.allowance) - 1.0),
+                )
+            minimum_target = self.turning_initial_bore.value() + 2.0
+            if (
+                self.turning_target_diameter.value() <= self.turning_initial_bore.value()
+                or (
+                    maximum_bore_diameter is not None
+                    and self.turning_target_diameter.value() > maximum_bore_diameter
+                )
+            ):
+                self.turning_target_diameter.setValue(
+                    min(minimum_target, maximum_bore_diameter)
+                    if maximum_bore_diameter is not None else minimum_target
+                )
+            if (
+                self.turning_target_diameter_rear.value() <= self.turning_initial_bore.value()
+                or (
+                    maximum_bore_diameter is not None
+                    and self.turning_target_diameter_rear.value() > maximum_bore_diameter
+                )
+            ):
                 self.turning_target_diameter_rear.setValue(self.turning_target_diameter.value())
         elif is_threading:
             current_tool = self.available_turning_tools().get(self.turning_form_tool_combo.currentData())

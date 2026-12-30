@@ -529,6 +529,7 @@ def test_switching_to_id_selects_boring_tool_and_safe_bore_dimensions(qapp):
         turning_initial_bore=controls["turning_initial_bore"],
         turning_target_diameter=controls["turning_target_diameter"],
         turning_target_diameter_rear=controls["turning_target_diameter_rear"],
+        stock_result=cylindrical_stock(),
         turning_radial_step=controls["turning_radial_step"],
         turning_bore_depth=controls["turning_bore_depth"],
         turning_face_combo=controls["turning_face_combo"],
