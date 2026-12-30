@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: zentrix-cam-tests-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   tests:
