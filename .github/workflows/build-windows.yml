@@ -34,10 +34,10 @@ jobs:
         shell: pwsh
         run: |
           Write-Host "===== Running CAM test shard 1/4 ====="
-          python -X faulthandler -m pytest -vv -o faulthandler_timeout=180 --durations=25 tests/test_autodesk_post_engine.py tests/test_autodesk_post_ui.py tests/test_cad_import.py tests/test_cam_core.py tests/test_cam_operations.py tests/test_cam_project_migrations.py tests/test_cam_setup.py tests/test_circular_drilling.py tests/test_collision_validation.py
+          python -X faulthandler -m pytest -vv -o faulthandler_timeout=60 --durations=25 tests/test_autodesk_post_engine.py tests/test_autodesk_post_ui.py tests/test_cad_import.py tests/test_cam_core.py tests/test_cam_operations.py tests/test_cam_project_migrations.py tests/test_cam_setup.py tests/test_circular_drilling.py tests/test_collision_validation.py
           if ($LASTEXITCODE -ne 0) { throw "CAM test shard 1 failed with exit code $LASTEXITCODE." }
           Write-Host "===== Running CAM test shard 2/4 ====="
-          python -X faulthandler -m pytest -vv -o faulthandler_timeout=180 --durations=25 tests/test_custom_tools.py tests/test_end_to_end_workflow.py tests/test_fanuc_post.py tests/test_fanuc_turning_post.py tests/test_freecad_bridge.py tests/test_iam_assembly_preview.py tests/test_inventor_bridge.py tests/test_inventor_bridge_integration.py tests/test_machine_configuration.py
+          python -X faulthandler -m pytest -vv -o faulthandler_timeout=180 --durations=25 tests/test_custom_tools.py tests/test_fanuc_post.py tests/test_fanuc_turning_post.py tests/test_freecad_bridge.py tests/test_iam_assembly_preview.py tests/test_inventor_bridge.py tests/test_inventor_bridge_integration.py tests/test_machine_configuration.py
           if ($LASTEXITCODE -ne 0) { throw "CAM test shard 2 failed with exit code $LASTEXITCODE." }
           Write-Host "===== Running CAM test shard 3/4 ====="
           python -X faulthandler -m pytest -vv -o faulthandler_timeout=180 --durations=25 tests/test_machine_configuration_dialog.py tests/test_machine_configuration_persistence.py tests/test_nc_backplot.py tests/test_operation_parameter_visibility.py tests/test_operation_sequence.py tests/test_operations_2d.py tests/test_operations_3d.py tests/test_post_library.py tests/test_post_profiles.py
@@ -45,6 +45,9 @@ jobs:
           Write-Host "===== Running CAM test shard 4/4 ====="
           python -X faulthandler -m pytest -vv -o faulthandler_timeout=180 --durations=25 tests/test_stock_simulation.py tests/test_tool_dialog.py tests/test_tool_library_io.py tests/test_toolpath_validation.py tests/test_turning_operations.py tests/test_turning_simulation.py tests/test_turning_tools.py tests/test_turning_ui.py tests/test_viewport.py
           if ($LASTEXITCODE -ne 0) { throw "CAM test shard 4 failed with exit code $LASTEXITCODE." }
+          Write-Host "===== Running CAM test shard 5/5 (end-to-end) ====="
+          python -X faulthandler -m pytest -vv -o faulthandler_timeout=60 --durations=25 tests/test_end_to_end_workflow.py
+          if ($LASTEXITCODE -ne 0) { throw "CAM test shard 5 failed with exit code $LASTEXITCODE." }
 
       - name: Diagnose Windows GUI startup boundaries
         shell: pwsh

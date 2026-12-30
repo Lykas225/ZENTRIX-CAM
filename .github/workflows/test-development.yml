@@ -36,7 +36,6 @@ jobs:
           - shard: 2
             files: >-
               tests/test_custom_tools.py
-              tests/test_end_to_end_workflow.py
               tests/test_fanuc_post.py
               tests/test_fanuc_turning_post.py
               tests/test_freecad_bridge.py
@@ -66,6 +65,9 @@ jobs:
               tests/test_turning_tools.py
               tests/test_turning_ui.py
               tests/test_viewport.py
+          - shard: 5
+            files: >-
+              tests/test_end_to_end_workflow.py
     name: tests / shard ${{ matrix.shard }}
     env:
       QT_QPA_PLATFORM: offscreen
@@ -100,4 +102,4 @@ jobs:
         env:
           TEST_FILES: ${{ matrix.files }}
         run: |
-          python -X faulthandler -m pytest -vv -o faulthandler_timeout=180 --durations=25 $(echo "$TEST_FILES")
+          python -X faulthandler -m pytest -vv -o faulthandler_timeout=60 --durations=25 $(echo "$TEST_FILES")
