@@ -107,6 +107,7 @@ def test_calculate_turning_od_preview_persists_a_separate_finish_pass(qapp):
     stock = cylindrical_stock()
     target_diameter = stock.dimensions[0] - 2.0 * stock.allowance + 1.01
     controls["turning_target_diameter"].setDecimals(3)
+    controls["turning_target_diameter_rear"].setDecimals(3)
     controls["turning_target_diameter"].setValue(target_diameter)
     controls["turning_target_diameter_rear"].setValue(target_diameter)
     controls["turning_finish_allowance"].setValue(0.3)
@@ -463,6 +464,7 @@ def test_calculate_turning_preview_routes_internal_boring_through_ui(qapp):
         controls["turning_strategy_combo"].findData("turning_id")
     )
     controls["turning_target_diameter"].setValue(16.0)
+    controls["turning_target_diameter_rear"].setValue(16.0)
     controls["turning_initial_bore"].setValue(14.0)
     controls["turning_bore_depth"].setValue(20.0)
     boring_tool = QComboBox()
@@ -524,6 +526,7 @@ def test_switching_to_id_selects_boring_tool_and_safe_bore_dimensions(qapp):
         turning_form_tool_combo=tool_combo,
         turning_initial_bore=controls["turning_initial_bore"],
         turning_target_diameter=controls["turning_target_diameter"],
+        turning_target_diameter_rear=controls["turning_target_diameter_rear"],
         turning_radial_step=controls["turning_radial_step"],
         turning_bore_depth=controls["turning_bore_depth"],
         turning_face_combo=controls["turning_face_combo"],
