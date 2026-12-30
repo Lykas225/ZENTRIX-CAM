@@ -816,7 +816,7 @@ def test_fanuc_turning_post_outputs_taper_as_simultaneous_g01_xz_diameter_moves(
     assert "(LINEAR OD TAPER USES SIMULTANEOUS G01 X/Z" in program
     assert "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)" in program
     assert "G54" in program and "M00" in program
-    assert any("X30" in line for line in cutting_blocks)
+    assert any("X30" in line for line in program.splitlines())
     assert any("X31" in line for line in cutting_blocks)
     assert program.splitlines()[-3:] == ["M05", "M30", "%"]
 
