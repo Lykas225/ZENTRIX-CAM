@@ -508,6 +508,8 @@ def test_switching_to_id_selects_boring_tool_and_safe_bore_dimensions(qapp):
     machine, controls = make_lathe_controls()
     strategy = controls["turning_strategy_combo"]
     strategy.addItem("ID", "turning_id")
+    controls["turning_target_diameter"].setValue(8.0)
+    controls["turning_target_diameter_rear"].setValue(8.0)
 
     tool_combo = QComboBox()
     tool_combo.addItem("OD CNMG", "turn_cnmg_right")
