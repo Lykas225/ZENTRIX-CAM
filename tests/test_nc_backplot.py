@@ -603,7 +603,7 @@ def test_turning_backplot_rejects_incomplete_g76_pair():
         ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X21 Z22 R0 P920 Q500 F1.5", "должен быть положительным и меньше"),
         ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X18.16 Z-6 R0 P920 Q500 F1.5", "дальше начального Z"),
         ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X18.16 Z22 R0 P920 Q500 F0", "шаг резьбы F"),
-        ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X18.16 Z22 R0 P1 Q500 F1.5", "P G76 не соответствует"),
+        ("G76 X18.16 Z22 R0 P920 Q500 F1.5", "G76 X18.16 Z22 R0 P1 Q500 F1.5", "глубины P/Q второго блока G76"),
     ],
 )
 def test_turning_backplot_rejects_invalid_g76_words(old, new, message):
