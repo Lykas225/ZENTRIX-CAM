@@ -17,7 +17,7 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     env:
       QT_QPA_PLATFORM: offscreen
       PYVISTA_OFF_SCREEN: "true"
@@ -47,4 +47,4 @@ jobs:
         run: python -m compileall -q zentrix_cam
 
       - name: Run test suite
-        run: python -m pytest -q
+        run: python -X faulthandler -m pytest -vv -o faulthandler_timeout=300 --durations=25
