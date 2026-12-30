@@ -986,7 +986,14 @@ def parse_zentrix_fanuc_program(source: str) -> NCBackplotResult:
     """Dispatch only between the two explicit ZENTRIX FANUC preview headers."""
     if not isinstance(source, str):
         raise NCBackplotError("Содержимое NC-файла должно быть текстом.")
-    turning_header = "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)" in source
+    turning_header = any(
+        marker in source
+        for marker in (
+            "(X OUTPUT IS DIAMETER; Z IS RELATIVE TO G54)",
+            "(ZENTRIX CAM - GENERIC FANUC TURNING PREVIEW)",
+            "(ZENTRIX CAM - GENERIC FANUC TWO-BLOCK G76 THREADING PREVIEW)",
+        )
+    )
     if turning_header:
         return parse_zentrix_fanuc_turning_nc(source)
     return parse_zentrix_fanuc_nc(source)
